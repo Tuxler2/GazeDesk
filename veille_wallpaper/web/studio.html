@@ -1,0 +1,1258 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GazeDesk</title>
+<style>
+  :root {
+    --bg: #0b0a10;
+    --surface: #12111a;
+    --card: #181724;
+    --card-inner: #100f18;
+    --border: #282538;
+    --border-hover: #3e3a56;
+    --text: #f3f0f8;
+    --muted: #9891ab;
+    --accent: #e0485a;
+    --accent-soft: rgba(224, 72, 90, 0.16);
+    --green: #22c55e;
+    --green-dark: #16a34a;
+    --red: #ef4444;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; width: 100%; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font: 13px/1.4 "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app {
+    display: grid;
+    grid-template-rows: 56px minmax(0, 1fr);
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* Top Bar */
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 18px;
+    gap: 12px;
+    min-width: 0;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-icon {
+    width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
+    background: radial-gradient(circle at 50% 50%, #09080d 28%, var(--accent) 42%, #f4eef8 86%);
+    border: 1px solid var(--border-hover);
+  }
+  .brand h1 {
+    margin: 0;
+    font: 700 16px/1.1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    letter-spacing: -0.01em; color: #fff; white-space: nowrap;
+  }
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px;
+    font: 600 11px/1 inherit; white-space: nowrap;
+    background: var(--card); border: 1px solid var(--border); color: var(--muted);
+  }
+  .status-pill.active {
+    background: rgba(34, 197, 94, 0.14);
+    border-color: rgba(34, 197, 94, 0.45);
+    color: #86efac;
+  }
+  .status-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: #6b7280; flex-shrink: 0; }
+  .status-pill.active .dot { background: var(--green); }
+
+  .actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .dirty-tag {
+    display: none; font: 600 11px/1 inherit; color: #fcd34d; white-space: nowrap;
+    background: rgba(251, 191, 36, 0.12); border: 1px solid rgba(251, 191, 36, 0.35);
+    padding: 5px 9px; border-radius: 999px;
+  }
+  .dirty-tag.show { display: inline-block; }
+
+  .btn {
+    border: 1px solid var(--border-hover); border-radius: 8px;
+    padding: 8px 13px; font: 600 12.5px/1 inherit;
+    color: var(--text); background: var(--card);
+    cursor: pointer; white-space: nowrap;
+    transition: background 0.14s var(--ease), border-color 0.14s var(--ease), transform 0.1s var(--ease);
+  }
+  .btn:hover:not(:disabled) { background: #242236; border-color: #575278; }
+  .btn:active:not(:disabled) { transform: translateY(1px); }
+  .btn.sm { padding: 6px 10px; font-size: 11.5px; }
+  .btn.apply { background: var(--green-dark); border-color: var(--green); color: #fff; }
+  .btn.apply:hover { background: #15803d; border-color: #4ade80; }
+  .btn.stop { background: rgba(239, 68, 68, 0.14); border-color: rgba(239, 68, 68, 0.42); color: #fca5a5; }
+  .btn.stop:hover:not(:disabled) { background: rgba(239, 68, 68, 0.24); border-color: #f87171; }
+  .btn.stop:disabled { opacity: 0.38; cursor: default; }
+  .btn.accent { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+  .btn.accent:hover { background: rgba(255,255,255,0.12); }
+
+  /* Workspace */
+  .main {
+    display: grid;
+    grid-template-columns: 416px minmax(0, 1fr);
+    min-height: 0; min-width: 0;
+  }
+  @media (max-width: 840px) {
+    .main { grid-template-columns: 1fr; }
+    .preview-pane { display: none; }
+  }
+
+  /* Sidebar Shell: Pinned 4-Tab Nav + Clean Tab Body */
+  .sidebar-wrap {
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0; min-width: 0;
+  }
+
+  .nav-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border);
+    background: #0f0e16;
+    flex-shrink: 0;
+  }
+  .nav-tab {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    padding: 7px 4px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--muted);
+    font: 600 11px/1 inherit; cursor: pointer;
+    transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+  }
+  .nav-tab svg { width: 16px; height: 16px; }
+  .nav-tab:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .nav-tab.active {
+    background: var(--card); border-color: var(--accent); color: #fff;
+  }
+
+  .sidebar-body {
+    flex: 1;
+    overflow-y: auto; overflow-x: hidden;
+    padding: 14px;
+    min-height: 0;
+  }
+  .sidebar-body::-webkit-scrollbar { width: 6px; }
+  .sidebar-body::-webkit-scrollbar-thumb { background: #332f48; border-radius: 99px; }
+  .sidebar-body::-webkit-scrollbar-track { background: transparent; }
+
+  .tab-pane { display: none; flex-direction: column; gap: 12px; }
+  .tab-pane.active { display: flex; }
+  .tab-pane > * { flex-shrink: 0; }
+
+  /* Mode Switcher */
+  .seg-bar {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 5px;
+    padding: 4px; border-radius: 10px;
+    background: var(--card-inner); border: 1px solid var(--border);
+  }
+  .seg-btn {
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    padding: 9px 10px; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: var(--muted);
+    font: 600 12.5px/1 inherit; cursor: pointer; white-space: nowrap;
+    transition: background 0.14s var(--ease), color 0.14s var(--ease), border-color 0.14s var(--ease);
+  }
+  .seg-btn svg { width: 15px; height: 15px; flex-shrink: 0; }
+  .seg-btn:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .seg-btn.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+
+  /* Cards */
+  .card {
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 11px; padding: 13px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card h2 {
+    margin: 0; font: 700 11px/1.2 inherit; text-transform: uppercase;
+    letter-spacing: 0.08em; color: #b7b0c9;
+  }
+  .badge {
+    font: 600 10px/1 inherit; padding: 3px 7px; border-radius: 999px;
+    background: var(--card-inner); border: 1px solid var(--border);
+    color: var(--muted); white-space: nowrap;
+  }
+  .badge.cat { background: rgba(143, 230, 76, 0.14); border-color: rgba(143, 230, 76, 0.45); color: #bef264; }
+
+  .mode-section { display: none; flex-direction: column; gap: 12px; }
+  .mode-section.active { display: flex; }
+
+  /* 6 Cat Breed Cards */
+  .breed-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+  }
+  .breed-card {
+    display: flex; align-items: center; gap: 9px;
+    padding: 9px 10px; border-radius: 9px;
+    background: var(--card-inner); border: 1px solid var(--border);
+    color: var(--text); cursor: pointer; text-align: left; min-width: 0;
+    transition: background 0.14s var(--ease), border-color 0.14s var(--ease), transform 0.1s var(--ease);
+  }
+  .breed-card:hover { background: #211f32; border-color: var(--border-hover); }
+  .breed-card:active { transform: scale(0.98); }
+  .breed-card.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+  .breed-ico {
+    width: 30px; height: 30px; border-radius: 7px; flex-shrink: 0;
+    background: #1a1828; border: 1px solid var(--border);
+    display: grid; place-items: center; color: #d8d2e8;
+  }
+  .breed-card.active .breed-ico { border-color: var(--accent); color: #fff; background: rgba(255,255,255,0.08); }
+  .breed-ico svg { width: 20px; height: 20px; }
+  .breed-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .breed-name { font: 600 12.2px/1.1 inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .breed-sub { font: 500 10.5px/1.1 inherit; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Swatch Grid */
+  .eye-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .eye-btn {
+    display: flex; align-items: center; gap: 8px; min-width: 0;
+    padding: 7px 9px; border-radius: 8px;
+    background: var(--card-inner); border: 1px solid var(--border);
+    color: var(--text); font: 500 12.2px/1.1 inherit; cursor: pointer; text-align: left;
+    transition: background 0.14s var(--ease), border-color 0.14s var(--ease);
+  }
+  .eye-btn span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .eye-btn:hover { background: #211f32; border-color: var(--border-hover); }
+  .eye-btn.active { border-color: var(--swatch, var(--accent)); background: var(--accent-soft); color: #fff; font-weight: 600; }
+  .swatch { width: 13px; height: 13px; border-radius: 50%; flex-shrink: 0; border: 1.5px solid rgba(255,255,255,0.35); }
+
+  /* Presets */
+  .preset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .preset-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0;
+    padding: 7px 9px; border-radius: 8px;
+    background: var(--card-inner); border: 1px solid var(--border);
+    color: var(--text); font: 500 11.8px/1.1 inherit; text-transform: capitalize; cursor: pointer;
+    transition: background 0.14s var(--ease), border-color 0.14s var(--ease);
+  }
+  .preset-btn > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .preset-btn:hover { background: #211f32; border-color: var(--accent); }
+  .preset-tag { flex-shrink: 0; font: 700 9px/1 inherit; padding: 2px 5px; border-radius: 4px; background: #252338; color: var(--muted); }
+  .preset-tag.cat { background: rgba(143, 230, 76, 0.18); color: #bef264; }
+
+  /* Background Image Dropzone */
+  .dropzone {
+    border: 1.5px dashed var(--border-hover);
+    border-radius: 10px;
+    background: var(--card-inner);
+    padding: 14px 12px;
+    text-align: center;
+    cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    transition: border-color 0.15s var(--ease), background 0.15s var(--ease);
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: #1a1829; }
+  .dropzone svg { width: 24px; height: 24px; color: var(--muted); }
+  .dropzone b { font-size: 12.5px; color: #fff; }
+  .dropzone span { font-size: 11px; color: var(--muted); }
+
+  .bg-thumb-wrap {
+    display: none; position: relative; border-radius: 9px; overflow: hidden;
+    border: 1px solid var(--border-hover); height: 112px; background: #08070d;
+  }
+  .bg-thumb-wrap.show { display: block; }
+  .bg-thumb-wrap img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .bg-thumb-bar {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    padding: 6px 8px;
+    background: linear-gradient(transparent, rgba(8,7,13,0.92));
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  }
+  .bg-thumb-info { font-size: 11px; color: #e6e0f5; font-weight: 600; }
+
+  .palette-strip {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+    height: 20px;
+  }
+  .palette-chip {
+    border-radius: 5px; border: 1px solid rgba(255,255,255,0.2);
+  }
+
+  /* Rows, Sliders, Switches */
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+  .row label { flex: 1; min-width: 0; font-size: 12.5px; color: #ddd8ea; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .val {
+    font: 600 11px/1 "Cascadia Mono", Consolas, monospace; color: #c2bad4;
+    min-width: 44px; text-align: right; padding: 3px 6px; border-radius: 5px;
+    background: var(--card-inner); border: 1px solid var(--border); flex-shrink: 0;
+  }
+  input[type="range"] { width: 140px; flex-shrink: 0; accent-color: var(--accent); cursor: pointer; }
+  input[type="color"] {
+    width: 34px; height: 24px; flex-shrink: 0;
+    border: 1px solid var(--border-hover); border-radius: 6px;
+    background: var(--card-inner); padding: 1px; cursor: pointer;
+  }
+  select {
+    background: var(--card-inner); color: var(--text);
+    border: 1px solid var(--border-hover); border-radius: 7px;
+    padding: 5px 8px; font-size: 12px; cursor: pointer; outline: none;
+  }
+  select:focus { border-color: var(--accent); }
+
+  .checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .check-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0;
+    padding: 7px 9px; border-radius: 8px;
+    background: var(--card-inner); border: 1px solid var(--border);
+    font-size: 12px; color: #ddd8ea; cursor: pointer; user-select: none;
+    transition: border-color 0.14s var(--ease);
+  }
+  .check-item:hover { border-color: var(--border-hover); }
+  .check-item > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .switch { position: relative; width: 32px; height: 18px; flex-shrink: 0; }
+  .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+  .switch-track {
+    position: absolute; inset: 0; border-radius: 999px;
+    background: #2b2840; border: 1px solid #3f3b58;
+    transition: background 0.18s var(--ease), border-color 0.18s var(--ease);
+  }
+  .switch-track::after {
+    content: ""; position: absolute; left: 2px; top: 2px;
+    width: 12px; height: 12px; border-radius: 50%; background: #c5bed6;
+    transition: transform 0.18s var(--ease), background 0.18s var(--ease);
+  }
+  .switch input:checked + .switch-track { background: var(--accent); border-color: var(--accent); }
+  .switch input:checked + .switch-track::after { transform: translateX(14px); background: #fff; }
+  .switch.green input:checked + .switch-track { background: var(--green); border-color: var(--green); }
+
+  /* Preview Stage */
+  .preview-pane {
+    position: relative; background: #060508; overflow: hidden;
+    display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  }
+  .preview-pane iframe { flex: 1; width: 100%; height: 100%; border: 0; display: block; }
+  .preview-hud {
+    position: absolute; left: 14px; top: 14px; right: 14px;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    pointer-events: none;
+  }
+  .hud-chip {
+    background: rgba(15, 14, 22, 0.88); border: 1px solid var(--border-hover);
+    padding: 6px 12px; border-radius: 999px; font-size: 12px; color: #d7d0e6;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .hud-chip b { color: #fff; }
+
+  .preview-dock {
+    position: absolute; left: 14px; right: 14px; bottom: 14px;
+    display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+    pointer-events: none;
+  }
+  .preview-dock-inner {
+    pointer-events: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px;
+    padding: 6px 8px; border-radius: 12px;
+    background: rgba(15, 14, 22, 0.9); border: 1px solid var(--border-hover);
+  }
+  .trig-btn {
+    background: var(--card); color: var(--text);
+    border: 1px solid var(--border); border-radius: 7px;
+    padding: 6px 10px; font: 600 11.5px/1 inherit; cursor: pointer;
+    transition: background 0.14s var(--ease), border-color 0.14s var(--ease);
+  }
+  .trig-btn:hover { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+
+  .toast {
+    position: fixed; right: 18px; bottom: 18px;
+    background: #181724; border: 1px solid var(--green); color: #dcfce7;
+    padding: 10px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    opacity: 0; transform: translateY(8px);
+    transition: opacity 0.18s var(--ease), transform 0.18s var(--ease);
+    pointer-events: none; z-index: 99;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon"></div>
+      <h1>GazeDesk</h1>
+      <span class="status-pill" id="wp-status"><span class="dot"></span><span id="wp-status-text">Checking...</span></span>
+    </div>
+    <div class="actions">
+      <span class="dirty-tag" id="dirty-tag">Unsaved changes</span>
+      <button class="btn apply" id="btn-apply" type="button">Apply &amp; Enable</button>
+      <button class="btn stop" id="btn-stop" type="button">Stop</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <aside class="sidebar-wrap">
+      <!-- 4 Clean Navigation Tabs -->
+      <nav class="nav-tabs" id="nav-tabs">
+        <button class="nav-tab active" data-nav="style" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11V4l5 4h6l5-4v7c0 5-3.6 9-8 9s-8-4-8-9z"/><circle cx="9.5" cy="12" r="1"/><circle cx="14.5" cy="12" r="1"/></svg>
+          Style
+        </button>
+        <button class="nav-tab" data-nav="backdrop" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-6 6-3-3-4 4"/></svg>
+          Backdrop
+        </button>
+        <button class="nav-tab" data-nav="effects" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2 2-5z"/></svg>
+          Effects
+        </button>
+        <button class="nav-tab" data-nav="settings" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.09a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.09a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.09a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Settings
+        </button>
+      </nav>
+
+      <div class="sidebar-body">
+        <!-- TAB 1: STYLE -->
+        <div class="tab-pane active" id="pane-style">
+          <div class="seg-bar">
+            <button class="seg-btn active" id="tab-eye" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.8-6.5 10-6.5S22 12 22 12s-3.8 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+              Normal Eye
+            </button>
+            <button class="seg-btn" id="tab-cat" type="button">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11V4l5 4h6l5-4v7c0 5-3.6 9-8 9s-8-4-8-9z"/><path d="M9 13v-1m6 1v-1m-4.5 3.5c.8.8 2.2.8 3 0"/></svg>
+              Cat Face
+            </button>
+          </div>
+
+          <!-- Cat Face Section -->
+          <div class="mode-section" id="section-cat">
+            <div class="card">
+              <div class="card-head">
+                <h2>Cat Breed</h2>
+                <span class="badge cat">6 Designs</span>
+              </div>
+              <div class="breed-grid" id="cat-breeds"></div>
+            </div>
+            <div class="card">
+              <div class="card-head">
+                <h2>Fur &amp; Eye Colors</h2>
+                <span class="badge">11 Palettes</span>
+              </div>
+              <div class="eye-grid" id="cat-eyes"></div>
+            </div>
+          </div>
+
+          <!-- Normal Eye Section -->
+          <div class="mode-section active" id="section-eye">
+            <div class="card">
+              <div class="card-head">
+                <h2>Eye Palette</h2>
+                <span class="badge">10 Styles</span>
+              </div>
+              <div class="eye-grid" id="normal-eyes"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Quick Presets</h2>
+              <span class="badge" id="preset-count">Presets</span>
+            </div>
+            <div class="preset-grid" id="presets"></div>
+          </div>
+        </div>
+
+        <!-- TAB 2: BACKDROP & IMAGE ADAPTER -->
+        <div class="tab-pane" id="pane-backdrop">
+          <div class="card">
+            <div class="card-head">
+              <h2>Background Image</h2>
+              <span class="badge" id="bg-img-badge">None</span>
+            </div>
+            <input type="file" id="bg-file-input" accept="image/*" style="display:none">
+            <div class="dropzone" id="bg-dropzone">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <b>Drop wallpaper image or click to browse</b>
+              <span>PNG, JPG, WebP, BMP — Cat / Eye floats on top</span>
+            </div>
+            <div class="bg-thumb-wrap" id="bg-thumb-wrap">
+              <img id="bg-thumb-img" alt="Background preview">
+              <div class="bg-thumb-bar">
+                <span class="bg-thumb-info" id="bg-thumb-info">Custom Image</span>
+                <div style="display:flex;gap:5px">
+                  <button class="btn sm" id="btn-change-img" type="button">Change</button>
+                  <button class="btn sm stop" id="btn-clear-img" type="button">Remove</button>
+                </div>
+              </div>
+            </div>
+
+            <label class="check-item">
+              <span>Show Over Image</span>
+              <span class="switch green"><input type="checkbox" id="bg_image_enabled"><span class="switch-track"></span></span>
+            </label>
+
+            <label class="check-item">
+              <span>Auto-Adapt Colors to Image</span>
+              <span class="switch"><input type="checkbox" id="bg_image_adapt"><span class="switch-track"></span></span>
+            </label>
+
+            <div id="adapt-box" style="display:none;flex-direction:column;gap:7px">
+              <div class="palette-strip" id="adapt-swatches"></div>
+              <button class="btn sm accent" id="btn-readapt" type="button" style="width:100%">Re-Adapt Palette from Image</button>
+            </div>
+
+            <div class="row"><label>Layer Style</label></div>
+            <div class="seg-bar">
+              <button class="seg-btn active" id="blend-overlay" type="button">Float on Top</button>
+              <button class="seg-btn" id="blend-screen" type="button">Hologram Glow</button>
+            </div>
+
+            <div class="row">
+              <label>Image Dimming</label>
+              <input type="range" id="bg_image_dim" min="0" max="0.85" step="0.05">
+              <span class="val" id="v-bg_image_dim"></span>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head"><h2>Solid Color &amp; Custom Inks</h2></div>
+            <div class="row"><label>Solid Background</label><input type="color" id="background"></div>
+            <label class="check-item">
+              <span>Custom RGB Inks</span>
+              <span class="switch"><input type="checkbox" id="cp-enabled"><span class="switch-track"></span></span>
+            </label>
+            <div id="cp-fields" style="display:flex;flex-direction:column;gap:8px">
+              <div class="row"><label>Fur / Eyelid</label><input type="color" id="cp-lid_light"><input type="color" id="cp-lid_dark"></div>
+              <div class="row"><label>Iris Glow</label><input type="color" id="cp-iris_light"><input type="color" id="cp-iris_dark"></div>
+              <div class="row"><label>Whiskers / Accent</label><input type="color" id="cp-sclera_light"><input type="color" id="cp-sclera_dark"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: EFFECTS & TUNING -->
+        <div class="tab-pane" id="pane-effects">
+          <div class="card">
+            <div class="card-head"><h2>Visual Effects</h2></div>
+            <div class="checks" id="effects"></div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2>Size &amp; Color Tuning</h2>
+              <button class="btn sm" id="btn-reset-look" type="button">Reset</button>
+            </div>
+            <div class="row"><label>Zoom</label><input type="range" id="zoom" min="0.25" max="2.5" step="0.05"><span class="val" id="v-zoom"></span></div>
+            <div class="row"><label>Offset X (%)</label><input type="range" id="offset_x" min="-50" max="50" step="1"><span class="val" id="v-offset_x"></span></div>
+            <div class="row"><label>Offset Y (%)</label><input type="range" id="offset_y" min="-50" max="50" step="1"><span class="val" id="v-offset_y"></span></div>
+            <div class="row"><label>Opacity</label><input type="range" id="opacity" min="0.1" max="1" step="0.05"><span class="val" id="v-opacity"></span></div>
+            <div class="row"><label>Brightness</label><input type="range" id="brightness" min="0.2" max="2" step="0.05"><span class="val" id="v-brightness"></span></div>
+            <div class="row"><label>Contrast</label><input type="range" id="contrast" min="0.5" max="2.5" step="0.05"><span class="val" id="v-contrast"></span></div>
+            <div class="row"><label>Saturation</label><input type="range" id="saturate" min="0" max="2.5" step="0.05"><span class="val" id="v-saturate"></span></div>
+            <div class="row"><label>Hue Rotate</label><input type="range" id="hue_rotate" min="-180" max="180" step="1"><span class="val" id="v-hue_rotate"></span></div>
+          </div>
+        </div>
+
+        <!-- TAB 4: SETTINGS -->
+        <div class="tab-pane" id="pane-settings">
+          <div class="card">
+            <div class="card-head"><h2>Tracking &amp; Startup</h2></div>
+            <div class="checks">
+              <label class="check-item"><span>Live Sync</span><span class="switch green"><input type="checkbox" id="live-sync"><span class="switch-track"></span></span></label>
+              <label class="check-item"><span>Start on Login</span><span class="switch green"><input type="checkbox" id="autostart"><span class="switch-track"></span></span></label>
+              <label class="check-item"><span>Track Mouse</span><span class="switch"><input type="checkbox" id="track_mouse"><span class="switch-track"></span></span></label>
+              <label class="check-item"><span>Pause Fullscreen</span><span class="switch"><input type="checkbox" id="pause_when_fullscreen"><span class="switch-track"></span></span></label>
+              <label class="check-item"><span>Invert X</span><span class="switch"><input type="checkbox" id="invert_x"><span class="switch-track"></span></span></label>
+              <label class="check-item"><span>Invert Y</span><span class="switch"><input type="checkbox" id="invert_y"><span class="switch-track"></span></span></label>
+            </div>
+            <div class="row"><label>Sensitivity</label><input type="range" id="gaze_sensitivity" min="0.2" max="2.5" step="0.05"><span class="val" id="v-gaze_sensitivity"></span></div>
+            <div class="row">
+              <label>Left Click</label>
+              <select id="click_action">
+                <option value="none">None</option><option value="blink">Blink</option><option value="dilate">Dilate</option>
+                <option value="ripple">Ripple</option><option value="tear">Tear</option><option value="comet">Comet</option>
+                <option value="beam">Beam</option><option value="twist">Twist</option>
+              </select>
+            </div>
+            <div class="row">
+              <label>Right Click</label>
+              <select id="right_click_action">
+                <option value="none">None</option><option value="cloudy">Toggle Cloudy</option><option value="blink">Blink</option>
+                <option value="dilate">Dilate</option><option value="ripple">Ripple</option><option value="tear">Tear</option>
+              </select>
+            </div>
+            <div class="row">
+              <label>Wallpaper FPS</label>
+              <select id="fps">
+                <option value="15">15 FPS (Eco)</option>
+                <option value="24">24 FPS (Cinema)</option>
+                <option value="30">30 FPS (Balanced)</option>
+                <option value="45">45 FPS (Smooth)</option>
+                <option value="60">60 FPS (60 FPS)</option>
+              </select>
+            </div>
+          </div>
+
+          <button class="btn" id="btn-reset" type="button" style="width:100%">Reset All Settings</button>
+        </div>
+      </div>
+    </aside>
+
+    <section class="preview-pane">
+      <iframe id="preview-frame" src="/preview" title="GazeDesk Live Preview"></iframe>
+      <div class="preview-hud">
+        <span class="hud-chip" id="hud-mode-chip">Move cursor to test · Click <b>Apply &amp; Enable</b></span>
+      </div>
+      <div class="preview-dock">
+        <div class="preview-dock-inner">
+          <button class="trig-btn" data-trigger="blink" type="button">Blink</button>
+          <button class="trig-btn" data-trigger="dilate" type="button">Dilate</button>
+          <button class="trig-btn" data-trigger="ripple" type="button">Ripple</button>
+          <button class="trig-btn" data-trigger="beam" type="button">Beam</button>
+          <button class="trig-btn" data-trigger="comet" type="button">Comet</button>
+          <button class="trig-btn" data-trigger="twist" type="button">Twist</button>
+          <button class="trig-btn" data-trigger="tear" type="button">Tear</button>
+          <button class="trig-btn" data-trigger="cloudy" type="button">Cloudy</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const EYE_SWATCH = {
+  carmine: "#e0485a", tawny: "#e3a53b", prism: "#38bdf8", hazel: "#c89b54",
+  verdigris: "#34d399", vesper: "#c084fc", cinder: "#fb7138", nacre: "#f0b4cc",
+  glacier: "#7dd3fc", solstice: "#facc15", cat: "#8fe64c"
+};
+const EYE_LABEL = {
+  carmine: "Carmine", tawny: "Tawny", prism: "Prism", hazel: "Hazel",
+  verdigris: "Verdigris", vesper: "Vesper", cinder: "Cinder", nacre: "Nacre",
+  glacier: "Glacier", solstice: "Solstice", cat: "Emerald Cat"
+};
+const NORMAL_EYES = ["carmine","tawny","prism","hazel","verdigris","vesper","cinder","nacre","glacier","solstice"];
+const CAT_COLORS  = ["cat","tawny","carmine","prism","hazel","verdigris","vesper","cinder","nacre","glacier","solstice"];
+
+const CAT_BREEDS = [
+  { id: "tabby",   name: "Classic Tabby",   sub: "M-mark & stripes",  svg: '<path d="M4 11V4l5 4h6l5-4v7c0 5-3.6 9-8 9s-8-4-8-9z"/><path d="M9 12l1.5 1-1.5 1m6-2l-1.5 1 1.5 1"/>' },
+  { id: "lynx",    name: "Wild Lynx",       sub: "Ear tufts & ruffs", svg: '<path d="M3 13l2-10 4.5 5h5L19 3l2 10-2 3 2 2-5 1-4 2-4-2-5-1 2-2-2-3z"/><path d="M5 3l-.5-2M19 3l.5-2"/>' },
+  { id: "siamese", name: "Royal Siamese",   sub: "Dark mask & ears",  svg: '<path d="M2 8l1-5 6 5h6l6-5 1 5-4 6-6 7-6-7-4-6z"/><ellipse cx="12" cy="14" rx="4" ry="3"/>' },
+  { id: "kawaii",  name: "Fluffy Kitten",   sub: "Big sparkly eyes",  svg: '<path d="M5 10c0-3 1-5 3-5l3 2h2l3-2c2 0 3 2 3 5 1 5-2 10-7 10S4 15 5 10z"/><circle cx="9.5" cy="12.5" r="2"/><circle cx="14.5" cy="12.5" r="2"/>' },
+  { id: "cyber",   name: "Cyber Mecha",     sub: "Neon armor HUD",    svg: '<polygon points="4,10 5,3 10,7 14,7 19,3 20,10 16,20 12,21 8,20"/><path d="M8 12h3m2 0h3M10 9l2 2 2-2"/>' },
+  { id: "panther", name: "Shadow Panther",  sub: "Velvet predator",   svg: '<path d="M4 11c0-4 2-6 4-5l2 1h4l2-1c2-1 4 1 4 5 0 6-3 10-8 10s-8-4-8-10z"/><path d="M8 12l2.5 1M16 12l-2.5 1"/>' }
+];
+const BREED_LABEL = Object.fromEntries(CAT_BREEDS.map(b => [b.id, b.name]));
+
+const EFFECT_KEYS = [
+  ["lamp", "Moving Light"], ["night", "Night Vision"], ["heartbeat", "Heartbeat"],
+  ["orbit", "Orbit Glint"], ["etch", "Engraving"], ["squint", "Squint"],
+  ["halo", "Iris Halo"], ["cloudy", "Cloudy"], ["sleep", "Sleep"]
+];
+const RANGE_KEYS = ["zoom","offset_x","offset_y","opacity","brightness","contrast","saturate","hue_rotate","gaze_sensitivity","bg_image_dim"];
+const CP_COLORS = ["lid_light","lid_dark","iris_light","iris_dark","sclera_light","sclera_dark"];
+
+let draft = {};
+let presets = {};
+let isRunning = false;
+let hasBgImage = false;
+let lastLoadedImg = null;
+let liveSyncTimer = null;
+let previewTimer = null;
+
+function setThemeAccent(hex) {
+  const n = parseInt(String(hex || "#e0485a").replace("#", ""), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  document.documentElement.style.setProperty("--accent", hex);
+  document.documentElement.style.setProperty("--accent-soft", `rgba(${r},${g},${b},0.18)`);
+}
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove("show"), 2200);
+}
+
+function deepMerge(base, patch) {
+  const out = structuredClone(base);
+  for (const [k, v] of Object.entries(patch)) {
+    if (v && typeof v === "object" && !Array.isArray(v) && out[k] && typeof out[k] === "object") {
+      out[k] = deepMerge(out[k], v);
+    } else {
+      out[k] = structuredClone(v);
+    }
+  }
+  return out;
+}
+
+function rgbToHex(r, g, b) {
+  const c = v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+  return "#" + c(r) + c(g) + c(b);
+}
+function rgbToHsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  let h = 0, s = 0, l = (max + min) / 2;
+  if (max !== min) {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    switch (max) {
+      case r: h = (g - b) / d + (g < b ? 6 : 0); break;
+      case g: h = (b - r) / d + 2; break;
+      case b: h = (r - g) / d + 4; break;
+    }
+    h /= 6;
+  }
+  return [h, s, l];
+}
+function hslToHex(h, s, l) {
+  h = ((h % 1) + 1) % 1;
+  s = Math.max(0, Math.min(1, s));
+  l = Math.max(0, Math.min(1, l));
+  const f = n => {
+    const k = (n + h * 12) % 12;
+    const a = s * Math.min(l, 1 - l);
+    return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+  };
+  return rgbToHex(f(0) * 255, f(8) * 255, f(4) * 255);
+}
+
+/* Analyze any uploaded image and derive a harmonious 6-ink + ambient background palette */
+function extractAdaptedPalette(imgEl) {
+  const c = document.createElement("canvas");
+  const sw = 96, sh = 54;
+  c.width = sw; c.height = sh;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(imgEl, 0, 0, sw, sh);
+  const data = ctx.getImageData(0, 0, sw, sh).data;
+
+  const buckets = Array.from({ length: 12 }, () => ({ count: 0, r: 0, g: 0, b: 0, sat: 0 }));
+  let sumR = 0, sumG = 0, sumB = 0, total = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i + 1], b = data[i + 2];
+    sumR += r; sumG += g; sumB += b; total++;
+    const [h, s, l] = rgbToHsl(r, g, b);
+    if (l > 0.08 && l < 0.92) {
+      const bi = Math.min(11, Math.floor(h * 12));
+      const w = 0.25 + s * 2.2;
+      buckets[bi].count += w;
+      buckets[bi].r += r * w;
+      buckets[bi].g += g * w;
+      buckets[bi].b += b * w;
+      buckets[bi].sat += s * w;
+    }
+  }
+
+  const sorted = buckets.filter(b => b.count > 0.5).sort((a, b) => b.count - a.count);
+  const avgR = sumR / Math.max(1, total), avgG = sumG / Math.max(1, total), avgB = sumB / Math.max(1, total);
+  const [avgH, avgS] = rgbToHsl(avgR, avgG, avgB);
+
+  let domH = avgH, domS = Math.max(0.25, avgS);
+  if (sorted.length > 0) {
+    const b0 = sorted[0];
+    const [h0, s0] = rgbToHsl(b0.r / b0.count, b0.g / b0.count, b0.b / b0.count);
+    domH = h0; domS = Math.max(0.22, Math.min(0.85, s0));
+  }
+
+  /* Pick secondary vibrant accent (distinct hue bucket if available, else crisp analogous/complement) */
+  let accH = (domH + 0.12) % 1, accS = Math.max(0.55, domS);
+  const vibrant = buckets
+    .filter(b => b.count > 1.0)
+    .map(b => {
+      const [bh, bs] = rgbToHsl(b.r / b.count, b.g / b.count, b.b / b.count);
+      const dist = Math.min(Math.abs(bh - domH), 1 - Math.abs(bh - domH));
+      return { bh, bs, score: bs * Math.sqrt(b.count) * (0.6 + dist * 2.0) };
+    })
+    .sort((a, b) => b.score - a.score);
+  if (vibrant.length > 0 && vibrant[0].bs > 0.18) {
+    accH = vibrant[0].bh;
+    accS = Math.max(0.58, Math.min(0.95, vibrant[0].bs * 1.15));
+  }
+
+  const bgHex = hslToHex(domH, Math.min(0.45, domS * 0.6), 0.045);
+  const lidLight = hslToHex(domH, Math.min(0.52, domS * 0.72), 0.78);
+  const lidDark  = hslToHex(domH, Math.min(0.58, domS * 0.85), 0.34);
+  const irisLight = hslToHex(accH, Math.min(0.95, accS), 0.78);
+  const irisDark  = hslToHex(accH, Math.min(0.92, accS * 0.95), 0.42);
+  const sclLight = hslToHex((domH + 0.05) % 1, Math.min(0.32, domS * 0.45), 0.86);
+  const sclDark  = hslToHex((domH + 0.05) % 1, Math.min(0.42, domS * 0.55), 0.44);
+
+  return {
+    background: bgHex,
+    custom_palette: {
+      enabled: true,
+      lid_light: lidLight,
+      lid_dark: lidDark,
+      iris_light: irisLight,
+      iris_dark: irisDark,
+      sclera_light: sclLight,
+      sclera_dark: sclDark
+    }
+  };
+}
+
+function renderAdaptSwatches(cp) {
+  const box = document.getElementById("adapt-box");
+  const strip = document.getElementById("adapt-swatches");
+  if (!hasBgImage) { box.style.display = "none"; return; }
+  box.style.display = "flex";
+  const cols = [
+    draft.background || "#060405",
+    (cp && cp.lid_light) || "#f2d09c",
+    (cp && cp.iris_light) || "#ffed92",
+    (cp && cp.sclera_light) || "#dec483"
+  ];
+  strip.innerHTML = cols.map(c => `<div class="palette-chip" style="background:${c}" title="${c}"></div>`).join("");
+}
+
+async function handleImageFile(file) {
+  if (!file || !file.type.startsWith("image/")) {
+    toast("Please choose an image file (PNG, JPG, WebP, BMP).");
+    return;
+  }
+  toast("Processing background image...");
+
+  const dataUrl = await new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(fr.result);
+    fr.onerror = reject;
+    fr.readAsDataURL(file);
+  });
+
+  const img = await new Promise((resolve, reject) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = reject;
+    im.src = dataUrl;
+  });
+  lastLoadedImg = img;
+
+  /* Fit within 1920x1080 preserving aspect ratio for crisp fast native rendering */
+  const maxW = 1920, maxH = 1080;
+  let tw = img.naturalWidth || 1280, th = img.naturalHeight || 720;
+  const sc = Math.min(1, maxW / tw, maxH / th);
+  tw = Math.max(16, Math.round(tw * sc));
+  th = Math.max(16, Math.round(th * sc));
+
+  const c = document.createElement("canvas");
+  c.width = tw; c.height = th;
+  const ctx = c.getContext("2d");
+  ctx.drawImage(img, 0, 0, tw, th);
+
+  const rgba = ctx.getImageData(0, 0, tw, th).data;
+  const raw = new Uint8Array(12 + tw * th * 3);
+  raw[0] = 86; raw[1] = 69; raw[2] = 66; raw[3] = 71; /* "VEBG" */
+  const dv = new DataView(raw.buffer);
+  dv.setUint32(4, tw, true);
+  dv.setUint32(8, th, true);
+  for (let p = 0, o = 12; p < rgba.length; p += 4, o += 3) {
+    raw[o] = rgba[p];
+    raw[o + 1] = rgba[p + 1];
+    raw[o + 2] = rgba[p + 2];
+  }
+
+  const jpgBlob = await new Promise(res => c.toBlob(res, "image/jpeg", 0.88));
+  const jpgUrl = URL.createObjectURL(jpgBlob);
+
+  const [r1, r2] = await Promise.all([
+    fetch("/api/bg-image", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: raw }),
+    fetch("/api/bg-image-jpg", { method: "POST", headers: { "Content-Type": "image/jpeg" }, body: jpgBlob })
+  ]);
+  if (!r1.ok || !r2.ok) {
+    toast("Failed to save background image.");
+    return;
+  }
+
+  hasBgImage = true;
+  document.getElementById("bg-thumb-img").src = jpgUrl;
+  document.getElementById("bg-thumb-info").textContent = `${tw} × ${th}`;
+  const frame = document.getElementById("preview-frame");
+  try { if (frame.contentWindow && frame.contentWindow.__veilleSetBgPreview) frame.contentWindow.__veilleSetBgPreview(jpgUrl); } catch {}
+
+  const patch = {
+    bg_image_enabled: true,
+    bg_image_rev: Date.now() % 100000000
+  };
+  if (draft.bg_image_adapt !== false) {
+    Object.assign(patch, extractAdaptedPalette(img));
+    toast("Background set & colors adapted!");
+  } else {
+    toast("Background image set!");
+  }
+  updateDraft(patch, true);
+}
+
+async function clearBackgroundImage() {
+  await fetch("/api/bg-image/clear", { method: "POST" }).catch(() => {});
+  hasBgImage = false;
+  lastLoadedImg = null;
+  const frame = document.getElementById("preview-frame");
+  try { if (frame.contentWindow && frame.contentWindow.__veilleSetBgPreview) frame.contentWindow.__veilleSetBgPreview(null); } catch {}
+  updateDraft({ bg_image_enabled: false, bg_image_rev: 0, custom_palette: { enabled: false } }, true);
+  toast("Background image removed.");
+}
+
+function pushPreviewNow() {
+  const frame = document.getElementById("preview-frame");
+  try {
+    if (frame.contentWindow && frame.contentWindow.__veilleApplyConfig) {
+      frame.contentWindow.__veilleApplyConfig(Object.assign({}, draft, { fps: 16 }));
+    }
+  } catch {}
+}
+function pushPreviewDebounced() {
+  clearTimeout(previewTimer);
+  previewTimer = setTimeout(pushPreviewNow, 50);
+}
+function markDirty(immediate = false) {
+  document.getElementById("dirty-tag").classList.add("show");
+  if (immediate) pushPreviewNow();
+  else pushPreviewDebounced();
+  if (document.getElementById("live-sync").checked && isRunning) {
+    clearTimeout(liveSyncTimer);
+    liveSyncTimer = setTimeout(() => applyWallpaper(true), 150);
+  }
+}
+function updateDraft(patch, immediate = true) {
+  draft = deepMerge(draft, patch);
+  syncUI();
+  markDirty(immediate);
+}
+
+function renderPresets() {
+  const isCatMode = (draft.mode || "eye") === "cat";
+  const presetsEl = document.getElementById("presets");
+  presetsEl.innerHTML = "";
+  const entries = Object.entries(presets).filter(([, p]) => ((p.mode || "eye") === "cat") === isCatMode);
+  document.getElementById("preset-count").textContent = `${entries.length}`;
+  for (const [name, p] of entries) {
+    const isCatP = (p.mode || "eye") === "cat";
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "preset-btn";
+    b.innerHTML = `<span>${name.replace(/^cat-/, "").replace(/-/g, " ")}</span><span class="preset-tag ${isCatP ? "cat" : ""}">${isCatP ? (p.cat_style || "CAT").toUpperCase() : "EYE"}</span>`;
+    b.onclick = () => updateDraft(Object.assign({ mode: p.mode || "eye" }, p), true);
+    presetsEl.append(b);
+  }
+}
+
+function syncUI() {
+  const isCatMode = (draft.mode || "eye") === "cat";
+  document.getElementById("tab-eye").classList.toggle("active", !isCatMode);
+  document.getElementById("tab-cat").classList.toggle("active", isCatMode);
+  document.getElementById("section-eye").classList.toggle("active", !isCatMode);
+  document.getElementById("section-cat").classList.toggle("active", isCatMode);
+
+  const curStyle = draft.cat_style || "tabby";
+  document.querySelectorAll("#cat-breeds .breed-card").forEach(b => {
+    b.classList.toggle("active", b.dataset.breed === curStyle);
+  });
+  document.querySelectorAll("#normal-eyes .eye-btn").forEach(b => {
+    b.classList.toggle("active", !isCatMode && b.dataset.eye === draft.eye);
+  });
+  document.querySelectorAll("#cat-eyes .eye-btn").forEach(b => {
+    b.classList.toggle("active", isCatMode && b.dataset.eye === draft.eye);
+  });
+
+  renderPresets();
+
+  const accentHex = (draft.custom_palette && draft.custom_palette.enabled)
+    ? (draft.custom_palette.iris_light || "#e0485a")
+    : (EYE_SWATCH[draft.eye] || "#e0485a");
+  setThemeAccent(accentHex);
+
+  const hud = document.getElementById("hud-mode-chip");
+  if (hud) {
+    const bgTag = draft.bg_image_enabled ? " + Image" : "";
+    hud.innerHTML = isCatMode
+      ? `<b>${BREED_LABEL[curStyle] || "Cat"} · ${EYE_LABEL[draft.eye] || draft.eye}${bgTag}</b>`
+      : `<b>Normal Eye · ${EYE_LABEL[draft.eye] || draft.eye}${bgTag}</b>`;
+  }
+
+  /* Backdrop section */
+  document.getElementById("bg-dropzone").style.display = hasBgImage ? "none" : "flex";
+  document.getElementById("bg-thumb-wrap").classList.toggle("show", hasBgImage);
+  document.getElementById("bg-img-badge").textContent = hasBgImage ? (draft.bg_image_enabled ? "Active" : "Loaded") : "None";
+  document.getElementById("bg_image_enabled").checked = !!draft.bg_image_enabled;
+  document.getElementById("bg_image_enabled").disabled = !hasBgImage;
+  document.getElementById("bg_image_adapt").checked = draft.bg_image_adapt !== false;
+  const isScreen = draft.bg_image_blend === "screen";
+  document.getElementById("blend-overlay").classList.toggle("active", !isScreen);
+  document.getElementById("blend-screen").classList.toggle("active", isScreen);
+  renderAdaptSwatches(draft.custom_palette);
+
+  const bgVal = draft.background || "#060405";
+  document.getElementById("background").value = bgVal;
+  const previewPane = document.querySelector(".preview-pane");
+  if (previewPane) previewPane.style.background = bgVal;
+
+  for (const k of RANGE_KEYS) {
+    const el = document.getElementById(k);
+    if (el) {
+      const val = draft[k] ?? el.value;
+      el.value = val;
+      const vEl = document.getElementById("v-" + k);
+      if (vEl) vEl.textContent = (k === "bg_image_dim") ? `${Math.round(Number(val) * 100)}%` : String(val);
+    }
+  }
+  for (const k of ["track_mouse","pause_when_fullscreen","invert_x","invert_y"]) {
+    document.getElementById(k).checked = !!draft[k];
+  }
+  document.getElementById("click_action").value = draft.click_action || "blink";
+  document.getElementById("right_click_action").value = draft.right_click_action || "none";
+  document.getElementById("fps").value = String(draft.fps || 30);
+
+  for (const [k] of EFFECT_KEYS) {
+    const el = document.getElementById("ef-" + k);
+    if (el) el.checked = !!(draft.effects && draft.effects[k]);
+  }
+  const cp = draft.custom_palette || {};
+  document.getElementById("cp-enabled").checked = !!cp.enabled;
+  document.getElementById("cp-fields").style.opacity = cp.enabled ? "1" : "0.42";
+  for (const k of CP_COLORS) document.getElementById("cp-" + k).value = cp[k] || "#ffffff";
+}
+
+function renderStatus(st) {
+  isRunning = !!st.running;
+  const pill = document.getElementById("wp-status");
+  const txt = document.getElementById("wp-status-text");
+  const stopBtn = document.getElementById("btn-stop");
+  const applyBtn = document.getElementById("btn-apply");
+
+  pill.classList.toggle("active", isRunning);
+  if (isRunning) {
+    txt.textContent = "Active";
+    applyBtn.textContent = "Apply Changes";
+    stopBtn.disabled = false;
+  } else {
+    txt.textContent = "Off";
+    applyBtn.textContent = "Apply & Enable";
+    stopBtn.disabled = true;
+  }
+  if (typeof st.autostart === "boolean") {
+    document.getElementById("autostart").checked = st.autostart;
+  }
+}
+
+async function applyWallpaper(silent = false) {
+  const res = await fetch("/api/apply", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(draft)
+  });
+  if (res.ok) {
+    const data = await res.json();
+    draft = data.config;
+    renderStatus(data.status);
+    document.getElementById("dirty-tag").classList.remove("show");
+    syncUI();
+    pushPreviewNow();
+    if (!silent) toast("GazeDesk wallpaper applied!");
+  } else {
+    toast("Failed to apply wallpaper.");
+  }
+}
+
+async function stopWallpaper() {
+  const res = await fetch("/api/stop", { method: "POST" });
+  if (res.ok) {
+    renderStatus(await res.json());
+    toast("Wallpaper stopped.");
+  }
+}
+
+function makeEyeButton(name, mode) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "eye-btn";
+  b.dataset.eye = name;
+  const col = EYE_SWATCH[name] || "#ccc";
+  b.style.setProperty("--swatch", col);
+  b.innerHTML = `<span class="swatch" style="background:${col}"></span><span>${EYE_LABEL[name] || name}</span>`;
+  b.onclick = () => updateDraft({ mode, eye: name, custom_palette: { enabled: false } }, true);
+  return b;
+}
+
+async function checkExistingBgImage() {
+  try {
+    const r = await fetch(`/api/bg-image?r=${Date.now()}`);
+    if (r.ok) {
+      const blob = await r.blob();
+      const url = URL.createObjectURL(blob);
+      hasBgImage = true;
+      const im = new Image();
+      im.onload = () => {
+        lastLoadedImg = im;
+        document.getElementById("bg-thumb-img").src = url;
+        document.getElementById("bg-thumb-info").textContent = `${im.naturalWidth} × ${im.naturalHeight}`;
+        const frame = document.getElementById("preview-frame");
+        try { if (frame.contentWindow && frame.contentWindow.__veilleSetBgPreview) frame.contentWindow.__veilleSetBgPreview(url); } catch {}
+        syncUI();
+      };
+      im.src = url;
+    }
+  } catch {}
+}
+
+async function init() {
+  const [meta, current, st] = await Promise.all([
+    fetch("/api/meta").then(r => r.json()),
+    fetch("/api/config").then(r => r.json()),
+    fetch("/api/status").then(r => r.json())
+  ]);
+  draft = Object.assign({
+    mode: "eye", cat_style: "tabby", bg_image_enabled: false,
+    bg_image_blend: "overlay", bg_image_dim: 0.35, bg_image_adapt: true, bg_image_rev: 0
+  }, current);
+  if (!current.mode && current.eye === "cat") draft.mode = "cat";
+  presets = meta.presets || {};
+  renderStatus(st);
+
+  /* Top 4-tab navigation */
+  document.querySelectorAll("#nav-tabs .nav-tab").forEach(btn => {
+    btn.onclick = () => {
+      const id = btn.dataset.nav;
+      document.querySelectorAll("#nav-tabs .nav-tab").forEach(b => b.classList.toggle("active", b === btn));
+      document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("active", p.id === "pane-" + id));
+    };
+  });
+
+  /* 6 Cat Breed Cards */
+  const breedsEl = document.getElementById("cat-breeds");
+  for (const br of CAT_BREEDS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "breed-card";
+    b.dataset.breed = br.id;
+    b.innerHTML = `<span class="breed-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${br.svg}</svg></span><span class="breed-meta"><span class="breed-name">${br.name}</span><span class="breed-sub">${br.sub}</span></span>`;
+    b.onclick = () => updateDraft({ mode: "cat", cat_style: br.id }, true);
+    breedsEl.append(b);
+  }
+
+  const normalEl = document.getElementById("normal-eyes");
+  for (const name of NORMAL_EYES) normalEl.append(makeEyeButton(name, "eye"));
+  const catEl = document.getElementById("cat-eyes");
+  for (const name of CAT_COLORS) catEl.append(makeEyeButton(name, "cat"));
+
+  document.getElementById("tab-eye").onclick = () => {
+    const nextEye = draft.eye === "cat" ? "carmine" : draft.eye;
+    updateDraft({ mode: "eye", eye: nextEye }, true);
+  };
+  document.getElementById("tab-cat").onclick = () => updateDraft({ mode: "cat" }, true);
+
+  /* Backdrop controls */
+  const fileIn = document.getElementById("bg-file-input");
+  const dz = document.getElementById("bg-dropzone");
+  dz.onclick = () => fileIn.click();
+  document.getElementById("btn-change-img").onclick = () => fileIn.click();
+  document.getElementById("btn-clear-img").onclick = clearBackgroundImage;
+  fileIn.onchange = e => { if (e.target.files && e.target.files[0]) handleImageFile(e.target.files[0]); fileIn.value = ""; };
+  dz.ondragover = e => { e.preventDefault(); dz.classList.add("drag"); };
+  dz.ondragleave = () => dz.classList.remove("drag");
+  dz.ondrop = e => {
+    e.preventDefault(); dz.classList.remove("drag");
+    if (e.dataTransfer.files && e.dataTransfer.files[0]) handleImageFile(e.dataTransfer.files[0]);
+  };
+  document.getElementById("bg_image_enabled").onchange = e => updateDraft({ bg_image_enabled: e.target.checked }, true);
+  document.getElementById("bg_image_adapt").onchange = e => {
+    const en = e.target.checked;
+    const patch = { bg_image_adapt: en };
+    if (en && lastLoadedImg) Object.assign(patch, extractAdaptedPalette(lastLoadedImg));
+    else if (!en) patch.custom_palette = { enabled: false };
+    updateDraft(patch, true);
+  };
+  document.getElementById("btn-readapt").onclick = () => {
+    if (lastLoadedImg) {
+      updateDraft(Object.assign({ bg_image_adapt: true }, extractAdaptedPalette(lastLoadedImg)), true);
+      toast("Palette adapted to your image!");
+    }
+  };
+  document.getElementById("blend-overlay").onclick = () => updateDraft({ bg_image_blend: "overlay" }, true);
+  document.getElementById("blend-screen").onclick = () => updateDraft({ bg_image_blend: "screen" }, true);
+
+  /* Effects */
+  const efEl = document.getElementById("effects");
+  for (const [k, label] of EFFECT_KEYS) {
+    const wrap = document.createElement("label");
+    wrap.className = "check-item";
+    wrap.innerHTML = `<span>${label}</span><span class="switch"><input type="checkbox" id="ef-${k}"><span class="switch-track"></span></span>`;
+    const cb = wrap.querySelector("input");
+    cb.onchange = () => updateDraft({ effects: { [k]: cb.checked } }, true);
+    efEl.append(wrap);
+  }
+
+  document.getElementById("background").oninput = e => updateDraft({ background: e.target.value }, false);
+  for (const k of RANGE_KEYS) {
+    const el = document.getElementById(k);
+    el.oninput = () => updateDraft({ [k]: Number(el.value) }, false);
+  }
+  for (const k of ["track_mouse","pause_when_fullscreen","invert_x","invert_y"]) {
+    const el = document.getElementById(k);
+    el.onchange = () => updateDraft({ [k]: el.checked }, true);
+  }
+  document.getElementById("click_action").onchange = e => updateDraft({ click_action: e.target.value }, true);
+  document.getElementById("right_click_action").onchange = e => updateDraft({ right_click_action: e.target.value }, true);
+  document.getElementById("fps").onchange = e => updateDraft({ fps: Number(e.target.value) }, true);
+
+  document.getElementById("cp-enabled").onchange = e => updateDraft({ custom_palette: { enabled: e.target.checked } }, true);
+  for (const k of CP_COLORS) {
+    document.getElementById("cp-" + k).oninput = e => updateDraft({ custom_palette: { enabled: true, [k]: e.target.value } }, false);
+  }
+
+  document.querySelectorAll("[data-trigger]").forEach(b => {
+    b.onclick = () => {
+      const act = b.dataset.trigger;
+      const frame = document.getElementById("preview-frame");
+      try { frame.contentWindow.__veilleTrigger(act); } catch {}
+      if (isRunning) {
+        fetch("/api/trigger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: act }) });
+      }
+    };
+  });
+
+  document.getElementById("btn-apply").onclick = () => applyWallpaper(false);
+  document.getElementById("btn-stop").onclick = stopWallpaper;
+  document.getElementById("autostart").onchange = async e => {
+    const res = await fetch("/api/autostart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: e.target.checked }) });
+    if (res.ok) toast((await res.json()).autostart ? "Start on login enabled." : "Start on login disabled.");
+  };
+  document.getElementById("btn-reset-look").onclick = () => {
+    updateDraft({ zoom: 1, offset_x: 0, offset_y: 0, opacity: 1, brightness: 1, contrast: 1, saturate: 1, hue_rotate: 0 }, true);
+    toast("Size & color tuning reset.");
+  };
+  document.getElementById("btn-reset").onclick = () => {
+    updateDraft({
+      mode: "eye", cat_style: "tabby", eye: "carmine", background: "#060405",
+      bg_image_enabled: false, bg_image_blend: "overlay", bg_image_dim: 0.35, bg_image_adapt: true,
+      zoom: 1, offset_x: 0, offset_y: 0, opacity: 1, brightness: 1, contrast: 1, saturate: 1, hue_rotate: 0,
+      track_mouse: true, pause_when_fullscreen: true, gaze_sensitivity: 1,
+      invert_x: false, invert_y: false, click_action: "blink", right_click_action: "none", fps: 30,
+      effects: { lamp: false, night: false, heartbeat: false, orbit: false, etch: false, squint: false, halo: false, cloudy: false, sleep: false },
+      custom_palette: { enabled: false }
+    }, true);
+    toast("All settings reset.");
+  };
+
+  const frame = document.getElementById("preview-frame");
+  frame.addEventListener("load", pushPreviewNow);
+
+  await checkExistingBgImage();
+  syncUI();
+  pushPreviewNow();
+  setInterval(async () => {
+    try { renderStatus(await fetch("/api/status").then(r => r.json())); } catch {}
+  }, 3000);
+}
+init();
+</script>
+</body>
+</html>

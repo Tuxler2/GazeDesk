@@ -1,0 +1,52 @@
+{
+  "mode": "eye",
+  "eye": "carmine",
+  "background": "#060405",
+  "zoom": 1.0,
+  "offset_x": 0.0,
+  "offset_y": 0.0,
+  "opacity": 1.0,
+  "brightness": 1.0,
+  "contrast": 1.0,
+  "saturate": 1.0,
+  "hue_rotate": 0,
+  "track_mouse": true,
+  "gaze_sensitivity": 1.0,
+  "invert_x": false,
+  "invert_y": false,
+  "click_action": "blink",
+  "right_click_action": "none",
+  "fps": 30,
+  "pause_when_fullscreen": true,
+  "monitor": "primary",
+  "backend": "auto",
+  "software_rendering": true,
+  "server_port": 17654,
+  "effects": {
+    "lamp": false,
+    "night": false,
+    "heartbeat": false,
+    "orbit": false,
+    "etch": false,
+    "squint": false,
+    "halo": false,
+    "cloudy": false,
+    "sleep": false
+  },
+  "auto_events": {
+    "tear_sec": 0,
+    "ripple_sec": 0,
+    "comet_sec": 0,
+    "beam_sec": 0,
+    "twist_sec": 0
+  },
+  "custom_palette": {
+    "enabled": false,
+    "lid_light": "#f2d09c",
+    "lid_dark": "#a85a23",
+    "iris_light": "#ffed92",
+    "iris_dark": "#c27016",
+    "sclera_light": "#dec483",
+    "sclera_dark": "#8b4c2d"
+  }
+}

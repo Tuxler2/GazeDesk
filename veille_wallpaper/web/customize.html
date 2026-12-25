@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Veille Wallpaper — Customizer</title>
+<style>
+  :root {
+    --bg: #0c0b0e;
+    --panel: #15141a;
+    --card: #1d1b24;
+    --line: #2e2a38;
+    --text: #efeae2;
+    --muted: #9e96a8;
+    --accent: #d94c5b;
+    --accent-soft: rgba(217,76,91,.18);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  .layout { display: grid; grid-template-columns: 360px 1fr; height: 100vh; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; height: auto; } .preview-wrap { height: 320px; } }
+  .sidebar { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; padding: 18px 16px 32px; display: flex; flex-direction: column; gap: 16px; }
+  .brand { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+  .brand h1 { margin: 0; font: 600 18px/1.2 Georgia, serif; letter-spacing: .01em; }
+  .status { font: 11px/1 monospace; padding: 4px 8px; border-radius: 999px; background: rgba(74, 222, 128, .15); color: #86efac; }
+  .section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .section h2 { margin: 0; font: 600 12px/1.2 uppercase; letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
+  .grid-eyes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .pill { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; cursor: pointer; font: 500 13px/1.2 inherit; text-transform: capitalize; transition: border-color .12s, background .12s; }
+  .pill:hover { border-color: #6b617f; }
+  .pill.active { border-color: var(--accent); background: var(--accent-soft); color: #fff; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .row label { color: var(--text); font-size: 13px; flex: 1; }
+  .val { font: 12px/1 monospace; color: var(--muted); min-width: 44px; text-align: right; }
+  input[type="range"] { width: 135px; accent-color: var(--accent); }
+  input[type="color"] { width: 34px; height: 24px; border: 1px solid var(--line); border-radius: 5px; background: none; padding: 0; cursor: pointer; }
+  select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; font-size: 12px; }
+  .checks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px 10px; }
+  .checks label { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+  .checks input { accent-color: var(--accent); }
+  .triggers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .btn { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 7px 8px; cursor: pointer; font-size: 12px; }
+  .btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .preview-wrap { position: relative; background: #000; overflow: hidden; }
+  .preview-wrap iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .preview-badge { position: absolute; left: 14px; top: 14px; background: rgba(12,11,14,.75); border: 1px solid var(--line); backdrop-filter: blur(6px); padding: 6px 10px; border-radius: 8px; font-size: 12px; color: var(--muted); pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <div class="brand">
+      <h1>Veille Wallpaper</h1>
+      <span class="status" id="status">LIVE</span>
+    </div>
+
+    <div class="section">
+      <h2>Eye Variant</h2>
+      <div class="grid-eyes" id="eyes"></div>
+    </div>
+
+    <div class="section">
+      <h2>Presets</h2>
+      <div class="grid-eyes" id="presets"></div>
+    </div>
+
+    <div class="section">
+      <h2>Live Triggers</h2>
+      <div class="triggers">
+        <button class="btn" data-trigger="blink">Blink</button>
+        <button class="btn" data-trigger="dilate">Dilate</button>
+        <button class="btn" data-trigger="tear">Tear</button>
+        <button class="btn" data-trigger="ripple">Ripple</button>
+        <button class="btn" data-trigger="comet">Comet</button>
+        <button class="btn" data-trigger="beam">Beam</button>
+        <button class="btn" data-trigger="twist">Twist</button>
+        <button class="btn" data-trigger="cloudy">Cloudy</button>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Placement &amp; Look</h2>
+      <div class="row"><label>Background</label><input type="color" id="background"></div>
+      <div class="row"><label>Zoom</label><input type="range" id="zoom" min="0.25" max="2.5" step="0.05"><span class="val" id="v-zoom"></span></div>
+      <div class="row"><label>Offset X (%)</label><input type="range" id="offset_x" min="-50" max="50" step="1"><span class="val" id="v-offset_x"></span></div>
+      <div class="row"><label>Offset Y (%)</label><input type="range" id="offset_y" min="-50" max="50" step="1"><span class="val" id="v-offset_y"></span></div>
+      <div class="row"><label>Opacity</label><input type="range" id="opacity" min="0.1" max="1" step="0.05"><span class="val" id="v-opacity"></span></div>
+      <div class="row"><label>Brightness</label><input type="range" id="brightness" min="0.2" max="2" step="0.05"><span class="val" id="v-brightness"></span></div>
+      <div class="row"><label>Contrast</label><input type="range" id="contrast" min="0.5" max="2.5" step="0.05"><span class="val" id="v-contrast"></span></div>
+      <div class="row"><label>Saturation</label><input type="range" id="saturate" min="0" max="2.5" step="0.05"><span class="val" id="v-saturate"></span></div>
+      <div class="row"><label>Hue Rotate</label><input type="range" id="hue_rotate" min="-180" max="180" step="1"><span class="val" id="v-hue_rotate"></span></div>
+    </div>
+
+    <div class="section">
+      <h2>Custom Ink Palette</h2>
+      <div class="row"><label><input type="checkbox" id="cp-enabled"> Enable custom RGB inks</label></div>
+      <div class="row"><label>Lid (Light / Dark)</label><input type="color" id="cp-lid_light"><input type="color" id="cp-lid_dark"></div>
+      <div class="row"><label>Iris (Light / Dark)</label><input type="color" id="cp-iris_light"><input type="color" id="cp-iris_dark"></div>
+      <div class="row"><label>Sclera (Light / Dark)</label><input type="color" id="cp-sclera_light"><input type="color" id="cp-sclera_dark"></div>
+    </div>
+
+    <div class="section">
+      <h2>Studio Effects</h2>
+      <div class="checks" id="effects"></div>
+    </div>
+
+    <div class="section">
+      <h2>Mouse &amp; Performance</h2>
+      <div class="row"><label><input type="checkbox" id="track_mouse"> Track global mouse</label></div>
+      <div class="row"><label>Gaze Sensitivity</label><input type="range" id="gaze_sensitivity" min="0.2" max="2.5" step="0.05"><span class="val" id="v-gaze_sensitivity"></span></div>
+      <div class="row"><label><input type="checkbox" id="invert_x"> Invert X</label><label><input type="checkbox" id="invert_y"> Invert Y</label></div>
+      <div class="row">
+        <label>Left Click</label>
+        <select id="click_action">
+          <option value="none">None</option><option value="blink">Blink</option><option value="dilate">Dilate</option>
+          <option value="ripple">Ripple</option><option value="tear">Tear</option><option value="comet">Comet</option>
+          <option value="beam">Beam</option><option value="twist">Twist</option>
+        </select>
+      </div>
+      <div class="row">
+        <label>Right Click</label>
+        <select id="right_click_action">
+          <option value="none">None</option><option value="cloudy">Toggle Cloudy</option><option value="blink">Blink</option>
+          <option value="dilate">Dilate</option><option value="ripple">Ripple</option><option value="tear">Tear</option>
+        </select>
+      </div>
+      <div class="row"><label>Max FPS</label><input type="range" id="fps" min="15" max="60" step="5"><span class="val" id="v-fps"></span></div>
+    </div>
+
+    <div class="section">
+      <h2>Ambient Auto-Events (sec, 0=off)</h2>
+      <div class="row"><label>Auto Tear</label><input type="range" id="ae-tear_sec" min="0" max="120" step="5"><span class="val" id="v-ae-tear_sec"></span></div>
+      <div class="row"><label>Auto Ripple</label><input type="range" id="ae-ripple_sec" min="0" max="120" step="5"><span class="val" id="v-ae-ripple_sec"></span></div>
+      <div class="row"><label>Auto Comet</label><input type="range" id="ae-comet_sec" min="0" max="120" step="5"><span class="val" id="v-ae-comet_sec"></span></div>
+      <div class="row"><label>Auto Beam</label><input type="range" id="ae-beam_sec" min="0" max="120" step="5"><span class="val" id="v-ae-beam_sec"></span></div>
+      <div class="row"><label>Auto Twist</label><input type="range" id="ae-twist_sec" min="0" max="120" step="5"><span class="val" id="v-ae-twist_sec"></span></div>
+    </div>
+
+    <button class="btn" id="reset-btn">Reset to Default</button>
+  </aside>
+
+  <main class="preview-wrap">
+    <iframe src="/" title="Live Wallpaper Preview"></iframe>
+    <div class="preview-badge">Live Preview — Changes sync immediately to your desktop wallpaper</div>
+  </main>
+</div>
+
+<script>
+const EFFECT_KEYS = [
+  ["lamp", "Moving Light"], ["night", "Night Vision"], ["heartbeat", "Heartbeat"],
+  ["orbit", "Orbit Glint"], ["etch", "Engraving"], ["squint", "Squint"],
+  ["halo", "Iris Halo"], ["cloudy", "Cloudy Pupil"], ["sleep", "Sleep (Closed)"]
+];
+const RANGE_KEYS = ["zoom","offset_x","offset_y","opacity","brightness","contrast","saturate","hue_rotate","gaze_sensitivity","fps"];
+const AE_KEYS = ["tear_sec","ripple_sec","comet_sec","beam_sec","twist_sec"];
+const CP_COLORS = ["lid_light","lid_dark","iris_light","iris_dark","sclera_light","sclera_dark"];
+
+let cfg = {};
+let saveTimer = null;
+
+function postPatch(patch) {
+  clearTimeout(saveTimer);
+  document.getElementById("status").textContent = "SYNCING";
+  saveTimer = setTimeout(async () => {
+    const res = await fetch("/api/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+    if (res.ok) {
+      cfg = await res.json();
+      syncUI();
+      document.getElementById("status").textContent = "LIVE";
+    }
+  }, 40);
+}
+
+function syncUI() {
+  document.querySelectorAll("#eyes .pill").forEach(b => b.classList.toggle("active", b.dataset.eye === cfg.eye));
+  document.getElementById("background").value = cfg.background || "#060405";
+  for (const k of RANGE_KEYS) {
+    const el = document.getElementById(k);
+    if (el) { el.value = cfg[k]; document.getElementById("v-" + k).textContent = cfg[k]; }
+  }
+  for (const k of ["track_mouse","invert_x","invert_y"]) {
+    document.getElementById(k).checked = !!cfg[k];
+  }
+  document.getElementById("click_action").value = cfg.click_action || "blink";
+  document.getElementById("right_click_action").value = cfg.right_click_action || "none";
+  for (const [k] of EFFECT_KEYS) {
+    const el = document.getElementById("ef-" + k);
+    if (el) el.checked = !!(cfg.effects && cfg.effects[k]);
+  }
+  for (const k of AE_KEYS) {
+    const v = (cfg.auto_events && cfg.auto_events[k]) || 0;
+    document.getElementById("ae-" + k).value = v;
+    document.getElementById("v-ae-" + k).textContent = v ? v + "s" : "off";
+  }
+  const cp = cfg.custom_palette || {};
+  document.getElementById("cp-enabled").checked = !!cp.enabled;
+  for (const k of CP_COLORS) document.getElementById("cp-" + k).value = cp[k] || "#ffffff";
+}
+
+async function init() {
+  const [meta, current] = await Promise.all([
+    fetch("/api/meta").then(r => r.json()),
+    fetch("/api/config").then(r => r.json())
+  ]);
+  cfg = current;
+
+  const eyesEl = document.getElementById("eyes");
+  for (const name of meta.eyes) {
+    const b = document.createElement("button");
+    b.className = "pill";
+    b.dataset.eye = name;
+    b.textContent = name;
+    b.onclick = () => postPatch({ eye: name });
+    eyesEl.append(b);
+  }
+
+  const presetsEl = document.getElementById("presets");
+  for (const name of Object.keys(meta.presets)) {
+    const b = document.createElement("button");
+    b.className = "pill";
+    b.textContent = name.replace(/-/g, " ");
+    b.onclick = async () => {
+      const res = await fetch("/api/preset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name })
+      });
+      if (res.ok) { cfg = await res.json(); syncUI(); }
+    };
+    presetsEl.append(b);
+  }
+
+  const efEl = document.getElementById("effects");
+  for (const [k, label] of EFFECT_KEYS) {
+    const wrap = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.id = "ef-" + k;
+    cb.onchange = () => postPatch({ effects: { [k]: cb.checked } });
+    wrap.append(cb, label);
+    efEl.append(wrap);
+  }
+
+  document.getElementById("background").oninput = e => postPatch({ background: e.target.value });
+  for (const k of RANGE_KEYS) {
+    const el = document.getElementById(k);
+    el.oninput = () => {
+      const v = Number(el.value);
+      document.getElementById("v-" + k).textContent = v;
+      postPatch({ [k]: v });
+    };
+  }
+  for (const k of ["track_mouse","invert_x","invert_y"]) {
+    const el = document.getElementById(k);
+    el.onchange = () => postPatch({ [k]: el.checked });
+  }
+  document.getElementById("click_action").onchange = e => postPatch({ click_action: e.target.value });
+  document.getElementById("right_click_action").onchange = e => postPatch({ right_click_action: e.target.value });
+
+  for (const k of AE_KEYS) {
+    const el = document.getElementById("ae-" + k);
+    el.oninput = () => {
+      const v = Number(el.value);
+      document.getElementById("v-ae-" + k).textContent = v ? v + "s" : "off";
+      postPatch({ auto_events: { [k]: v } });
+    };
+  }
+
+  document.getElementById("cp-enabled").onchange = e => postPatch({ custom_palette: { enabled: e.target.checked } });
+  for (const k of CP_COLORS) {
+    document.getElementById("cp-" + k).oninput = e => postPatch({ custom_palette: { [k]: e.target.value } });
+  }
+
+  document.querySelectorAll("[data-trigger]").forEach(b => {
+    b.onclick = () => fetch("/api/trigger", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: b.dataset.trigger })
+    });
+  });
+
+  document.getElementById("reset-btn").onclick = async () => {
+    const res = await fetch("/api/preset", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: "carmine-classic" })
+    });
+    if (res.ok) {
+      await fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          offset_x: 0, offset_y: 0, opacity: 1, track_mouse: true, gaze_sensitivity: 1,
+          invert_x: false, invert_y: false, click_action: "blink", right_click_action: "none", fps: 60,
+          auto_events: { tear_sec: 0, ripple_sec: 0, comet_sec: 0, beam_sec: 0, twist_sec: 0 }
+        })
+      });
+      cfg = await fetch("/api/config").then(r => r.json());
+      syncUI();
+    }
+  };
+
+  syncUI();
+  try {
+    const es = new EventSource("/api/events");
+    es.addEventListener("config", ev => { try { cfg = JSON.parse(ev.data); syncUI(); } catch {} });
+  } catch {}
+}
+init();
+</script>
+</body>
+</html>

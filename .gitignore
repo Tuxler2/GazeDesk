@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+build/
+*.pdb
+*.tmp
+.DS_Store

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "veille-wallpaper"
+version = "1.0.0"
+description = "Interactive cursor-tracking Veille eye live wallpaper for Linux and Windows"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+veille-wallpaper = "veille_wallpaper.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["veille_wallpaper*"]
+
+[tool.setuptools.package-data]
+veille_wallpaper = ["web/*.html"]

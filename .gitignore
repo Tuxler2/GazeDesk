@@ -1,6 +1,17 @@
+# Python
 __pycache__/
 *.py[cod]
+*.egg-info/
+
+# Build & release artifacts (published via GitHub Releases)
 build/
+dist/
+native/veille-wallpaper-engine
+native/veille-wallpaper-engine.exe
+
+# Temp / OS files
 *.pdb
 *.tmp
+*.new
 .DS_Store
+Thumbs.db

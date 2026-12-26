@@ -1,5 +1,5 @@
 /*
- * Veille Live Wallpaper — Native C11 Rendering Engine (Linux X11 + Windows WorkerW)
+ * GazeDesk — Native C11 Rendering Engine (Linux X11 + Windows WorkerW)
  * Zero browser overhead: ~1-4% CPU, ~12 MB RAM, buttery 60 FPS cursor tracking.
  */
 
@@ -46,7 +46,7 @@
 #include <X11/extensions/shape.h>
 #endif
 
-#include "veille_assets.h"
+#include "gazedesk_assets.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -65,7 +65,7 @@
 
 #define NUM_EYES 11
 #define NUM_CAT_STYLES 12
-#define GAZEDESK_VERSION "2.1.0"
+#define GAZEDESK_VERSION "2.1.1"
 #define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
 
 static const char *EYE_NAMES[NUM_EYES] = {
@@ -78,7 +78,7 @@ static const char *CAT_STYLE_NAMES[NUM_CAT_STYLES] = {
     "classic_tabby", "classic_lynx", "classic_siamese", "classic_kawaii", "classic_cyber", "classic_panther"
 };
 
-/* Official Veille RGB inks: [variant][region][pale/deep][r/g/b] */
+/* Official GazeDesk RGB inks: [variant][region][pale/deep][r/g/b] */
 static const float INKS[NUM_EYES][3][2][3] = {
     {{{0}}}, /* 0: carmine uses procedural red/ivory ink */
     {{{242,208,156},{168,90,35}},   {{255,237,146},{194,112,22}},  {{222,196,131},{139,76,45}}},
@@ -2457,7 +2457,7 @@ static int run_linux_x11(Engine *e, const char *cfg_path, const char *trig_path,
 
     Display *dpy = XOpenDisplay(NULL);
     if (!dpy) {
-        fprintf(stderr, "veille-engine: cannot open X11 display\n");
+        fprintf(stderr, "gazedesk-engine: cannot open X11 display\n");
         return 1;
     }
 
@@ -2786,7 +2786,7 @@ static void win_log_diag(const char *msg) {
     wchar_t base[MAX_PATH] = {0};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH) == 0) return;
     wchar_t path[MAX_PATH + 64];
-    swprintf(path, MAX_PATH + 64, L"%ls\\veille-wallpaper\\gazedesk.log", base);
+    swprintf(path, MAX_PATH + 64, L"%ls\\gazedesk\\gazedesk.log", base);
     FILE *f = _wfopen(path, L"ab");
     if (f) { fprintf(f, "%s\n", msg); fclose(f); }
 }
@@ -3129,8 +3129,8 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
         d3d.dcomp->lpVtbl->Commit(d3d.dcomp);
     }
 
-    HANDLE hStopEv = CreateEventW(NULL, TRUE, FALSE, L"Local\\VeilleWallpaperStopEvent");
-    HANDLE hReloadEv = CreateEventW(NULL, FALSE, FALSE, L"Local\\VeilleWallpaperReloadEvent");
+    HANDLE hStopEv = CreateEventW(NULL, TRUE, FALSE, L"Local\\GazeDeskStopEvent");
+    HANDLE hReloadEv = CreateEventW(NULL, FALSE, FALSE, L"Local\\GazeDeskReloadEvent");
     if (hStopEv) ResetEvent(hStopEv);
 
     HDC hdc = NULL, memdc = NULL;
@@ -3317,7 +3317,7 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
 }
 #endif
 
-#include "veille_studio.h"
+#include "gazedesk_studio.h"
 
 int main(int argc, char **argv) {
     const char *cfg_path = NULL;
@@ -3367,7 +3367,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* Default (double-click / no args): open Veille Wallpaper Studio GUI */
+    /* Default (double-click / no args): open GazeDesk Studio GUI */
     if (!run_wallpaper && !benchmark && !dump_path) {
         (void)force_studio;
         return run_studio_gui_native();

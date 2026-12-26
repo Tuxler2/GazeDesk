@@ -1,4 +1,4 @@
-"""Cross-platform Veille Wallpaper Studio GUI app (Linux GTK3/WebKit2 & Windows Edge/Chrome)."""
+"""Cross-platform GazeDesk Studio GUI app (Linux GTK3/WebKit2 & Windows Edge/Chrome)."""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ class _ThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 class StudioServer:
-    """Ephemeral loopback HTTP server backing the Veille Wallpaper Studio GUI."""
+    """Ephemeral loopback HTTP server backing the GazeDesk Studio GUI."""
 
     def __init__(self) -> None:
         self._studio_html = (WEB_DIR / "studio.html").read_bytes()
@@ -169,7 +169,7 @@ def _open_gtk_studio(url: str) -> int:
     win = Gtk.Window(title="GazeDesk")
     win.set_default_size(1180, 760)
     win.set_wmclass("GazeDesk", "GazeDesk")
-    icon = REPO_ROOT / "assets" / "veille.png"
+    icon = REPO_ROOT / "assets" / "gazedesk.png"
     if icon.is_file():
         win.set_icon_from_file(str(icon))
 
@@ -243,7 +243,7 @@ def run_studio_gui() -> int:
             subprocess.call(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             return 0
 
-        print("Opening Veille Wallpaper Studio in browser:", srv.url)
+        print("Opening GazeDesk Studio in browser:", srv.url)
         webbrowser.open(srv.url)
         print("Close this window or press Ctrl+C when finished customizing.")
         try:

@@ -1,4 +1,4 @@
-"""Local loopback HTTP + Server-Sent Events (SSE) control server for Veille Wallpaper."""
+"""Local loopback HTTP + Server-Sent Events (SSE) control server for GazeDesk."""
 
 from __future__ import annotations
 

@@ -1,13 +1,13 @@
 /*
- * Veille Live Wallpaper Studio — Unified Zero-Dependency Native Server & GUI Launcher
- * Embedded into veille_engine.c so both Linux (AppImage) and Windows (.exe) ship as
+ * GazeDesk Studio — Unified Zero-Dependency Native Server & GUI Launcher
+ * Embedded into gazedesk_engine.c so both Linux (AppImage) and Windows (.exe) ship as
  * a single self-contained native binary with zero Python or external runtime required.
  */
 
-#ifndef VEILLE_STUDIO_H
-#define VEILLE_STUDIO_H
+#ifndef GAZEDESK_STUDIO_H
+#define GAZEDESK_STUDIO_H
 
-#include "veille_web_assets.h"
+#include "gazedesk_web_assets.h"
 
 #ifdef _WIN32
 typedef SOCKET ve_sock_t;
@@ -136,19 +136,19 @@ static void studio_get_config_dir(char *out, size_t cap) {
         n = GetEnvironmentVariableW(L"USERPROFILE", wbase, MAX_PATH);
         char base[1024] = ".";
         if (n > 0 && n < MAX_PATH) ve_wide_to_utf8(wbase, base, sizeof(base));
-        snprintf(out, cap, "%s\\AppData\\Roaming\\veille-wallpaper", base);
+        snprintf(out, cap, "%s\\AppData\\Roaming\\gazedesk", base);
     } else {
         char base[1024];
         ve_wide_to_utf8(wbase, base, sizeof(base));
-        snprintf(out, cap, "%s\\veille-wallpaper", base);
+        snprintf(out, cap, "%s\\gazedesk", base);
     }
 #else
     const char *xdg = getenv("XDG_CONFIG_HOME");
     if (xdg && xdg[0]) {
-        snprintf(out, cap, "%s/veille-wallpaper", xdg);
+        snprintf(out, cap, "%s/gazedesk", xdg);
     } else {
         const char *home = getenv("HOME");
-        snprintf(out, cap, "%s/.config/veille-wallpaper", (home && home[0]) ? home : "/tmp");
+        snprintf(out, cap, "%s/.config/gazedesk", (home && home[0]) ? home : "/tmp");
     }
 #endif
     ve_mkdir_p(out);
@@ -163,18 +163,18 @@ static void studio_get_runtime_dir(char *out, size_t cap) {
     }
     char base[1024] = ".";
     if (n > 0 && n < MAX_PATH) ve_wide_to_utf8(wbase, base, sizeof(base));
-    snprintf(out, cap, "%s\\veille-wallpaper", base);
+    snprintf(out, cap, "%s\\gazedesk", base);
 #else
     const char *xdg = getenv("XDG_RUNTIME_DIR");
     if (xdg && xdg[0]) {
-        snprintf(out, cap, "%s/veille-wallpaper", xdg);
+        snprintf(out, cap, "%s/gazedesk", xdg);
     } else {
         const char *state = getenv("XDG_STATE_HOME");
         if (state && state[0]) {
-            snprintf(out, cap, "%s/veille-wallpaper", state);
+            snprintf(out, cap, "%s/gazedesk", state);
         } else {
             const char *home = getenv("HOME");
-            snprintf(out, cap, "%s/.local/state/veille-wallpaper", (home && home[0]) ? home : "/tmp");
+            snprintf(out, cap, "%s/.local/state/gazedesk", (home && home[0]) ? home : "/tmp");
         }
     }
 #endif
@@ -244,7 +244,7 @@ static void studio_get_self_exe(char *out, size_t cap) {
     }
     ssize_t n = readlink("/proc/self/exe", out, cap - 1);
     if (n > 0) out[n] = '\0';
-    else snprintf(out, cap, "veille-wallpaper");
+    else snprintf(out, cap, "gazedesk");
 #endif
 }
 
@@ -368,7 +368,7 @@ static bool studio_stop_wallpaper(void) {
         return false;
     }
 #ifdef _WIN32
-    HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\VeilleWallpaperStopEvent");
+    HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GazeDeskStopEvent");
     if (hStop) {
         SetEvent(hStop);
         CloseHandle(hStop);
@@ -396,7 +396,7 @@ static bool studio_reload_wallpaper(void) {
     long pid = studio_get_daemon_pid();
     if (pid <= 0) return false;
 #ifdef _WIN32
-    HANDLE hRel = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\VeilleWallpaperReloadEvent");
+    HANDLE hRel = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GazeDeskReloadEvent");
     if (hRel) {
         SetEvent(hRel);
         CloseHandle(hRel);
@@ -490,16 +490,16 @@ static bool studio_get_autostart(void) {
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_READ, &hk) != ERROR_SUCCESS)
         return false;
     DWORD type = 0, cb = 0;
-    LONG rc = RegQueryValueExW(hk, L"VeilleWallpaper", NULL, &type, NULL, &cb);
+    LONG rc = RegQueryValueExW(hk, L"GazeDesk", NULL, &type, NULL, &cb);
     RegCloseKey(hk);
     return rc == ERROR_SUCCESS && cb > 0;
 #else
     char path[1024];
     const char *xdg = getenv("XDG_CONFIG_HOME");
-    if (xdg && xdg[0]) snprintf(path, sizeof(path), "%s/autostart/veille-wallpaper.desktop", xdg);
+    if (xdg && xdg[0]) snprintf(path, sizeof(path), "%s/autostart/gazedesk.desktop", xdg);
     else {
         const char *home = getenv("HOME");
-        snprintf(path, sizeof(path), "%s/.config/autostart/veille-wallpaper.desktop", (home && home[0]) ? home : "/tmp");
+        snprintf(path, sizeof(path), "%s/.config/autostart/gazedesk.desktop", (home && home[0]) ? home : "/tmp");
     }
     return ve_file_exists(path);
 #endif
@@ -511,7 +511,7 @@ static bool studio_set_autostart(bool enabled) {
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &hk) != ERROR_SUCCESS)
         return studio_get_autostart();
     if (!enabled) {
-        RegDeleteValueW(hk, L"VeilleWallpaper");
+        RegDeleteValueW(hk, L"GazeDesk");
         RegCloseKey(hk);
         return false;
     }
@@ -520,7 +520,7 @@ static bool studio_set_autostart(bool enabled) {
     snprintf(cmd, sizeof(cmd), "\"%s\" --wallpaper", exe);
     wchar_t *wcmd = ve_utf8_to_wide(cmd);
     if (wcmd) {
-        RegSetValueExW(hk, L"VeilleWallpaper", 0, REG_SZ, (const BYTE *)wcmd, (DWORD)((wcslen(wcmd) + 1) * sizeof(wchar_t)));
+        RegSetValueExW(hk, L"GazeDesk", 0, REG_SZ, (const BYTE *)wcmd, (DWORD)((wcslen(wcmd) + 1) * sizeof(wchar_t)));
         free(wcmd);
     }
     RegCloseKey(hk);
@@ -533,7 +533,7 @@ static bool studio_set_autostart(bool enabled) {
         const char *home = getenv("HOME");
         snprintf(dir, sizeof(dir), "%s/.config/autostart", (home && home[0]) ? home : "/tmp");
     }
-    snprintf(path, sizeof(path), "%s/veille-wallpaper.desktop", dir);
+    snprintf(path, sizeof(path), "%s/gazedesk.desktop", dir);
     if (!enabled) {
         ve_unlink(path);
         return false;
@@ -803,7 +803,7 @@ static bool ve_ends_with_ci(const char *s, const char *suffix) {
 typedef struct {
     bool ok;
     bool update_available;
-    char latest_version[48];
+    char latest_version[64];
     char download_url[512];
     char release_url[512];
     char notes[512];
@@ -1581,11 +1581,11 @@ static bool try_open_gtk_webkit_studio(const char *url) {
     if (p_gtk_window_set_default_size) p_gtk_window_set_default_size(win, 1180, 760);
     if (p_gtk_window_set_wmclass) p_gtk_window_set_wmclass(win, "GazeDesk", "GazeDesk");
 
-    /* Stage embedded PNG icon so window/taskbar gets the crisp Veille eye icon */
+    /* Stage embedded PNG icon so window/taskbar gets the crisp GazeDesk eye icon */
     if (p_gtk_window_set_icon_from_file && VE_ICON_PNG_LEN > 0) {
         char rdir[1024], ico[1100];
         studio_get_runtime_dir(rdir, sizeof(rdir));
-        snprintf(ico, sizeof(ico), "%s/veille.png", rdir);
+        snprintf(ico, sizeof(ico), "%s/gazedesk.png", rdir);
         if (!ve_file_exists(ico)) ve_write_file_atomic(ico, VE_ICON_PNG, VE_ICON_PNG_LEN);
         p_gtk_window_set_icon_from_file(win, ico, NULL);
     }
@@ -1679,4 +1679,4 @@ static int run_studio_gui_native(void) {
 }
 #endif
 
-#endif /* VEILLE_STUDIO_H */
+#endif /* GAZEDESK_STUDIO_H */

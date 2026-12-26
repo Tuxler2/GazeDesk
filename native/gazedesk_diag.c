@@ -443,7 +443,7 @@ int main(void) {
     g_h = GetSystemMetrics(SM_CYSCREEN);
 
     /* Stop any running GazeDesk daemon first */
-    HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\VeilleWallpaperStopEvent");
+    HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GazeDeskStopEvent");
     if (hStop) { SetEvent(hStop); CloseHandle(hStop); Sleep(300); }
 
     open_report_file();

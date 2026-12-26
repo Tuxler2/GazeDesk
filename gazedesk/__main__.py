@@ -1,4 +1,4 @@
-"""Entrypoint for Veille Live Wallpaper (opens Studio GUI by default; CLI commands also supported)."""
+"""Entrypoint for GazeDesk (opens Studio GUI by default; CLI commands also supported)."""
 
 from __future__ import annotations
 
@@ -36,15 +36,15 @@ def _cmd_start(args: argparse.Namespace) -> int:
         cfg["software_rendering"] = args.software
 
     st = start_wallpaper(cfg, debug=args.debug)
-    print(f"Veille wallpaper active (PID {st['pid']}, engine={st.get('engine')}, eye={cfg['eye']}).")
+    print(f"GazeDesk wallpaper active (PID {st['pid']}, engine={st.get('engine')}, eye={cfg['eye']}).")
     return 0
 
 
 def _cmd_stop(_args: argparse.Namespace) -> int:
     if stop_wallpaper():
-        print("Stopped Veille wallpaper.")
+        print("Stopped GazeDesk wallpaper.")
     else:
-        print("Veille wallpaper is not running.")
+        print("GazeDesk wallpaper is not running.")
     return 0
 
 
@@ -120,7 +120,7 @@ def _cmd_preset(args: argparse.Namespace) -> int:
 
 def _cmd_trigger(args: argparse.Namespace) -> int:
     if not send_trigger(args.action):
-        print("Veille wallpaper is not running.", file=sys.stderr)
+        print("GazeDesk wallpaper is not running.", file=sys.stderr)
         return 1
     print(f"Triggered '{args.action}'.")
     return 0
@@ -154,13 +154,13 @@ def _cmd_run_fallback(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="veille-wallpaper",
-        description="Veille Live Wallpaper Studio & Engine (Linux & Windows). Run without args to open the GUI.",
+        prog="gazedesk",
+        description="GazeDesk Studio & Engine (Linux & Windows). Run without args to open the GUI.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command")
 
-    p_gui = sub.add_parser("gui", aliases=["studio", "customize"], help="Open the graphical Veille Wallpaper Studio app.")
+    p_gui = sub.add_parser("gui", aliases=["studio", "customize"], help="Open the graphical GazeDesk Studio app.")
     p_gui.set_defaults(func=_cmd_gui)
 
     p_start = sub.add_parser("start", help="Start the live wallpaper in the background.")

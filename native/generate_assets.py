@@ -10,16 +10,16 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from veille_wallpaper.config import CAT_STYLES, DEFAULT_CONFIG, EYE_NAMES, PRESETS  # noqa: E402
+from gazedesk.config import CAT_STYLES, DEFAULT_CONFIG, EYE_NAMES, PRESETS  # noqa: E402
 
-WEB_DIR = ROOT / "veille_wallpaper" / "web"
+WEB_DIR = ROOT / "gazedesk" / "web"
 EYE_HTML = WEB_DIR / "eye.html"
 STUDIO_HTML = WEB_DIR / "studio.html"
-PNG_ICON = ROOT / "assets" / "veille.png"
-ICO_ICON = ROOT / "assets" / "veille.ico"
-OUT_ASSETS_H = Path(__file__).resolve().parent / "veille_assets.h"
-OUT_WEB_H = Path(__file__).resolve().parent / "veille_web_assets.h"
-OUT_WIN_RC = Path(__file__).resolve().parent / "veille_win.rc"
+PNG_ICON = ROOT / "assets" / "gazedesk.png"
+ICO_ICON = ROOT / "assets" / "gazedesk.ico"
+OUT_ASSETS_H = Path(__file__).resolve().parent / "gazedesk_assets.h"
+OUT_WEB_H = Path(__file__).resolve().parent / "gazedesk_web_assets.h"
+OUT_WIN_RC = Path(__file__).resolve().parent / "gazedesk_win.rc"
 
 CHARS = " .,:;-+=ilxvZaA#@MW"
 GW, GH = 6, 7
@@ -74,8 +74,8 @@ def generate_engine_assets() -> None:
     skin = extract_skin()
     masks = render_glyph_masks()
     lines = [
-        "#ifndef VEILLE_ASSETS_H",
-        "#define VEILLE_ASSETS_H",
+        "#ifndef GAZEDESK_ASSETS_H",
+        "#define GAZEDESK_ASSETS_H",
         "#include <stdint.h>",
         "",
         f"#define VE_NUM_CHARS {len(CHARS)}",
@@ -96,7 +96,7 @@ def generate_engine_assets() -> None:
         lines.append(f"    {chunk},")
     lines.append("};")
     lines.append("")
-    lines.append("#endif /* VEILLE_ASSETS_H */")
+    lines.append("#endif /* GAZEDESK_ASSETS_H */")
     OUT_ASSETS_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {OUT_ASSETS_H} ({OUT_ASSETS_H.stat().st_size} bytes)")
 
@@ -109,8 +109,8 @@ def generate_web_assets() -> None:
     png_bytes = PNG_ICON.read_bytes() if PNG_ICON.is_file() else b""
 
     lines = [
-        "#ifndef VEILLE_WEB_ASSETS_H",
-        "#define VEILLE_WEB_ASSETS_H",
+        "#ifndef GAZEDESK_WEB_ASSETS_H",
+        "#define GAZEDESK_WEB_ASSETS_H",
         "#include <stddef.h>",
         "",
     ]
@@ -119,7 +119,7 @@ def generate_web_assets() -> None:
     lines += _format_c_array("VE_META_JSON", meta_bytes)
     lines += _format_c_array("VE_DEFAULT_CONFIG_JSON", default_cfg_bytes)
     lines += _format_c_array("VE_ICON_PNG", png_bytes)
-    lines.append("#endif /* VEILLE_WEB_ASSETS_H */")
+    lines.append("#endif /* GAZEDESK_WEB_ASSETS_H */")
     OUT_WEB_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {OUT_WEB_H} ({OUT_WEB_H.stat().st_size} bytes)")
 
@@ -132,7 +132,7 @@ def generate_windows_icon_and_rc() -> None:
         im.save(ICO_ICON, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
         print(f"Generated {ICO_ICON} ({ICO_ICON.stat().st_size} bytes)")
 
-    rc = """1 ICON "../assets/veille.ico"
+    rc = """1 ICON "../assets/gazedesk.ico"
 
 1 VERSIONINFO
 FILEVERSION 1,1,0,0

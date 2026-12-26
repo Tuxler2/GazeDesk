@@ -431,7 +431,7 @@
     <div class="brand">
       <div class="brand-icon"></div>
       <h1>GazeDesk</h1>
-      <span class="ver-chip" id="app-ver">v2.1.0</span>
+      <span class="ver-chip" id="app-ver">v2.1.1</span>
       <span class="status-pill" id="wp-status"><span class="dot"></span><span id="wp-status-text">Checking...</span></span>
     </div>
     <div class="actions">
@@ -652,10 +652,10 @@
           <div class="card">
             <div class="card-head">
               <h2>App Updates</h2>
-              <span class="badge" id="upd-badge">v2.1.0</span>
+              <span class="badge" id="upd-badge">v2.1.1</span>
             </div>
             <div class="update-box">
-              <div class="update-status" id="upd-status">Installed version: <b>v2.1.0</b></div>
+              <div class="update-status" id="upd-status">Installed version: <b>v2.1.1</b></div>
               <div class="update-notes" id="upd-notes"></div>
               <div style="display:flex;gap:7px">
                 <button class="btn sm" id="btn-check-update" type="button" style="flex:1">Check for Updates</button>
@@ -957,7 +957,7 @@ async function handleImageFile(file) {
   document.getElementById("bg-thumb-img").src = jpgUrl;
   document.getElementById("bg-thumb-info").textContent = `${tw} × ${th}`;
   const frame = document.getElementById("preview-frame");
-  try { if (frame.contentWindow && frame.contentWindow.__veilleSetBgPreview) frame.contentWindow.__veilleSetBgPreview(jpgUrl); } catch {}
+  try { if (frame.contentWindow && frame.contentWindow.__gazedeskSetBgPreview) frame.contentWindow.__gazedeskSetBgPreview(jpgUrl); } catch {}
 
   const patch = {
     bg_image_enabled: true,
@@ -977,7 +977,7 @@ async function clearBackgroundImage() {
   hasBgImage = false;
   lastLoadedImg = null;
   const frame = document.getElementById("preview-frame");
-  try { if (frame.contentWindow && frame.contentWindow.__veilleSetBgPreview) frame.contentWindow.__veilleSetBgPreview(null); } catch {}
+  try { if (frame.contentWindow && frame.contentWindow.__gazedeskSetBgPreview) frame.contentWindow.__gazedeskSetBgPreview(null); } catch {}
   updateDraft({ bg_image_enabled: false, bg_image_rev: 0, custom_palette: { enabled: false } }, true);
   toast("Background image removed.");
 }
@@ -985,8 +985,8 @@ async function clearBackgroundImage() {
 function pushPreviewNow() {
   const frame = document.getElementById("preview-frame");
   try {
-    if (frame.contentWindow && frame.contentWindow.__veilleApplyConfig) {
-      frame.contentWindow.__veilleApplyConfig(Object.assign({}, draft, { fps: 16 }));
+    if (frame.contentWindow && frame.contentWindow.__gazedeskApplyConfig) {
+      frame.contentWindow.__gazedeskApplyConfig(Object.assign({}, draft, { fps: 16 }));
     }
   } catch {}
 }
@@ -1259,7 +1259,7 @@ async function checkExistingBgImage() {
         document.getElementById("bg-thumb-img").src = url;
         document.getElementById("bg-thumb-info").textContent = `${im.naturalWidth} × ${im.naturalHeight}`;
         const frame = document.getElementById("preview-frame");
-        try { if (frame.contentWindow && frame.contentWindow.__veilleSetBgPreview) frame.contentWindow.__veilleSetBgPreview(url); } catch {}
+        try { if (frame.contentWindow && frame.contentWindow.__gazedeskSetBgPreview) frame.contentWindow.__gazedeskSetBgPreview(url); } catch {}
         syncUI();
       };
       im.src = url;
@@ -1377,7 +1377,7 @@ async function init() {
     b.onclick = () => {
       const act = b.dataset.trigger;
       const frame = document.getElementById("preview-frame");
-      try { frame.contentWindow.__veilleTrigger(act); } catch {}
+      try { frame.contentWindow.__gazedeskTrigger(act); } catch {}
       if (isRunning) {
         fetch("/api/trigger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: act }) });
       }

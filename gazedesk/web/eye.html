@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070506"><title>Veille — Carmine Eye</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#070506"><title>GazeDesk — Carmine Eye</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;background:#060405;color:#e0cbc4;width:100%;height:100%;overflow:hidden}body{font-family:Consolas,'Courier New',monospace}main{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;outline-offset:-4px;cursor:crosshair;background:#060405}canvas{flex-shrink:0;width:max(104vw,171.2vh);min-width:104vw;min-height:104vh;height:auto;display:block}header,footer{position:absolute;left:clamp(16px,3vw,54px);right:clamp(16px,3vw,54px);display:flex;align-items:center;justify-content:space-between;pointer-events:none;gap:12px}header{top:max(16px,env(safe-area-inset-top));text-shadow:0 1px 5px #000}h1{font:normal 19px Georgia,serif;letter-spacing:.025em;margin:0}h1 i{font-weight:normal;color:#bb615d}button{background:#0b0709c9;color:#e1cfc9;border:1px solid #553534;border-radius:20px;padding:8px 14px;cursor:pointer;pointer-events:auto;font:11px Consolas,monospace}button:hover,button:focus-visible{border-color:#d48678}footer{bottom:max(15px,env(safe-area-inset-bottom));font-size:10px;letter-spacing:.04em;color:#baa19c}footer span:first-child{color:#d79083}.immersive header h1,.immersive footer{display:none}.immersive header{justify-content:flex-end}.immersive button{opacity:.3}.immersive button:hover,.immersive button:focus{opacity:1}@media(max-width:600px){footer{flex-direction:column;align-items:flex-start;line-height:1.55}}
 header,footer{display:none!important}main,main:focus,canvas,canvas:focus{outline:none!important}
 #bg-photo{position:fixed;inset:0;background-size:cover;background-position:center;background-repeat:no-repeat;display:none;pointer-events:none;z-index:0}
 #bg-dim{position:fixed;inset:0;background:#000;opacity:0;display:none;pointer-events:none;z-index:1}
 main{z-index:2}</style></head><body><div id="bg-photo"></div><div id="bg-dim"></div><main tabindex="0" aria-label="Interactive carmine eye. Use the arrow keys to look around, Space to blink, and Enter to dilate the pupil."><canvas width="1152" height="700" aria-label="Giant eye made of carmine and ivory characters"></canvas></main>
-<header><h1>Veille <i>/ Carmine Eye</i></h1><button type="button" aria-pressed="false">⛶ &nbsp; Full screen</button></header><footer><span>● &nbsp; Gaze tracking</span><span>Click · blink &nbsp; / &nbsp; Click the pupil · dilate</span></footer>
+<header><h1>GazeDesk <i>/ Carmine Eye</i></h1><button type="button" aria-pressed="false">⛶ &nbsp; Full screen</button></header><footer><span>● &nbsp; Gaze tracking</span><span>Click · blink &nbsp; / &nbsp; Click the pupil · dilate</span></footer>
 <script>
 'use strict';
 const EYE_NAMES=["carmine","tawny","prism","hazel","verdigris","vesper","cinder","nacre","glacier","solstice","cat"];
@@ -953,7 +953,7 @@ requestAnimationFrame(draw);
 const btn=document.querySelector('button');function display(v){document.body.classList.toggle('immersive',v);btn.setAttribute('aria-pressed',String(v));btn.textContent=v?'↙  Exit':'⛶  Full screen'}
 btn.onclick=async()=>{if(document.body.classList.contains('immersive')){if(document.fullscreenElement)await document.exitFullscreen();display(false)}else{display(true);try{await document.documentElement.requestFullscreen()}catch{}}};document.addEventListener('fullscreenchange',()=>display(Boolean(document.fullscreenElement)));document.addEventListener('keydown',e=>{if(e.key==='Escape')display(false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&parent&&parent!==window&&parent.back)parent.back()});window.innerHit=e=>{const [X,Y]=point(e);return Math.hypot(X-651-740*Math.sin(yaw)*Math.cos(pitch),Y-385-740*Math.sin(pitch))<740*pupil*.76};window.innerBlink=()=>blink(performance.now());document.addEventListener('keydown',e=>{if(e.key.toLowerCase()==='p'&&parent&&parent!==window&&parent.voyageEnter)parent.voyageEnter()});stage.focus();
-// === Veille Live Wallpaper Customization & Global Cursor Bridge ===
+// === GazeDesk Customization & Global Cursor Bridge ===
 (() => {
  let wpConfig = {
   eye: "carmine", background: "#060405", zoom: 1, offset_x: 0, offset_y: 0,
@@ -1116,14 +1116,14 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&parent&&parent!==wi
   }
  }
 
- window.__veilleApplyConfig = applyConfig;
- window.__veilleSetBgPreview = function(url) {
+ window.__gazedeskApplyConfig = applyConfig;
+ window.__gazedeskSetBgPreview = function(url) {
   bgPreviewUrl = url || null;
   const el = document.getElementById("bg-photo");
   if (el && bgPreviewUrl) el.style.backgroundImage = `url("${bgPreviewUrl}")`;
  };
- window.__veilleCursor = setCursor;
- window.__veilleTrigger = triggerAction;
+ window.__gazedeskCursor = setCursor;
+ window.__gazedeskTrigger = triggerAction;
 
  // Connect to local daemon HTTP/SSE API only when running standalone (never inside Studio preview iframe!)
  if (location.protocol.startsWith("http") && window.self === window.top) {

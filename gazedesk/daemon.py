@@ -24,7 +24,7 @@ def trigger_file_path() -> Path:
 
 
 def native_binary_path() -> Path:
-    name = "veille-wallpaper-engine.exe" if platform.system().lower() == "windows" else "veille-wallpaper-engine"
+    name = "gazedesk-engine.exe" if platform.system().lower() == "windows" else "gazedesk-engine"
     return NATIVE_DIR / name
 
 
@@ -34,8 +34,8 @@ def ensure_native_engine() -> Path | None:
     if bin_path.is_file() and os.access(bin_path, os.X_OK):
         return bin_path
 
-    src = NATIVE_DIR / "veille_engine.c"
-    hdr = NATIVE_DIR / "veille_assets.h"
+    src = NATIVE_DIR / "gazedesk_engine.c"
+    hdr = NATIVE_DIR / "gazedesk_assets.h"
     if not src.is_file() or not hdr.is_file():
         return None
 
@@ -236,7 +236,7 @@ def start_wallpaper(cfg: dict[str, Any] | None = None, debug: bool = False) -> d
         return st
 
     # Fallback: launch Python/browser daemon (Wayland or Windows without compiled .exe)
-    cmd = [sys.executable, "-m", "veille_wallpaper", "_run_fallback"]
+    cmd = [sys.executable, "-m", "gazedesk", "_run_fallback"]
     if debug:
         cmd.append("--debug")
     kwargs = {
@@ -270,12 +270,12 @@ def start_wallpaper(cfg: dict[str, Any] | None = None, debug: bool = False) -> d
 
 def _linux_autostart_file() -> Path:
     cfg_home = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(cfg_home) / "autostart" / "veille-wallpaper.desktop"
+    return Path(cfg_home) / "autostart" / "gazedesk.desktop"
 
 
 def _windows_startup_file() -> Path:
     appdata = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "Veille Wallpaper.vbs"
+    return Path(appdata) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "Startup" / "GazeDesk.vbs"
 
 
 def get_autostart() -> bool:
@@ -296,7 +296,7 @@ def set_autostart(enabled: bool) -> bool:
         if native_exe.is_file():
             cmd = f'"{native_exe}" --config "{config_path()}" --trigger-file "{trigger_file_path()}"'
         else:
-            cmd = f'pythonw -m veille_wallpaper start'
+            cmd = f'pythonw -m gazedesk start'
         vbs = f'Set sh = CreateObject("WScript.Shell")\nsh.Run "{cmd.replace(chr(34), chr(34)*2)}", 0, False\n'
         target.write_text(vbs, encoding="utf-8")
         return True
@@ -306,15 +306,15 @@ def set_autostart(enabled: bool) -> bool:
         target.unlink(missing_ok=True)
         return False
     target.parent.mkdir(parents=True, exist_ok=True)
-    launcher = Path.home() / ".local" / "bin" / "veille-wallpaper"
-    exec_cmd = f"{launcher} start" if launcher.is_file() else f"{sys.executable} -m veille_wallpaper start"
+    launcher = Path.home() / ".local" / "bin" / "gazedesk"
+    exec_cmd = f"{launcher} start" if launcher.is_file() else f"{sys.executable} -m gazedesk start"
     target.write_text(
         "[Desktop Entry]\n"
         "Type=Application\n"
-        "Name=Veille Wallpaper\n"
-        "Comment=Interactive cursor-tracking Veille eye live wallpaper\n"
+        "Name=GazeDesk\n"
+        "Comment=Interactive cursor-tracking GazeDesk eye live wallpaper\n"
         f"Exec={exec_cmd}\n"
-        "Icon=veille-wallpaper\n"
+        "Icon=gazedesk\n"
         "X-GNOME-Autostart-enabled=true\n",
         encoding="utf-8",
     )

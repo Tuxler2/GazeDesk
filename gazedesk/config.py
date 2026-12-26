@@ -1,4 +1,4 @@
-"""Cross-platform configuration management and presets for Veille Wallpaper."""
+"""Cross-platform configuration management and presets for GazeDesk."""
 
 from __future__ import annotations
 
@@ -332,10 +332,10 @@ def config_dir() -> Path:
     system = platform.system().lower()
     if system == "windows":
         base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-        path = Path(base) / "veille-wallpaper"
+        path = Path(base) / "gazedesk"
     else:
         base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-        path = Path(base) / "veille-wallpaper"
+        path = Path(base) / "gazedesk"
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -344,10 +344,10 @@ def runtime_dir() -> Path:
     system = platform.system().lower()
     if system == "windows":
         base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        path = Path(base) / "veille-wallpaper"
+        path = Path(base) / "gazedesk"
     else:
         base = os.environ.get("XDG_RUNTIME_DIR") or os.environ.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
-        path = Path(base) / "veille-wallpaper"
+        path = Path(base) / "gazedesk"
     path.mkdir(parents=True, exist_ok=True)
     return path
 

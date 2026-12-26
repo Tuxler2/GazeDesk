@@ -59,7 +59,7 @@ def _find_windows_browser() -> str:
         found = shutil.which(name)
         if found:
             return found
-    raise RuntimeError("Install Microsoft Edge, Google Chrome, or Brave on Windows to run Veille Wallpaper.")
+    raise RuntimeError("Install Microsoft Edge, Google Chrome, or Brave on Windows to run GazeDesk.")
 
 
 def _get_workerw() -> int:
@@ -183,7 +183,7 @@ def run_windows_wallpaper(server: WallpaperServer, config: dict[str, Any], debug
     tracker.start()
 
     try:
-        hwnd = _find_window_by_title_or_pid("Veille", proc.pid, timeout=12.0)
+        hwnd = _find_window_by_title_or_pid("GazeDesk", proc.pid, timeout=12.0)
         if not hwnd:
             raise RuntimeError("Could not locate browser window to attach to Windows WorkerW.")
         _attach_to_workerw(hwnd, workerw, 0, 0, gw, gh)

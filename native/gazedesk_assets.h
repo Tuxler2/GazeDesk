@@ -1,5 +1,5 @@
-#ifndef VEILLE_ASSETS_H
-#define VEILLE_ASSETS_H
+#ifndef GAZEDESK_ASSETS_H
+#define GAZEDESK_ASSETS_H
 #include <stdint.h>
 
 #define VE_NUM_CHARS 19
@@ -1632,4 +1632,4 @@ static const uint8_t VE_SKIN[VE_SKIN_LEN] = {
     15,2,17,4,19,5,23,8,18,6,20,6,19,6,13,2,10,1,8,2,7,3,8,1,
 };
 
-#endif /* VEILLE_ASSETS_H */
+#endif /* GAZEDESK_ASSETS_H */

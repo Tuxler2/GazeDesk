@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/veille.png" alt="GazeDesk icon" width="84" />
+<img src="assets/gazedesk.png" alt="GazeDesk icon" width="84" />
 
 # GazeDesk
 
@@ -91,10 +91,10 @@ GazeDesk --benchmark     Measure native render FPS
 
 ## How It Works
 
-- **Engine**: [`native/veille_engine.c`](native/veille_engine.c) — procedural ASCII/glyph tile renderer with pre-baked color filters.
+- **Engine**: [`native/gazedesk_engine.c`](native/gazedesk_engine.c) — procedural ASCII/glyph tile renderer with pre-baked color filters.
   - **Windows 11 (24H2 / 25H2)**: Direct3D 11 + DirectComposition (`CreateSwapChainForComposition`) attached inside `Progman`'s native `WorkerW` layer so desktop icons stay 100% visible and clickable.
   - **Linux (X11)**: Zero-copy MIT-SHM desktop window lowered beneath all windows (`dwm`, `i3`, `bspwm`, XFCE, KDE, Openbox).
-- **Studio & Updater**: [`native/veille_studio.h`](native/veille_studio.h) + [`veille_wallpaper/web/studio.html`](veille_wallpaper/web/studio.html) — embedded loopback HTTP server, WebView/app-mode window, and native WinHTTP / `curl` GitHub Releases self-updater.
+- **Studio & Updater**: [`native/gazedesk_studio.h`](native/gazedesk_studio.h) + [`gazedesk/web/studio.html`](gazedesk/web/studio.html) — embedded loopback HTTP server, WebView/app-mode window, and native WinHTTP / `curl` GitHub Releases self-updater.
 
 ## License
 

@@ -165,7 +165,7 @@ def _run_webkit_x11(server: WallpaperServer, config: dict[str, Any], debug: bool
 
     # WindowType.POPUP sets X11 override_redirect=True before mapping so vxwm/dwm never manages/tiles it
     win = Gtk.Window(type=Gtk.WindowType.POPUP)
-    win.set_title("Veille Wallpaper")
+    win.set_title("GazeDesk")
     win.set_decorated(False)
     win.set_skip_taskbar_hint(True)
     win.set_skip_pager_hint(True)
@@ -243,7 +243,7 @@ def _run_webkit_x11(server: WallpaperServer, config: dict[str, Any], debug: bool
             cursor_state[3] = False
         try:
             view.run_javascript(
-                f"window.__veilleCursor&&window.__veilleCursor({nx:.4f},{ny:.4f},{btn})",
+                f"window.__gazedeskCursor&&window.__gazedeskCursor({nx:.4f},{ny:.4f},{btn})",
                 None,
                 None,
             )
@@ -310,7 +310,7 @@ def _run_chromium_x11(server: WallpaperServer, config: dict[str, Any], debug: bo
     gx, gy, gw, gh = geom
     profile = runtime_dir() / "chromium-wallpaper-profile"
     profile.mkdir(parents=True, exist_ok=True)
-    cls = f"VeilleWallpaper_{os.getpid()}"
+    cls = f"GazeDesk_{os.getpid()}"
 
     cmd = [
         browser,

@@ -6,8 +6,8 @@ __pycache__/
 # Build & release artifacts (published via GitHub Releases)
 build/
 dist/
-native/veille-wallpaper-engine
-native/veille-wallpaper-engine.exe
+native/gazedesk-engine
+native/gazedesk-engine.exe
 
 # Temp / OS files
 *.pdb

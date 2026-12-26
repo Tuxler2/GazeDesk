@@ -44,6 +44,8 @@ VALID_BG_BLENDS: tuple[str, ...] = ("overlay", "screen")
 
 VALID_CLICK_ACTIONS: tuple[str, ...] = (
     "none",
+    "purr",
+    "vibe",
     "blink",
     "dilate",
     "ripple",
@@ -55,6 +57,7 @@ VALID_CLICK_ACTIONS: tuple[str, ...] = (
 
 VALID_RIGHT_CLICK_ACTIONS: tuple[str, ...] = (
     "none",
+    "purr",
     "cloudy",
     "blink",
     "dilate",
@@ -63,15 +66,19 @@ VALID_RIGHT_CLICK_ACTIONS: tuple[str, ...] = (
 )
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "mode": "eye",
+    "mode": "cat",
     "cat_style": "tabby",
-    "eye": "carmine",
-    "background": "#060405",
+    "eye": "cat",
+    "background": "#06070b",
     "bg_image_enabled": False,
     "bg_image_blend": "overlay",
     "bg_image_dim": 0.35,
     "bg_image_adapt": True,
     "bg_image_rev": 0,
+    "music_reactive": True,
+    "music_sensitivity": 1.25,
+    "music_glow": True,
+    "idle_life": True,
     "zoom": 1.0,
     "offset_x": 0.0,
     "offset_y": 0.0,
@@ -84,9 +91,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "gaze_sensitivity": 1.0,
     "invert_x": False,
     "invert_y": False,
-    "click_action": "blink",
+    "click_action": "purr",
     "right_click_action": "none",
-    "fps": 30,
+    "fps": 60,
     "pause_when_fullscreen": True,
     "monitor": "primary",
     "backend": "auto",

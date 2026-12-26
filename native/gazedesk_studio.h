@@ -806,9 +806,32 @@ typedef struct {
     char latest_version[64];
     char download_url[512];
     char release_url[512];
-    char notes[512];
+    char notes[2048];
     char error[160];
 } UpdateCheckResult;
+
+static void json_str_unescape(const char *scope, const char *key, char *out, size_t cap) {
+    if (!out || cap == 0) return;
+    out[0] = '\0';
+    const char *p = find_json_key(scope, key);
+    if (!p || *p != '"') return;
+    p++;
+    size_t n = 0;
+    while (*p && *p != '"' && n + 1 < cap) {
+        if (*p == '\\' && p[1]) {
+            p++;
+            if (*p == 'n') out[n++] = '\n';
+            else if (*p == 'r') { /* skip CR */ }
+            else if (*p == 't') out[n++] = ' ';
+            else if (*p == '"' || *p == '\\' || *p == '/') out[n++] = *p;
+            else out[n++] = *p;
+            p++;
+        } else {
+            out[n++] = *p++;
+        }
+    }
+    out[n] = '\0';
+}
 
 static void studio_check_github_update(UpdateCheckResult *res) {
     memset(res, 0, sizeof(*res));
@@ -826,7 +849,7 @@ static void studio_check_github_update(UpdateCheckResult *res) {
     const char *ver = (tag[0] == 'v' || tag[0] == 'V') ? tag + 1 : tag;
     snprintf(res->latest_version, sizeof(res->latest_version), "%s", ver[0] ? ver : GAZEDESK_VERSION);
     json_str(json, "html_url", res->release_url, sizeof(res->release_url));
-    json_str(json, "body", res->notes, sizeof(res->notes));
+    json_str_unescape(json, "body", res->notes, sizeof(res->notes));
 
     /* Find matching platform asset download URL in release assets */
 #ifdef _WIN32
@@ -1110,10 +1133,18 @@ static void handle_http_client(ve_sock_t sock) {
             studio_format_status_json(st, sizeof(st));
             studio_unlock();
             ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", st, strlen(st));
+        } else if (strcmp(raw_path, "/api/audio") == 0) {
+            char ab[160];
+            int rn = snprintf(ab, sizeof(ab),
+                "{\"active\":%s,\"level\":%.4f,\"bass\":%.4f,\"beat\":%.4f,\"phase\":%.4f}",
+                g_audio_vibe.active ? "true" : "false",
+                (double)g_audio_vibe.level, (double)g_audio_vibe.bass,
+                (double)g_audio_vibe.beat, (double)g_audio_vibe.phase);
+            ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", ab, (size_t)rn);
         } else if (strcmp(raw_path, "/api/update/check") == 0) {
             UpdateCheckResult ur;
             studio_check_github_update(&ur);
-            char e_dl[640], e_rel[640], e_notes[768], e_err[256], resp[2600];
+            char e_dl[640], e_rel[640], e_notes[3072], e_err[256], resp[5120];
             ve_json_escape(ur.download_url, e_dl, sizeof(e_dl));
             ve_json_escape(ur.release_url, e_rel, sizeof(e_rel));
             ve_json_escape(ur.notes, e_notes, sizeof(e_notes));
@@ -1268,7 +1299,7 @@ static void handle_http_client(ve_sock_t sock) {
             int rn = snprintf(resp, sizeof(resp), "{\"autostart\":%s}", actual ? "true" : "false");
             ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
         } else if (strcmp(raw_path, "/api/update/install") == 0) {
-            char dl_url[512] = {0}, target_ver[48] = {0}, err_msg[192] = {0};
+            char dl_url[512] = {0}, target_ver[64] = {0}, err_msg[192] = {0};
             if (body_str) {
                 json_str(body_str, "download_url", dl_url, sizeof(dl_url));
                 json_str(body_str, "version", target_ver, sizeof(target_ver));

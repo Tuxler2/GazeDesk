@@ -65,7 +65,7 @@
 
 #define NUM_EYES 11
 #define NUM_CAT_STYLES 12
-#define GAZEDESK_VERSION "2.1.1"
+#define GAZEDESK_VERSION "2.2.0"
 #define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
 
 static const char *EYE_NAMES[NUM_EYES] = {
@@ -125,6 +125,12 @@ typedef struct {
     int fps;
     bool pause_when_fullscreen;
 
+    /* music vibe & living companion */
+    bool music_reactive;
+    float music_sensitivity;
+    bool music_glow;
+    bool idle_life;
+
     /* effects */
     bool lamp, night, heartbeat, orbit, etch, squint, halo, cloudy, sleep_mode;
 
@@ -181,6 +187,12 @@ typedef struct {
     float studio_light, studio_dark;
     double ring_t, water_t, comet_t, sweep_t, twist_t;
     double next_auto_tear, next_auto_ripple, next_auto_comet, next_auto_beam, next_auto_twist;
+
+    /* Music vibe & living cat animation state */
+    float vibe_lvl, vibe_bass, vibe_beat, vibe_phase;
+    float bob_y, bob_vy;
+    float purr_amt, idle_tilt, idle_tilt_goal;
+    double purr_until, beat_test_until, next_idle_life;
 
     TearDrop tears[5];
     int tear_count;
@@ -253,6 +265,8 @@ static void sleep_ms(double ms) {
     nanosleep(&ts, NULL);
 #endif
 }
+
+#include "gazedesk_audio.h"
 
 static float curve_at(float X, int side) {
     int i = 0;
@@ -488,7 +502,12 @@ static void add_tear(Engine *e, double t) {
 
 static void trigger_action(Engine *e, const char *action, double t) {
     if (!action || !action[0] || strcmp(action, "none") == 0) return;
-    if (strcmp(action, "blink") == 0) {
+    if (strcmp(action, "purr") == 0) {
+        e->purr_until = t + 2400.0;
+        e->ring_t = t;
+    } else if (strcmp(action, "vibe") == 0 || strcmp(action, "beat") == 0) {
+        e->beat_test_until = (e->beat_test_until > t) ? 0.0 : (t + 7500.0);
+    } else if (strcmp(action, "blink") == 0) {
         trigger_blink(e, t, false);
     } else if (strcmp(action, "dilate") == 0) {
         trigger_blink(e, t, false);
@@ -672,18 +691,28 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
     bool use_regions = (cfg->variant > 0) || cfg->custom_palette;
 
     float shut = clamp01(1.0f - (1.0f - blink_amount(e, t)) * (1.0f - e->lid));
-    float squint = cfg->squint ? 0.38f : 0.0f;
-    float breath = 0.006f * sinf((float)(t * 0.0014));
+    float sens = cfg->music_sensitivity;
+    float v_lvl = e->vibe_lvl, v_bass = e->vibe_bass, v_beat = e->vibe_beat, v_ph = e->vibe_phase;
+    float purr = e->purr_amt;
+    float happy = clamp01(purr + (v_lvl > 0.65f ? (v_lvl - 0.65f) * 1.4f * fmaxf(0.0f, sinf(v_ph * 0.5f)) : 0.0f));
+    float squint = clamp01((cfg->squint ? 0.38f : 0.0f) + happy * 0.36f);
+    float breath = 0.006f * sinf((float)(t * 0.0014)) + 0.009f * v_bass * sens;
 
     float tw_phase = fmodf((float)(t * 0.00032), 1.0f);
     float ear_twitch = (tw_phase < 0.06f) ? sinf((float)M_PI * (tw_phase / 0.06f)) * 0.022f : 0.0f;
+    float ear_beat = (v_beat * 0.044f + v_bass * 0.018f) * sens;
 
-    float hx_off = e->yaw * 0.145f;
-    float hy_off = e->pitch * 0.115f;
+    float groove_roll = sinf(v_ph) * (0.105f * v_lvl + 0.085f * v_beat) * sens + e->idle_tilt + purr * 0.055f * sinf((float)(t * 0.0045));
+    float rcos = cosf(groove_roll), rsin = sinf(groove_roll);
+    float groove_x = cosf(v_ph) * 0.032f * v_lvl * sens;
+    float purr_vib = purr * 0.005f * sinf((float)(t * 0.048));
+    float hx_off = e->yaw * 0.145f + groove_x + purr_vib;
+    float hy_off = e->pitch * 0.115f + e->bob_y;
     float gaze_x = e->yaw * 0.060f;
-    float gaze_y = e->pitch * 0.044f;
+    float gaze_y = e->pitch * 0.044f - e->bob_y * 0.18f;
+    float beat_glow = cfg->music_glow ? clamp01((v_beat * 0.42f + v_bass * 0.18f) * sens + purr * 0.18f) : (purr * 0.15f);
 
-    float pupil_open = clamp01((e->pupil - 0.19f) / 0.145f);
+    float pupil_open = clamp01((e->pupil - 0.19f) / 0.145f + v_beat * 0.25f * sens + purr * 0.18f);
     float slit_w = mixf(style == 3 ? 0.048f : (style == 4 ? 0.014f : 0.015f),
                         style == 3 ? 0.072f : 0.056f, pupil_open);
     float slit_h = mixf(style == 3 ? 0.066f : 0.058f,
@@ -709,23 +738,25 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
 
         for (int i = 0; i < COLS; i++) {
             float u = ((float)i + 0.5f) / (float)COLS;
-            float px = (u - 0.50f) * 1.646f;
+            float raw_px = (u - 0.50f) * 1.646f;
+            float px = raw_px * rcos + py * rsin;
+            float rpy = -raw_px * rsin + py * rcos;
             float grain = e->grid[row_off + i].grain;
 
             float ex_p = px - hx_off * 0.62f;
-            float ey_p = py - hy_off * 0.62f;
+            float ey_p = rpy - hy_off * 0.62f;
             float hx_p = px - hx_off * 1.00f;
-            float hy_p = py - hy_off * 1.00f;
+            float hy_p = rpy - hy_off * 1.00f;
             float ix_p = px - hx_off * 1.32f;
-            float iy_p = py - hy_off * 1.32f;
+            float iy_p = rpy - hy_off * 1.32f;
             float sx_p = px - hx_off * 1.72f;
-            float sy_p = py - hy_off * 1.65f;
+            float sy_p = rpy - hy_off * 1.65f;
 
             float ax_e = fabsf(ex_p);
             float ax_h = fabsf(hx_p);
             float ax_s = fabsf(sx_p);
 
-            float tw = (ex_p > 0.0f) ? ear_twitch : 0.0f;
+            float tw = ((ex_p > 0.0f) ? ear_twitch : 0.0f) + ear_beat;
             float d_ear, d_inner_ear, d_head, d_tuft = 1.0f;
 
             if (style == 1) {
@@ -909,7 +940,8 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
                     float arch_x = clamp01(1.0f - nx_e * nx_e);
                     float open_h = eh * powf(arch_x, style == 3 ? 0.56f : (style == 4 ? 0.45f : 0.72f)) * (1.0f - shut);
                     float lid_top = -open_h;
-                    float lid_bot = open_h * (style == 3 ? 0.98f : 0.94f);
+                    float smile_lift = happy * 0.046f * powf(arch_x, 0.8f);
+                    float lid_bot = open_h * (style == 3 ? 0.98f : 0.94f) - smile_lift;
                     if (fabsf(nx_e) < 1.0f && ry >= lid_top && ry <= lid_bot && open_h > 0.002f) {
                         if (use_regions) region = 1;
                         float gx = rx - gaze_x, gy = ry - gaze_y;
@@ -917,7 +949,7 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
                         float i_fine = noise2(cosf(ia) * 42.0f + ir * 18.0f, sinf(ia) * 42.0f + ir * 18.0f);
                         float spokes = 0.5f + 0.5f * sinf(42.0f * ia + 2.0f * sinf(ia * 9.0f) + ir * 28.0f);
                         float glow_boost = (style == 5 || style == 4) ? 0.42f : 0.28f;
-                        float tap_glow = expf(-powf((ir - 0.036f) / 0.030f, 2.0f)) * (glow_boost + 0.24f * e->studio_dark);
+                        float tap_glow = expf(-powf((ir - 0.036f) / 0.030f, 2.0f)) * (glow_boost + 0.24f * e->studio_dark + beat_glow * 0.55f);
                         float limbal = smoothf((ir - (style == 3 ? 0.088f : 0.068f)) / 0.020f);
                         float mdist = (ry - lid_top) < (lid_bot - ry) ? (ry - lid_top) : (lid_bot - ry);
                         float rim_sh = 0.30f + 0.70f * smoothf(mdist / 0.016f);
@@ -994,6 +1026,11 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
             if (sweep_sin > 0.0f && head_cov > 0.1f) {
                 l = clamp01(l + sweep_sin * expf(-fabsf(hx_p + 0.34f * hy_p - (sweep_age * 1.8f - 0.9f)) * 9.0f));
             }
+            if (beat_glow > 0.04f && d_head > -0.02f && d_head < 0.085f) {
+                float aura = expf(-powf((d_head - 0.015f) / 0.035f, 2.0f)) * beat_glow * 0.65f;
+                if (aura > l) { l = aura; h = 0.15f; if (use_regions) region = 1; }
+                if (aura > alpha_cov) alpha_cov = aura;
+            }
             if (cfg->etch) l = clamp01((l - 0.23f) * 1.85f + grain * 0.08f);
             l *= 1.0f - 0.25f * e->studio_dark * (region == 1 ? 0.0f : 1.0f);
             l = clamp01(l);
@@ -1023,25 +1060,35 @@ static void render_cat_face_frame(Engine *e, double t) {
     bool use_regions = (cfg->variant > 0) || cfg->custom_palette;
 
     float shut = clamp01(1.0f - (1.0f - blink_amount(e, t)) * (1.0f - e->lid));
-    float squint = cfg->squint ? 0.36f : 0.0f;
-    float breath = 0.008f * sinf((float)(t * 0.0017));
+    float sens = cfg->music_sensitivity;
+    float v_lvl = e->vibe_lvl, v_bass = e->vibe_bass, v_beat = e->vibe_beat, v_ph = e->vibe_phase;
+    float purr = e->purr_amt;
+    float happy = clamp01(purr + (v_lvl > 0.65f ? (v_lvl - 0.65f) * 1.4f * fmaxf(0.0f, sinf(v_ph * 0.5f)) : 0.0f));
+    float squint = clamp01((cfg->squint ? 0.36f : 0.0f) + happy * 0.34f);
+    float breath = 0.008f * sinf((float)(t * 0.0017)) + 0.011f * v_bass * sens;
 
-    /* Independent lively ear perks & curious swivels */
+    /* Independent lively ear perks + beat-synced ear bounce */
     float tw_r_phase = fmodf((float)(t * 0.00029), 1.0f);
     float tw_l_phase = fmodf((float)(t * 0.00021 + 0.47), 1.0f);
-    float ear_tw_r = (tw_r_phase < 0.065f) ? sinf((float)M_PI * (tw_r_phase / 0.065f)) * 0.024f : 0.0f;
-    float ear_tw_l = (tw_l_phase < 0.055f) ? sinf((float)M_PI * (tw_l_phase / 0.055f)) * 0.018f : 0.0f;
+    float ear_beat = (v_beat * 0.046f + v_bass * 0.018f) * sens;
+    float ear_tw_r = ((tw_r_phase < 0.065f) ? sinf((float)M_PI * (tw_r_phase / 0.065f)) * 0.024f : 0.0f) + ear_beat;
+    float ear_tw_l = ((tw_l_phase < 0.055f) ? sinf((float)M_PI * (tw_l_phase / 0.055f)) * 0.018f : 0.0f) + ear_beat;
 
-    /* Alive curious head-tilt (roll) + 3D parallax driven by smooth spring yaw/pitch */
-    float roll = e->yaw * 0.135f + 0.014f * sinf((float)(t * 0.00095));
+    /* Alive curious head-tilt + rhythmic music groove sway & bass head-bob! */
+    float groove_roll = sinf(v_ph) * (0.115f * v_lvl + 0.095f * v_beat) * sens;
+    float purr_roll = purr * 0.065f * sinf((float)(t * 0.0046));
+    float roll = e->yaw * 0.135f + 0.014f * sinf((float)(t * 0.00095)) + groove_roll + purr_roll + e->idle_tilt;
     float rcos = cosf(roll), rsin = sinf(roll);
-    float hx_off = e->yaw * 0.125f;
-    float hy_off = e->pitch * 0.095f + breath * 0.65f;
+    float groove_x = cosf(v_ph) * 0.035f * v_lvl * sens;
+    float purr_vib = purr * 0.005f * sinf((float)(t * 0.048));
+    float hx_off = e->yaw * 0.125f + groove_x + purr_vib;
+    float hy_off = e->pitch * 0.095f + breath * 0.65f + e->bob_y;
     float gaze_x = e->yaw * 0.052f;
-    float gaze_y = e->pitch * 0.038f;
+    float gaze_y = e->pitch * 0.038f - e->bob_y * 0.16f;
+    float beat_glow = cfg->music_glow ? clamp01((v_beat * 0.45f + v_bass * 0.20f) * sens + purr * 0.22f) : (purr * 0.16f);
 
-    /* Friendly, expressive cat pupils (never harsh needle-slits unless bright/squinting) */
-    float pupil_open = clamp01((e->pupil - 0.175f) / 0.145f);
+    /* Friendly, expressive cat pupils (pulse slightly on bass hits & happy purrs!) */
+    float pupil_open = clamp01((e->pupil - 0.175f) / 0.145f + v_beat * 0.24f * sens + purr * 0.16f);
     float slit_w, slit_h, slit_pw;
     if (style == 3 || style == 5) {
         /* Mocha Kitten & Midnight Cat: big adorable glossy round-oval pupils */
@@ -1082,9 +1129,9 @@ static void render_cat_face_frame(Engine *e, double t) {
             float raw_px = (u - 0.50f) * 1.646f;
             float grain = e->grid[row_off + i].grain;
 
-            /* Soft chest/neck bust (stays anchored below the tilting head so it looks alive & natural!) */
-            float bx = raw_px - hx_off * 0.32f;
-            float by = raw_py - 0.34f - breath * 0.8f;
+            /* Soft chest/neck bust (stays anchored below the bobbing head so the groove reads super clearly!) */
+            float bx = raw_px - hx_off * 0.28f;
+            float by = raw_py - 0.34f - breath * 0.9f - e->bob_y * 0.25f;
             float bust_w = (style == 1) ? 0.44f : ((style == 2) ? 0.31f : ((style == 3) ? 0.38f : 0.36f));
             float d_bust = (hypotf(bx / bust_w, (by - 0.14f) / 0.30f) - 1.0f) * 0.28f;
             float bust_fade = 1.0f - smoothf((raw_py - 0.30f) / 0.20f);
@@ -1190,8 +1237,8 @@ static void render_cat_face_frame(Engine *e, double t) {
                 float nz_h = sqrtf(clamp01(1.0f - (hx_p * hx_p * 2.2f + hy_p * hy_p * 2.8f)));
                 float fur_silk = 0.5f + 0.5f * sinf(ang * 34.0f + fur_n * 3.8f + hypotf(hx_p, hy_p) * 22.0f);
                 float light_d = expf(-((hx_p + 0.08f - lamp_x) * (hx_p + 0.08f - lamp_x) + (hy_p + 0.16f - lamp_y) * (hy_p + 0.16f - lamp_y)) * 3.2f);
-                /* Warm moonlit/studio rim light hugging the outer silhouette */
-                float rim_glow = expf(-powf((d_total + 0.016f) / 0.030f, 2.0f)) * (style == 5 ? 0.52f : (style == 4 ? 0.44f : 0.26f));
+                /* Warm moonlit/studio rim light hugging the outer silhouette (+ music beat pulse!) */
+                float rim_glow = expf(-powf((d_total + 0.016f) / 0.030f, 2.0f)) * ((style == 5 ? 0.52f : (style == 4 ? 0.44f : 0.26f)) + beat_glow * 0.52f);
                 /* Soft shadow directly under the chin separating head from fluffy chest */
                 float neck_sh = (head_cov < 0.85f && raw_py > 0.18f) ? (1.0f - 0.35f * expf(-powf((d_head - 0.02f) / 0.045f, 2.0f))) : 1.0f;
                 /* Soft bright chest ruff bib */
@@ -1329,8 +1376,9 @@ static void render_cat_face_frame(Engine *e, double t) {
                         float arch_x = clamp01(1.0f - nx_e * nx_e);
                         float open_h = eh * powf(arch_x, (style == 3 || style == 5) ? 0.56f : 0.66f) * (1.0f - shut);
                         float lid_top = -open_h;
-                        /* Gentle smiling lower lid curve (makes cat look happy & alive instead of wide-eyed creepy!) */
-                        float lid_bot = open_h * 0.88f - 0.008f * (1.0f - arch_x);
+                        /* Gentle smiling lower lid curve (+ joyful '^ ^' crescent during purr & music peaks!) */
+                        float smile_lift = happy * 0.052f * powf(arch_x, 0.78f);
+                        float lid_bot = open_h * 0.88f - 0.008f * (1.0f - arch_x) - smile_lift;
 
                         if (fabsf(nx_e) < 1.0f && ry >= lid_top && ry <= lid_bot && open_h > 0.002f) {
                             /* INSIDE CAT EYE! */
@@ -1346,7 +1394,7 @@ static void render_cat_face_frame(Engine *e, double t) {
                             /* Pixar/Ghibli eye lighting secret: soft upper-lid cast shadow + warm glowing lower-iris caustic crescent! */
                             float v_eye_pos = (ry - lid_top) / (lid_bot - lid_top + 0.001f);
                             float upper_cast = 0.48f + 0.52f * smoothf(v_eye_pos / 0.42f);
-                            float lower_caustic = expf(-powf((v_eye_pos - 0.78f) / 0.24f, 2.0f)) * expf(-powf(gx / 0.075f, 2.0f)) * (0.38f + 0.18f * e->studio_dark);
+                            float lower_caustic = expf(-powf((v_eye_pos - 0.78f) / 0.24f, 2.0f)) * expf(-powf(gx / 0.075f, 2.0f)) * (0.38f + 0.18f * e->studio_dark + beat_glow * 0.42f);
                             float limbal = smoothf((ir - (style == 3 ? 0.086f : 0.074f)) / 0.022f);
 
                             l = clamp01(((0.38f + 0.26f * i_fine + 0.20f * spokes + 0.06f * grain) * upper_cast + lower_caustic) * (1.0f - 0.52f * limbal));
@@ -1433,6 +1481,12 @@ static void render_cat_face_frame(Engine *e, double t) {
 
             if (sweep_sin > 0.0f && body_cov > 0.1f) {
                 l = clamp01(l + sweep_sin * expf(-fabsf(hx_p + 0.34f * hy_p - (sweep_age * 1.8f - 0.9f)) * 9.0f));
+            }
+            /* Music-reactive neon halo hugging the cat silhouette on beats */
+            if (beat_glow > 0.04f && d_total > -0.015f && d_total < 0.085f) {
+                float aura = expf(-powf((d_total - 0.014f) / 0.036f, 2.0f)) * beat_glow * 0.65f * (raw_py > 0.24f ? bust_fade : 1.0f);
+                if (aura > l) { l = aura; h = 0.14f; if (use_regions) region = 1; }
+                if (aura > alpha_cov) alpha_cov = aura;
             }
             if (cfg->etch) l = clamp01((l - 0.23f) * 1.85f + grain * 0.08f);
             l *= 1.0f - 0.22f * e->studio_dark * (region == 1 ? 0.0f : 1.0f);
@@ -1536,10 +1590,52 @@ static void render_eye_frame(Engine *e, double t) {
     e->light_x = mixf(e->light_x, e->yaw, 1.0f - expf(-dt * 19.0f));
     e->light_y = mixf(e->light_y, e->pitch, 1.0f - expf(-dt * 19.0f));
 
-    if (cfg->cat_mode) {
-        render_cat_face_frame(e, t);
-        return;
+    /* Update Music Vibe & Living Companion Animation Physics */
+    float raw_lvl = 0.0f, raw_bass = 0.0f, raw_beat = 0.0f, raw_phase = e->vibe_phase;
+    if (t < e->beat_test_until) {
+        /* Built-in 124 BPM demo beat groove */
+        float bp = fmodf((float)(t * 0.002067), 1.0f);
+        raw_beat = expf(-bp * 6.5f);
+        raw_bass = 0.45f + 0.55f * raw_beat;
+        raw_lvl = 0.60f + 0.35f * sinf((float)(t * 0.0065)) * 0.5f + 0.30f * raw_beat;
+        raw_phase += dt * 4.2f;
+    } else if (cfg->music_reactive) {
+        raw_lvl = g_audio_vibe.level;
+        raw_bass = g_audio_vibe.bass;
+        raw_beat = g_audio_vibe.beat;
+        raw_phase = g_audio_vibe.phase;
     }
+    float v_blend = 1.0f - expf(-dt * 18.0f);
+    e->vibe_lvl += (raw_lvl - e->vibe_lvl) * v_blend;
+    e->vibe_bass += (raw_bass - e->vibe_bass) * v_blend;
+    e->vibe_beat += (raw_beat - e->vibe_beat) * (1.0f - expf(-dt * 24.0f));
+    e->vibe_phase = raw_phase;
+
+    /* Springy musical head-bob driven by bass & kick beats */
+    float bob_target = (e->vibe_beat * 0.056f + e->vibe_bass * 0.024f) * cfg->music_sensitivity;
+    spring_step(&e->bob_y, &e->bob_vy, bob_target, 28.0f, dt);
+
+    /* Happy purr envelope + cute living idle quirks */
+    float purr_goal = (t < e->purr_until) ? 1.0f : 0.0f;
+    e->purr_amt += (purr_goal - e->purr_amt) * (1.0f - expf(-dt * 7.5f));
+    if (cfg->idle_life && t >= e->next_idle_life) {
+        e->next_idle_life = t + 9000.0 + (double)frand(e) * 11000.0;
+        float roll_r = frand(e);
+        if (roll_r < 0.35f && e->vibe_lvl < 0.1f) {
+            e->purr_until = t + 1650.0; /* brief contented purr */
+        } else if (roll_r < 0.70f) {
+            e->idle_tilt_goal = (frand(e) - 0.5f) * 0.16f; /* curious head tilt */
+        } else {
+            e->idle_tilt_goal = 0.0f;
+            trigger_blink(e, t, true); /* cute quick blink */
+        }
+    }
+    if (!cfg->idle_life) e->idle_tilt_goal = 0.0f;
+    e->idle_tilt += (e->idle_tilt_goal - e->idle_tilt) * (1.0f - expf(-dt * 3.5f));
+
+    /* Cat-only desktop companion renderer */
+    render_cat_face_frame(e, t);
+    return;
 
     float cy = cosf(e->yaw), sy = sinf(e->yaw), cp = cosf(e->pitch), sp = sinf(e->pitch);
     float opening_pulse = (e->pupil - relaxed) * 0.42f;
@@ -1859,9 +1955,10 @@ static void render_eye_frame(Engine *e, double t) {
 
 static void set_default_config(Config *c) {
     memset(c, 0, sizeof(*c));
-    c->variant = 0;
+    c->cat_mode = true;
+    c->variant = 10;
     c->cat_style = 0;
-    c->bg_r = 6; c->bg_g = 4; c->bg_b = 5;
+    c->bg_r = 6; c->bg_g = 7; c->bg_b = 11;
     c->bg_image_enabled = false;
     c->bg_image_screen = false;
     c->bg_image_dim = 0.35f;
@@ -1874,10 +1971,14 @@ static void set_default_config(Config *c) {
     c->hue_rotate = 0.0f;
     c->track_mouse = true;
     c->gaze_sensitivity = 1.0f;
-    strcpy(c->click_action, "blink");
+    strcpy(c->click_action, "purr");
     strcpy(c->right_click_action, "none");
     c->fps = 60;
     c->pause_when_fullscreen = true;
+    c->music_reactive = true;
+    c->music_sensitivity = 1.25f;
+    c->music_glow = true;
+    c->idle_life = true;
     c->cp[0][0][0]=242; c->cp[0][0][1]=208; c->cp[0][0][2]=156;
     c->cp[0][1][0]=168; c->cp[0][1][1]=90;  c->cp[0][1][2]=35;
     c->cp[1][0][0]=255; c->cp[1][0][1]=237; c->cp[1][0][2]=146;
@@ -1953,10 +2054,7 @@ static void load_config_file(const char *path, Config *c) {
 
     Config n;
     set_default_config(&n);
-
-    char mode_str[16] = {0};
-    json_str(buf, "mode", mode_str, sizeof(mode_str));
-    n.cat_mode = (strcmp(mode_str, "cat") == 0);
+    n.cat_mode = true;
 
     char cs_str[24] = {0};
     json_str(buf, "cat_style", cs_str, sizeof(cs_str));
@@ -1969,9 +2067,11 @@ static void load_config_file(const char *path, Config *c) {
     for (int i = 0; i < NUM_EYES; i++) {
         if (strcmp(eye_str, EYE_NAMES[i]) == 0) { n.variant = i; break; }
     }
-    if (mode_str[0] == '\0' && n.variant == 10) {
-        n.cat_mode = true;
-    }
+
+    n.music_reactive = json_bool(buf, "music_reactive", true);
+    n.music_sensitivity = clampf(json_float(buf, "music_sensitivity", 1.25f), 0.2f, 2.5f);
+    n.music_glow = json_bool(buf, "music_glow", true);
+    n.idle_life = json_bool(buf, "idle_life", true);
 
     char hex[16] = {0};
     float rgb[3];
@@ -2104,6 +2204,8 @@ static void engine_init(Engine *e) {
     e->close_ms = 85.0f;
     e->blink_depth = 1.0f;
     e->ring_t = e->water_t = e->comet_t = e->sweep_t = e->twist_t = -10000.0;
+    e->purr_until = e->beat_test_until = -10000.0;
+    e->next_idle_life = t + 8000.0;
 
     apply_config_to_engine(e, &e->cfg, t);
 }
@@ -3370,7 +3472,10 @@ int main(int argc, char **argv) {
     /* Default (double-click / no args): open GazeDesk Studio GUI */
     if (!run_wallpaper && !benchmark && !dump_path) {
         (void)force_studio;
-        return run_studio_gui_native();
+        audio_vibe_start();
+        int rc = run_studio_gui_native();
+        audio_vibe_stop();
+        return rc;
     }
 
     char default_cfg[1024], default_trig[1024];
@@ -3452,12 +3557,14 @@ int main(int argc, char **argv) {
         studio_stop_wallpaper();
     }
     studio_write_daemon_state(my_pid);
+    audio_vibe_start();
 
 #ifdef _WIN32
     int rc = run_windows_workerw(e, cfg_path, trig_path, gx, gy, gw, gh);
 #else
     int rc = run_linux_x11(e, cfg_path, trig_path, gx, gy, gw, gh);
 #endif
+    audio_vibe_stop();
     studio_clear_daemon_state_if_pid(my_pid);
     engine_free(e);
     free(e);

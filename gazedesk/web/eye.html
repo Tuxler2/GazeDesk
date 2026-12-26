@@ -5,17 +5,23 @@
 header,footer{display:none!important}main,main:focus,canvas,canvas:focus{outline:none!important}
 #bg-photo{position:fixed;inset:0;background-size:cover;background-position:center;background-repeat:no-repeat;display:none;pointer-events:none;z-index:0}
 #bg-dim{position:fixed;inset:0;background:#000;opacity:0;display:none;pointer-events:none;z-index:1}
-main{z-index:2}</style></head><body><div id="bg-photo"></div><div id="bg-dim"></div><main tabindex="0" aria-label="Interactive carmine eye. Use the arrow keys to look around, Space to blink, and Enter to dilate the pupil."><canvas width="1152" height="700" aria-label="Giant eye made of carmine and ivory characters"></canvas></main>
-<header><h1>GazeDesk <i>/ Carmine Eye</i></h1><button type="button" aria-pressed="false">⛶ &nbsp; Full screen</button></header><footer><span>● &nbsp; Gaze tracking</span><span>Click · blink &nbsp; / &nbsp; Click the pupil · dilate</span></footer>
+main{z-index:2}
+body.in-studio canvas{width:96%!important;height:auto!important;min-width:0!important;min-height:0!important;max-width:100%!important;max-height:94%!important;object-fit:contain}</style></head><body><div id="bg-photo"></div><div id="bg-dim"></div><main tabindex="0" aria-label="Interactive GazeDesk cat companion."><canvas width="1152" height="700" aria-label="Interactive ASCII cat companion"></canvas></main>
+<header><h1>GazeDesk</h1><button type="button" aria-pressed="false">⛶ &nbsp; Full screen</button></header><footer><span>● &nbsp; Gaze tracking</span><span>Click · purr</span></footer>
 <script>
 'use strict';
+if(window.self!==window.top)document.body.classList.add('in-studio');
 const EYE_NAMES=["carmine","tawny","prism","hazel","verdigris","vesper","cinder","nacre","glacier","solstice","cat"];
 const CAT_STYLES=["tabby","lynx","siamese","kawaii","cyber","panther","classic_tabby","classic_lynx","classic_siamese","classic_kawaii","classic_cyber","classic_panther"];
 const urlParams=new URLSearchParams(location.search);
 let variant=Math.max(0,Math.min(10,Number(urlParams.get("eye") ?? window.frameElement?.dataset.eye ?? 0)||0));
 let feline=variant===1, mechanical=variant===2, human=variant===3, isCat=variant===10;
-let catMode=urlParams.get("mode")==="cat";
+let catMode=true;
 let catStyle=0;
+let musicReactive=true, musicSensitivity=1.25, musicGlow=true, idleLife=true;
+let liveAudio={level:0,bass:0,beat:0,phase:0};
+let vibeLvl=0, vibeBass=0, vibeBeat=0, vibePhase=0, bobY=0, bobVy=0;
+let purrAmt=0, purrUntil=-10000, beatTestUntil=-10000, idleTilt=0, idleTiltGoal=0, nextIdleLife=performance.now()+7000;
 let bgImageEnabled=false, bgImageBlend="overlay", bgImageDim=0.35, bgImageRev=-1, bgPreviewUrl=null;
 let customPalette=null;
 // Separate inks for the lid, iris and sclera, with the original type masks.
@@ -329,11 +335,18 @@ function catSdTri(px,py,ax,ay,bx,by,cx,cy){
 function renderCatFaceClassic(t,st){
  const useRegions=Boolean(variant||(customPalette&&customPalette.enabled));
  const shut=clamp(1-(1-blinkAmount(t))*(1-secret.lid));
- const squint=effects.squint?.38:0;
- const breath=.006*Math.sin(t*.0014);
+ const sens=musicSensitivity;
+ const happy=clamp(purrAmt+(vibeLvl>.65?(vibeLvl-.65)*1.4*Math.max(0,Math.sin(vibePhase*.5)):0));
+ const squint=clamp((effects.squint?.38:0)+happy*.36);
+ const breath=.006*Math.sin(t*.0014)+.009*vibeBass*sens;
  const twPhase=(t*.00032)%1,earTwitch=twPhase<.06?Math.sin(Math.PI*(twPhase/.06))*.022:0;
- const hxOff=yaw*.145,hyOff=pitch*.115,gazeX=yaw*.060,gazeY=pitch*.044;
- const pOpen=clamp((pupil-.19)/.145);
+ const earBeat=(vibeBeat*.044+vibeBass*.018)*sens;
+ const gRoll=Math.sin(vibePhase)*(.105*vibeLvl+.085*vibeBeat)*sens+idleTilt+purrAmt*.055*Math.sin(t*.0045);
+ const rcos=Math.cos(gRoll),rsin=Math.sin(gRoll);
+ const hxOff=yaw*.145+Math.cos(vibePhase)*.032*vibeLvl*sens+purrAmt*.005*Math.sin(t*.048);
+ const hyOff=pitch*.115+bobY,gazeX=yaw*.060,gazeY=pitch*.044-bobY*.18;
+ const beatGlow=musicGlow?clamp((vibeBeat*.42+vibeBass*.18)*sens+purrAmt*.18):(purrAmt*.15);
+ const pOpen=clamp((pupil-.19)/.145+vibeBeat*.25*sens+purrAmt*.18);
  const slitW=mix(st===3?.048:(st===4?.014:.015),st===3?.072:.056,pOpen);
  const slitH=mix(st===3?.066:.058,st===3?.078:.064,pOpen);
  const slitPw=mix(st===3?1.85:(st===4?.55:.68),1.90,pOpen);
@@ -346,11 +359,12 @@ function renderCatFaceClassic(t,st){
  for(let j=0;j<rows;j++){
   const v=(j+.5)/rows,py=v-.50;
   for(let i=0;i<cols;i++){
-   const u=(i+.5)/cols,px=(u-.50)*1.646,grain=grid[j*cols+i].grain;
-   const exP=px-hxOff*.62,eyP=py-hyOff*.62,hxP=px-hxOff,hyP=py-hyOff;
-   const ixP=px-hxOff*1.32,iyP=py-hyOff*1.32,sxP=px-hxOff*1.72,syP=py-hyOff*1.65;
+   const u=(i+.5)/cols,rawPx=(u-.50)*1.646,grain=grid[j*cols+i].grain;
+   const px=rawPx*rcos+py*rsin,rpy=-rawPx*rsin+py*rcos;
+   const exP=px-hxOff*.62,eyP=rpy-hyOff*.62,hxP=px-hxOff,hyP=rpy-hyOff;
+   const ixP=px-hxOff*1.32,iyP=rpy-hyOff*1.32,sxP=px-hxOff*1.72,syP=rpy-hyOff*1.65;
    const axE=Math.abs(exP),axH=Math.abs(hxP),axS=Math.abs(sxP);
-   const tw=exP>0?earTwitch:0;
+   const tw=(exP>0?earTwitch:0)+earBeat;
    let dEar,dInEar,dHead,dTuft=1;
    if(st===1){
     dEar=catSdTri(axE,eyP,.130,-.230,.365,-.115,.345+tw,-.445+tw*.7);
@@ -481,14 +495,15 @@ function renderCatFaceClassic(t,st){
     const ew=st===3?.130:(st===4?.126:.118);
     const eh=(st===3?.104:((st===1||st===4)?.058:(st===5?.064:.070)))*(1-.35*squint)*(1+breath*1.5),nxE=rx/ew;
     if(Math.abs(nxE)<1.22&&Math.abs(ry)<.145){
-     const openH=eh*Math.pow(clamp(1-nxE*nxE),st===3?.56:(st===4?.45:.72))*(1-shut),lTop=-openH,lBot=openH*(st===3?.98:.94);
+     const archX=clamp(1-nxE*nxE),openH=eh*Math.pow(archX,st===3?.56:(st===4?.45:.72))*(1-shut);
+     const lTop=-openH,lBot=openH*(st===3?.98:.94)-happy*.046*Math.pow(archX,.8);
      if(Math.abs(nxE)<1&&ry>=lTop&&ry<=lBot&&openH>.002){
       if(useRegions)region=1;
       const gx=rx-gazeX,gy=ry-gazeY,ir=Math.hypot(gx,gy),ia=Math.atan2(gy,gx);
       const iFine=noise(Math.cos(ia)*42+ir*18,Math.sin(ia)*42+ir*18);
       const spokes=.5+.5*Math.sin(42*ia+2*Math.sin(ia*9)+ir*28);
       const gBoost=(st===5||st===4)?.42:.28;
-      const tap=Math.exp(-Math.pow((ir-.036)/.030,2))*(gBoost+.24*studio.dark);
+      const tap=Math.exp(-Math.pow((ir-.036)/.030,2))*(gBoost+.24*studio.dark+beatGlow*.55);
       const limbal=smooth((ir-(st===3?.088:.068))/.020),rimSh=.30+.70*smooth(Math.min(ry-lTop,lBot-ry)/.016);
       l=clamp((.36+.34*iFine+.26*spokes+tap+.08*grain)*(1-.65*limbal)*rimSh);
       h=clamp(.14+.52*(1-iFine)+.32*limbal-.30*tap);
@@ -532,6 +547,7 @@ function renderCatFaceClassic(t,st){
     }
    }
    if(sweepSin>0&&headCov>.1)l=clamp(l+sweepSin*Math.exp(-Math.abs(hxP+.34*hyP-(sweepAge*1.8-.9))*9));
+   if(beatGlow>.04&&dHead>-.02&&dHead<.085){const aura=Math.exp(-Math.pow((dHead-.015)/.035,2))*beatGlow*.65;if(aura>l){l=aura;h=.15;if(useRegions)region=1}if(aura>alphaCov)alphaCov=aura}
    if(effects.etch)l=clamp((l-.23)*1.85+grain*.08);
    l*=1-.25*studio.dark*(region===1?0:1);l=clamp(l);
    const ch=clamp(Math.round(l*13+grain*3+(l>.55?2:0)),0,chars.length-1),hi=Math.round(clamp(h)*(hues-1)),li=Math.round(l*(levels-1));
@@ -553,14 +569,20 @@ function renderCatFaceFrame(t){
  if(st>=6&&st<12){renderCatFaceClassic(t,st-6);return}
  const useRegions=Boolean(variant||(customPalette&&customPalette.enabled));
  const shut=clamp(1-(1-blinkAmount(t))*(1-secret.lid));
- const squint=effects.squint?.36:0;
- const breath=.008*Math.sin(t*.0017);
+ const sens=musicSensitivity;
+ const happy=clamp(purrAmt+(vibeLvl>.65?(vibeLvl-.65)*1.4*Math.max(0,Math.sin(vibePhase*.5)):0));
+ const squint=clamp((effects.squint?.36:0)+happy*.34);
+ const breath=.008*Math.sin(t*.0017)+.011*vibeBass*sens;
  const twRPhase=(t*.00029)%1,twLPhase=(t*.00021+.47)%1;
- const earTwR=twRPhase<.065?Math.sin(Math.PI*(twRPhase/.065))*.024:0;
- const earTwL=twLPhase<.055?Math.sin(Math.PI*(twLPhase/.055))*.018:0;
- const roll=yaw*.135+.014*Math.sin(t*.00095),rcos=Math.cos(roll),rsin=Math.sin(roll);
- const hxOff=yaw*.125,hyOff=pitch*.095+breath*.65,gazeX=yaw*.052,gazeY=pitch*.038;
- const pOpen=clamp((pupil-.175)/.145);
+ const earBeat=(vibeBeat*.046+vibeBass*.018)*sens;
+ const earTwR=(twRPhase<.065?Math.sin(Math.PI*(twRPhase/.065))*.024:0)+earBeat;
+ const earTwL=(twLPhase<.055?Math.sin(Math.PI*(twLPhase/.055))*.018:0)+earBeat;
+ const roll=yaw*.135+.014*Math.sin(t*.00095)+Math.sin(vibePhase)*(.115*vibeLvl+.095*vibeBeat)*sens+purrAmt*.065*Math.sin(t*.0046)+idleTilt;
+ const rcos=Math.cos(roll),rsin=Math.sin(roll);
+ const hxOff=yaw*.125+Math.cos(vibePhase)*.035*vibeLvl*sens+purrAmt*.005*Math.sin(t*.048);
+ const hyOff=pitch*.095+breath*.65+bobY,gazeX=yaw*.052,gazeY=pitch*.038-bobY*.16;
+ const beatGlow=musicGlow?clamp((vibeBeat*.45+vibeBass*.20)*sens+purrAmt*.22):(purrAmt*.16);
+ const pOpen=clamp((pupil-.175)/.145+vibeBeat*.24*sens+purrAmt*.16);
  const slitW=(st===3||st===5)?mix(.050,.072,pOpen):(st===4?mix(.026,.054,pOpen):mix(.028,.058,pOpen));
  const slitH=(st===3||st===5)?mix(.062,.076,pOpen):(st===4?mix(.054,.064,pOpen):mix(.056,.066,pOpen));
  const slitPw=(st===3||st===5)?1.92:(st===4?mix(1.25,1.85,pOpen):mix(1.15,1.85,pOpen));
@@ -576,7 +598,7 @@ function renderCatFaceFrame(t){
   const bustFade=1-smooth((rawPy-.30)/.20);
   for(let i=0;i<cols;i++){
    const u=(i+.5)/cols,rawPx=(u-.50)*1.646,grain=grid[j*cols+i].grain;
-   const bx=rawPx-hxOff*.32,by=rawPy-.34-breath*.8;
+   const bx=rawPx-hxOff*.28,by=rawPy-.34-breath*.9-bobY*.25;
    const dBust=(Math.hypot(bx/bustW,(by-.14)/.30)-1)*.28;
    const rx0=rawPx,ry0=rawPy-.02;
    const px=rx0*rcos+ry0*rsin,py=-rx0*rsin+ry0*rcos+.02;
@@ -641,7 +663,7 @@ function renderCatFaceFrame(t){
     const nzH=Math.sqrt(clamp(1-(hxP*hxP*2.2+hyP*hyP*2.8)));
     const furSilk=.5+.5*Math.sin(ang*34+furN*3.8+Math.hypot(hxP,hyP)*22);
     const lightD=Math.exp(-(Math.pow(hxP+.08-lampX,2)+Math.pow(hyP+.16-lampY,2))*3.2);
-    const rimGlow=Math.exp(-Math.pow((dTotal+.016)/.030,2))*(st===5?.52:(st===4?.44:.26));
+    const rimGlow=Math.exp(-Math.pow((dTotal+.016)/.030,2))*((st===5?.52:(st===4?.44:.26))+beatGlow*.52);
     const neckSh=(headCov<.85&&rawPy>.18)?(1-.35*Math.exp(-Math.pow((dHead-.02)/.045,2))):1;
     const chestBib=rawPy>.22?Math.exp(-(Math.pow(bx/.15,2)+Math.pow((rawPy-.36)/.13,2))):0;
     let stripe=0,baseL=0;
@@ -711,7 +733,7 @@ function renderCatFaceFrame(t){
      const eh=(st===3?.098:(st===5?.090:(st===1?.068:.076)))*(1-.34*squint)*(1+breath*1.2),nxE=rx/ew;
      if(Math.abs(nxE)<1.18&&Math.abs(ry)<.140){
       const archX=clamp(1-nxE*nxE),openH=eh*Math.pow(archX,(st===3||st===5)?.56:.66)*(1-shut);
-      const lTop=-openH,lBot=openH*.88-.008*(1-archX);
+      const lTop=-openH,lBot=openH*.88-.008*(1-archX)-happy*.052*Math.pow(archX,.78);
       if(Math.abs(nxE)<1&&ry>=lTop&&ry<=lBot&&openH>.002){
        if(useRegions)region=1;
        const gx=rx-gazeX,gy=ry-gazeY,ir=Math.hypot(gx,gy),ia=Math.atan2(gy,gx);
@@ -719,7 +741,7 @@ function renderCatFaceFrame(t){
        const spokes=.5+.5*Math.sin(34*ia+1.6*Math.sin(ia*7)+ir*22);
        const vEP=(ry-lTop)/(lBot-lTop+.001);
        const uCast=.48+.52*smooth(vEP/.42);
-       const lCaust=Math.exp(-Math.pow((vEP-.78)/.24,2))*Math.exp(-Math.pow(gx/.075,2))*(.38+.18*studio.dark);
+       const lCaust=Math.exp(-Math.pow((vEP-.78)/.24,2))*Math.exp(-Math.pow(gx/.075,2))*(.38+.18*studio.dark+beatGlow*.42);
        const limbal=smooth((ir-(st===3?.086:.074))/.022);
        l=clamp(((.38+.26*iFine+.20*spokes+.06*grain)*uCast+lCaust)*(1-.52*limbal));
        h=clamp(.16+.44*(1-iFine)+.28*limbal-.36*lCaust);
@@ -756,6 +778,7 @@ function renderCatFaceFrame(t){
     }
    }
    if(sweepSin>0&&bodyCov>.1)l=clamp(l+sweepSin*Math.exp(-Math.abs(hxP+.34*hyP-(sweepAge*1.8-.9))*9));
+   if(beatGlow>.04&&dTotal>-.015&&dTotal<.085){const aura=Math.exp(-Math.pow((dTotal-.014)/.036,2))*beatGlow*.65*(rawPy>.24?bustFade:1);if(aura>l){l=aura;h=.14;if(useRegions)region=1}if(aura>alphaCov)alphaCov=aura}
    if(effects.etch)l=clamp((l-.23)*1.85+grain*.08);
    l*=1-.22*studio.dark*(region===1?0:1);l=clamp(l);
    const ch=clamp(Math.round(l*13+grain*3+(l>.55?2:0)),0,chars.length-1),hi=Math.round(clamp(h)*(hues-1)),li=Math.round(l*(levels-1));
@@ -792,7 +815,25 @@ function draw(t){
  [pupil,pupilSpeed]=spring(pupil,pupilSpeed,requested,22,dt);
  lidPitch=mix(lidPitch,pitch,1-Math.exp(-dt*12));
  lightX=mix(lightX,yaw,1-Math.exp(-dt*19));lightY=mix(lightY,pitch,1-Math.exp(-dt*19));
- if(catMode){renderCatFaceFrame(t);requestAnimationFrame(draw);return}
+ let rLvl=0,rBass=0,rBeat=0,rPhase=vibePhase;
+ if(t<beatTestUntil){
+  const bp=(t*.002067)%1;rBeat=Math.exp(-bp*6.5);rBass=.45+.55*rBeat;rLvl=.60+.18*Math.sin(t*.0065)+.30*rBeat;rPhase+=dt*4.2;
+ }else if(musicReactive){
+  rLvl=liveAudio.level;rBass=liveAudio.bass;rBeat=liveAudio.beat;rPhase=liveAudio.phase;
+ }
+ const vb=1-Math.exp(-dt*18);
+ vibeLvl+=(rLvl-vibeLvl)*vb;vibeBass+=(rBass-vibeBass)*vb;vibeBeat+=(rBeat-vibeBeat)*(1-Math.exp(-dt*24));vibePhase=rPhase;
+ [bobY,bobVy]=spring(bobY,bobVy,(vibeBeat*.056+vibeBass*.024)*musicSensitivity,28,dt);
+ purrAmt+=((t<purrUntil?1:0)-purrAmt)*(1-Math.exp(-dt*7.5));
+ if(idleLife&&t>=nextIdleLife){
+  nextIdleLife=t+9000+Math.random()*11000;const rr=Math.random();
+  if(rr<.35&&vibeLvl<.1)purrUntil=t+1650;
+  else if(rr<.70)idleTiltGoal=(Math.random()-.5)*.16;
+  else{idleTiltGoal=0;blink(t,true)}
+ }
+ if(!idleLife)idleTiltGoal=0;
+ idleTilt+=(idleTiltGoal-idleTilt)*(1-Math.exp(-dt*3.5));
+ renderCatFaceFrame(t);requestAnimationFrame(draw);return;
  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
  const openingPulse=(pupil-relaxed)*.42,breath=.005*Math.sin(t*.00118);
  const shutter=mechanical?clamp(1-(1-blinkAmount(t))*(1-secret.lid)):0;
@@ -972,6 +1013,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&parent&&parent!==wi
  function triggerAction(action) {
   const now = performance.now();
   switch (String(action || "").toLowerCase()) {
+   case "purr": purrUntil = now + 2400; studio.ring = now; break;
+   case "vibe":
+   case "beat": beatTestUntil = (beatTestUntil > now) ? 0 : (now + 7500); break;
    case "blink": blink(now); break;
    case "dilate": activate(true); break;
    case "tear": studio.water = now; tearFilm.add(now); break;
@@ -989,14 +1033,16 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&parent&&parent!==wi
   const prevPal = JSON.stringify(customPalette);
   wpConfig = Object.assign({}, wpConfig, cfg);
 
-  // Mode ("eye" | "cat"), Cat breed style & Eye color variant
-  if (typeof wpConfig.mode === "string") {
-   catMode = wpConfig.mode.toLowerCase() === "cat";
-  }
+  // Cat-only mode + breed style + music vibe settings
+  catMode = true;
   if (typeof wpConfig.cat_style === "string") {
    const cIdx = CAT_STYLES.indexOf(wpConfig.cat_style.toLowerCase());
    catStyle = cIdx >= 0 ? cIdx : 0;
   }
+  musicReactive = wpConfig.music_reactive !== false;
+  musicSensitivity = Math.max(0.2, Math.min(2.5, Number(wpConfig.music_sensitivity ?? 1.25)));
+  musicGlow = wpConfig.music_glow !== false;
+  idleLife = wpConfig.idle_life !== false;
   bgImageEnabled = !!wpConfig.bg_image_enabled;
   bgImageBlend = (wpConfig.bg_image_blend === "screen") ? "screen" : "overlay";
   bgImageDim = Math.max(0, Math.min(0.85, Number(wpConfig.bg_image_dim ?? 0.35)));
@@ -1124,6 +1170,12 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&parent&&parent!==wi
  };
  window.__gazedeskCursor = setCursor;
  window.__gazedeskTrigger = triggerAction;
+ window.__gazedeskSetAudio = function(lvl, bass, beat, phase) {
+  liveAudio.level = Number(lvl) || 0;
+  liveAudio.bass = Number(bass) || 0;
+  liveAudio.beat = Number(beat) || 0;
+  liveAudio.phase = Number(phase) || 0;
+ };
 
  // Connect to local daemon HTTP/SSE API only when running standalone (never inside Studio preview iframe!)
  if (location.protocol.startsWith("http") && window.self === window.top) {

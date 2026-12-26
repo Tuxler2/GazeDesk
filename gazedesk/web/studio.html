@@ -737,6 +737,72 @@
     .slider-row { grid-template-columns: 1fr 96px 40px; gap: 8px; }
     .dock-act { padding: 0 8px; font-size: 11px; }
   }
+  /* ===== POLISH PASS ===== */
+  .live-badge.active .live-dot { animation: livePulse 2s ease-in-out infinite; }
+  @keyframes livePulse { 0%,100% { box-shadow: 0 0 0 0 rgba(34,197,94,0.55); } 50% { box-shadow: 0 0 0 5px rgba(34,197,94,0); } }
+
+  /* Sticky pane header with fade */
+  .pane-head {
+    position: sticky; top: -16px; z-index: 5;
+    margin: -16px -16px 0; padding: 16px 16px 12px;
+    background: linear-gradient(var(--bg-panel) 72%, rgba(14,16,23,0));
+  }
+
+  /* Staggered entrance */
+  .pane.active .breed-tile, .pane.active .list-box, .pane.active .spectrum-card, .pane.active .group, .pane.active .dropzone, .pane.active .photo-card {
+    animation: riseIn 260ms var(--ease) backwards;
+  }
+  .pane.active > :nth-child(2) { animation-delay: 30ms; }
+  .pane.active > :nth-child(3) { animation-delay: 70ms; }
+  .pane.active > :nth-child(4) { animation-delay: 110ms; }
+  .pane.active > :nth-child(5) { animation-delay: 150ms; }
+  .pane.active > :nth-child(6) { animation-delay: 190ms; }
+  @keyframes riseIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+  /* Selected breed glow + lift on hover */
+  .breed-tile:hover { transform: translateY(-1px); }
+  .breed-tile.active { box-shadow: 0 0 0 1px rgba(var(--accent-rgb),0.25), 0 6px 20px rgba(var(--accent-rgb),0.12); }
+
+  /* Rail tooltips */
+  .rail-item[data-tip]:hover::after {
+    content: attr(data-tip); position: absolute; left: 58px; top: 50%; transform: translateY(-50%);
+    background: #1a1d2b; color: var(--text-primary); font: 500 11px/1 var(--font-ui);
+    padding: 6px 9px; border-radius: 6px; white-space: nowrap; pointer-events: none;
+    box-shadow: var(--shadow-float); z-index: 50; animation: riseIn 140ms var(--ease);
+  }
+
+  /* Stage: soft floor shadow behind dock, dock lift */
+  .stage-bottom::before {
+    content: ""; position: absolute; left: 0; right: 0; bottom: -14px; height: 110px; pointer-events: none;
+    background: linear-gradient(transparent, rgba(5,6,10,0.55));
+  }
+  .action-dock { position: relative; backdrop-filter: blur(10px); }
+  .dock-act.fired { animation: dockPop 320ms var(--ease); }
+  @keyframes dockPop { 0% { transform: scale(1); } 40% { transform: scale(0.9); background: var(--accent-medium); } 100% { transform: scale(1); } }
+
+  /* Apply success feedback */
+  .btn.primary.ok { background: var(--live); color: #fff; box-shadow: 0 2px 14px rgba(34,197,94,0.4); }
+  .btn.primary { transition: background 200ms var(--ease), color 200ms var(--ease), box-shadow 200ms var(--ease), transform 90ms var(--ease), filter 120ms; }
+
+  /* Dropzone hints + subtle drag state */
+  .dz-hints { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin-top: 2px; }
+  .dz-hints i { font: 500 10px/1 var(--font-mono); font-style: normal; color: var(--text-tertiary); padding: 3px 6px; border-radius: 4px; background: rgba(255,255,255,0.04); }
+  .dropzone.drag { transform: scale(1.01); }
+
+  /* Section tips under empty photo state */
+  .tip-card { display: flex; gap: 10px; padding: 11px 12px; border-radius: var(--r-lg); background: var(--accent-soft); color: var(--text-secondary); font: 400 11.5px/1.45 var(--font-ui); }
+  .tip-card b { color: var(--text-primary); font-weight: 600; }
+  .tip-card svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--accent); margin-top: 1px; }
+
+  /* Slider value chip on hover, row hover */
+  .slider-row:hover label { color: var(--text-primary); }
+  .slider-row:hover .slider-val { color: var(--accent); }
+  .group-label { display: inline-flex; align-items: center; gap: 6px; }
+  .group-label::before { content: ""; width: 3px; height: 10px; border-radius: 2px; background: rgba(var(--accent-rgb),0.6); }
+
+  /* Palette swatch name tooltip */
+  .sw-circle[title]:hover { z-index: 3; }
+
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
@@ -751,7 +817,7 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11V4l5 4h6l5-4v7c0 5-3.6 9-8 9s-8-4-8-9z"/><circle cx="9.5" cy="12" r="1"/><circle cx="14.5" cy="12" r="1"/></svg>
       </div>
       <h1 class="brand-name">GazeDesk</h1>
-      <span class="ver-tag" id="app-ver">v0.3.1</span>
+      <span class="ver-tag" id="app-ver">v0.3.2</span>
       <span class="sep-v"></span>
       <span class="live-badge" id="wp-status"><span class="live-dot"></span><span id="wp-status-text">Checking</span></span>
     </div>
@@ -922,6 +988,12 @@
           </div>
           <b>Drop wallpaper photo or browse</b>
           <span>Supports PNG, JPG, WebP &amp; BMP. Your cat can auto-match your photo's colors.</span>
+          <div class="dz-hints"><i>16:9 best</i><i>up to 4K</i><i>drag &amp; drop</i></div>
+        </div>
+
+        <div class="tip-card" id="photo-tip">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>
+          <span><b>Tip:</b> darker photos make the ASCII cat pop. Use <b>Photo Dimming</b> to tune contrast after importing.</span>
         </div>
 
         <!-- Loaded State -->
@@ -1067,12 +1139,12 @@
         <div class="group">
           <div class="group-head">
             <span class="group-label">Updates</span>
-            <span class="group-meta" id="upd-badge">v0.3.1</span>
+            <span class="group-meta" id="upd-badge">v0.3.2</span>
           </div>
           <div class="list-box">
             <div class="list-row">
               <div class="row-text">
-                <span class="row-title" id="upd-status">Installed v0.3.1</span>
+                <span class="row-title" id="upd-status">Installed v0.3.2</span>
                 <span class="row-sub" id="upd-sub">Checks GitHub Releases automatically</span>
               </div>
             </div>
@@ -1499,6 +1571,7 @@ function syncUI() {
   /* Photo section empty vs loaded states */
   document.getElementById("bg-dropzone").style.display = hasBgImage ? "none" : "flex";
   document.getElementById("photo-card").classList.toggle("show", hasBgImage);
+  document.getElementById("photo-tip").style.display = hasBgImage ? "none" : "flex";
   document.getElementById("photo-controls").classList.toggle("show", hasBgImage);
   document.getElementById("bg_image_enabled").checked = !!draft.bg_image_enabled;
   document.getElementById("bg_image_adapt").checked = draft.bg_image_adapt !== false;
@@ -1685,6 +1758,9 @@ async function applyWallpaper(silent = false) {
     syncUI();
     pushPreviewNow();
     if (!silent) toast("Desktop cat applied");
+    const ab = document.getElementById("btn-apply");
+    ab.classList.add("ok"); const old = ab.textContent; ab.textContent = "Applied ✓";
+    setTimeout(() => { ab.classList.remove("ok"); ab.textContent = "Apply Changes"; }, 1300);
   } else {
     toast("Failed to apply wallpaper", true);
   }
@@ -1952,7 +2028,8 @@ async function init() {
   document.getElementById("click_action").onchange = e => updateDraft({ click_action: e.target.value }, true);
   document.getElementById("right_click_action").onchange = e => updateDraft({ right_click_action: e.target.value }, true);
   document.getElementById("fps").onchange = e => updateDraft({ fps: Number(e.target.value) }, true);
-  document.querySelectorAll("[data-trigger]").forEach(b => { b.onclick = () => sendTrigger(b.dataset.trigger); });
+  document.querySelectorAll("[data-trigger]").forEach(b => { b.onclick = () => { sendTrigger(b.dataset.trigger); b.classList.remove("fired"); void b.offsetWidth; b.classList.add("fired"); }; });
+  document.querySelectorAll(".rail-item").forEach(b => { b.dataset.tip = b.textContent.trim() + " · " + ("cats vibe backdrop settings".split(" ").indexOf(b.dataset.pane) + 1); b.removeAttribute("title"); });
 
   /* Actions & Updates */
   document.getElementById("btn-apply").onclick = () => applyWallpaper(false);

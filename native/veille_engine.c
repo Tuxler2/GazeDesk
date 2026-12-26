@@ -22,6 +22,7 @@
 #include <ws2tcpip.h>
 #include <windows.h>
 #include <shellapi.h>
+#include <winhttp.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #else
@@ -63,7 +64,9 @@
 #define MAX_TILES (MAX_REGIONS * VE_NUM_CHARS * HUES * LEVELS)
 
 #define NUM_EYES 11
-#define NUM_CAT_STYLES 6
+#define NUM_CAT_STYLES 12
+#define GAZEDESK_VERSION "2.1.0"
+#define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
 
 static const char *EYE_NAMES[NUM_EYES] = {
     "carmine", "tawny", "prism", "hazel", "verdigris",
@@ -71,7 +74,8 @@ static const char *EYE_NAMES[NUM_EYES] = {
 };
 
 static const char *CAT_STYLE_NAMES[NUM_CAT_STYLES] = {
-    "tabby", "lynx", "siamese", "kawaii", "cyber", "panther"
+    "tabby", "lynx", "siamese", "kawaii", "cyber", "panther",
+    "classic_tabby", "classic_lynx", "classic_siamese", "classic_kawaii", "classic_cyber", "classic_panther"
 };
 
 /* Official Veille RGB inks: [variant][region][pale/deep][r/g/b] */
@@ -663,20 +667,17 @@ static float cat_sd_triangle(float px, float py, float ax, float ay, float bx, f
     return -sqrtf(md) * (ms >= 0.0f ? 1.0f : -1.0f);
 }
 
-static void render_cat_face_frame(Engine *e, double t) {
+static void render_cat_face_classic(Engine *e, double t, int style) {
     const Config *cfg = &e->cfg;
-    int style = cfg->cat_style; /* 0=tabby, 1=lynx, 2=siamese, 3=kawaii, 4=cyber, 5=panther */
     bool use_regions = (cfg->variant > 0) || cfg->custom_palette;
 
     float shut = clamp01(1.0f - (1.0f - blink_amount(e, t)) * (1.0f - e->lid));
     float squint = cfg->squint ? 0.38f : 0.0f;
     float breath = 0.006f * sinf((float)(t * 0.0014));
 
-    /* Subtle alive ear twitch every few seconds */
     float tw_phase = fmodf((float)(t * 0.00032), 1.0f);
     float ear_twitch = (tw_phase < 0.06f) ? sinf((float)M_PI * (tw_phase / 0.06f)) * 0.022f : 0.0f;
 
-    /* 3D head-turn parallax driven by smooth spring yaw/pitch */
     float hx_off = e->yaw * 0.145f;
     float hy_off = e->pitch * 0.115f;
     float gaze_x = e->yaw * 0.060f;
@@ -711,7 +712,6 @@ static void render_cat_face_frame(Engine *e, double t) {
             float px = (u - 0.50f) * 1.646f;
             float grain = e->grid[row_off + i].grain;
 
-            /* 3D layered coordinates: ears (back) -> head (mid) -> eyes (front-mid) -> snout/whiskers (front) */
             float ex_p = px - hx_off * 0.62f;
             float ey_p = py - hy_off * 0.62f;
             float hx_p = px - hx_off * 1.00f;
@@ -729,7 +729,6 @@ static void render_cat_face_frame(Engine *e, double t) {
             float d_ear, d_inner_ear, d_head, d_tuft = 1.0f;
 
             if (style == 1) {
-                /* 1. WILD LYNX: Tall pointed ears + signature ear-tip tufts + wide flared cheek ruffs */
                 d_ear = cat_sd_triangle(ax_e, ey_p, 0.130f, -0.230f, 0.365f, -0.115f, 0.345f + tw, -0.445f + tw * 0.7f);
                 d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.175f, -0.228f, 0.325f, -0.145f, 0.322f + tw, -0.382f + tw * 0.7f);
                 d_tuft = cat_sd_triangle(ax_e, ey_p, 0.312f + tw, -0.415f + tw * 0.7f, 0.372f + tw, -0.415f + tw * 0.7f, 0.362f + tw * 1.3f, -0.505f + tw * 0.8f);
@@ -739,7 +738,6 @@ static void render_cat_face_frame(Engine *e, double t) {
                 float d_face = cat_smin(cat_smin(d_cran, d_ruff, 0.065f), d_chin, 0.065f);
                 d_head = cat_smin(d_face, cat_smin(d_ear - 0.012f, d_tuft - 0.005f, 0.016f), 0.028f);
             } else if (style == 2) {
-                /* 2. ROYAL SIAMESE: Sleek angular wedge head + huge tall flaring Oriental ears */
                 d_ear = cat_sd_triangle(ax_e, ey_p, 0.115f, -0.215f, 0.395f, -0.065f, 0.445f + tw, -0.435f + tw * 0.7f);
                 d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.160f, -0.210f, 0.355f, -0.105f, 0.405f + tw, -0.378f + tw * 0.7f);
                 float d_cran = (hypotf(hx_p / 0.300f, (hy_p + 0.050f) / 0.245f) - 1.0f) * 0.25f;
@@ -747,7 +745,6 @@ static void render_cat_face_frame(Engine *e, double t) {
                 float d_face = cat_smin(d_cran, d_wedge, 0.065f);
                 d_head = cat_smin(d_face, d_ear - 0.012f, 0.026f);
             } else if (style == 3) {
-                /* 3. FLUFFY KITTEN (Kawaii): Round plush chubby face + compact soft rounded ears */
                 d_ear = cat_sd_triangle(ax_e, ey_p, 0.145f, -0.225f, 0.355f, -0.105f, 0.305f + tw, -0.345f + tw * 0.6f) - 0.034f;
                 d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.185f, -0.220f, 0.315f, -0.138f, 0.290f + tw, -0.305f + tw * 0.6f) - 0.016f;
                 float d_cran = (hypotf(hx_p / 0.385f, (hy_p + 0.015f) / 0.285f) - 1.0f) * 0.30f;
@@ -756,7 +753,6 @@ static void render_cat_face_frame(Engine *e, double t) {
                 float d_face = cat_smin(cat_smin(d_cran, d_cheek, 0.095f), d_chin, 0.080f);
                 d_head = cat_smin(d_face, d_ear, 0.042f);
             } else if (style == 4) {
-                /* 4. CYBER MECHA CAT: Crisp angular armored geometry + sharp cyber ears */
                 d_ear = cat_sd_triangle(ax_e, ey_p, 0.130f, -0.225f, 0.380f, -0.095f, 0.375f + tw, -0.435f + tw * 0.5f);
                 d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.180f, -0.220f, 0.335f, -0.130f, 0.348f + tw, -0.365f + tw * 0.5f);
                 float d_hex = cat_sd_triangle(ax_h, hy_p, 0.0f, -0.29f, 0.405f, -0.01f, 0.25f, 0.275f) - 0.018f;
@@ -764,7 +760,6 @@ static void render_cat_face_frame(Engine *e, double t) {
                 float d_face = cat_smin(d_hex, d_jaw, 0.025f);
                 d_head = cat_smin(d_face, d_ear - 0.008f, 0.014f);
             } else if (style == 5) {
-                /* 5. SHADOW PANTHER: Broad muscular big-cat skull + low rounded jaguar ears + strong jaw */
                 d_ear = cat_sd_triangle(ax_e, ey_p, 0.165f, -0.225f, 0.385f, -0.105f, 0.325f + tw, -0.315f + tw * 0.5f) - 0.046f;
                 d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.205f, -0.215f, 0.340f, -0.140f, 0.305f + tw, -0.280f + tw * 0.5f) - 0.020f;
                 float d_cran = (hypotf(hx_p / 0.385f, (hy_p + 0.045f) / 0.260f) - 1.0f) * 0.29f;
@@ -773,7 +768,6 @@ static void render_cat_face_frame(Engine *e, double t) {
                 float d_face = cat_smin(cat_smin(d_cran, d_cheek, 0.080f), d_jaw, 0.060f);
                 d_head = cat_smin(d_face, d_ear, 0.036f);
             } else {
-                /* 0. CLASSIC TABBY */
                 d_ear = cat_sd_triangle(ax_e, ey_p, 0.135f, -0.235f, 0.365f, -0.115f, 0.340f + tw, -0.405f + tw * 0.7f);
                 d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.175f, -0.232f, 0.328f, -0.148f, 0.320f + tw, -0.352f + tw * 0.7f);
                 float d_cran = (hypotf(hx_p / 0.345f, (hy_p + 0.035f) / 0.255f) - 1.0f) * 0.28f;
@@ -783,125 +777,92 @@ static void render_cat_face_frame(Engine *e, double t) {
                 d_head = cat_smin(d_face, d_ear - 0.014f, 0.032f);
             }
 
-            /* Fluffy fur silhouette edge modulation (crisp metallic edge for Cyber Mecha) */
             float ang = atan2f(hy_p, hx_p);
             float fur_n = noise2(cosf(ang) * 32.0f + hx_p * 14.0f, sinf(ang) * 32.0f + hy_p * 14.0f);
             float tuft_amp = (style == 4) ? 0.004f : ((style == 1 || style == 3) ? 0.034f : 0.024f);
-            float fur_tuft = (fur_n - 0.5f) * tuft_amp;
-            float edge_soft = (style == 4) ? 0.014f : 0.030f;
-            float head_cov = smoothf((-(d_head + fur_tuft)) / edge_soft);
+            float head_cov = smoothf((-(d_head + (fur_n - 0.5f) * tuft_amp)) / (style == 4 ? 0.014f : 0.030f));
 
             float l = 0.0f, h = 0.25f;
             float alpha_cov = head_cov;
             int region = 0;
 
             if (head_cov > 0.005f) {
-                /* Base 3D spherical lighting on cat head */
                 float nz_h = sqrtf(clamp01(1.0f - (hx_p * hx_p * 2.4f + hy_p * hy_p * 3.2f)));
                 float fur_str = 0.5f + 0.5f * sinf(ang * 56.0f + fur_n * 6.5f + hypotf(hx_p, hy_p) * 36.0f);
                 float light_d = expf(-((hx_p - lamp_x) * (hx_p - lamp_x) + (hy_p + 0.10f - lamp_y) * (hy_p + 0.10f - lamp_y)) * 3.8f);
-
-                float stripe = 0.0f;
-                float base_l = 0.0f;
+                float stripe = 0.0f, base_l = 0.0f;
 
                 if (style == 1) {
-                    /* WILD LYNX: Soft lynx spots on forehead/cheeks + dark ear tufts */
-                    float spot_n = noise2(hx_p * 19.0f + 3.1f, hy_p * 19.0f - 1.7f);
-                    float spots = smoothf((spot_n - 0.62f) / 0.14f) * 0.68f;
-                    float cheek_bars = (ax_h > 0.22f && hy_p > 0.02f && hy_p < 0.22f)
+                    float sp_n = noise2(hx_p * 19.0f + 3.1f, hy_p * 19.0f - 1.7f);
+                    float spots = smoothf((sp_n - 0.62f) / 0.14f) * 0.68f;
+                    float cb = (ax_h > 0.22f && hy_p > 0.02f && hy_p < 0.22f)
                         ? expf(-powf((hy_p - 0.11f - (ax_h - 0.22f) * 0.15f) / 0.022f, 2.0f)) * 0.72f : 0.0f;
-                    stripe = clamp01(spots + cheek_bars);
+                    stripe = clamp01(spots + cb);
                     if (d_tuft < 0.008f && ey_p < -0.39f) stripe = 0.92f;
-                    base_l = (0.24f + 0.36f * nz_h + 0.24f * fur_str + 0.14f * fur_n + 0.12f * grain) * (0.78f + 0.28f * light_d);
-                    base_l *= (1.0f - 0.68f * stripe);
+                    base_l = (0.24f + 0.36f * nz_h + 0.24f * fur_str + 0.14f * fur_n + 0.12f * grain) * (0.78f + 0.28f * light_d) * (1.0f - 0.68f * stripe);
                 } else if (style == 2) {
-                    /* ROYAL SIAMESE: Bright creamy coat with signature dark colorpoint face mask & ears */
-                    float mask_d = hypotf(sx_p / 0.215f, (sy_p - 0.055f) / 0.175f);
-                    float face_mask = 1.0f - smoothf((mask_d - 0.72f) / 0.42f);
-                    float ear_mask = (d_ear < 0.025f && ey_p < -0.15f) ? smoothf((-ey_p - 0.15f) / 0.14f) : 0.0f;
-                    stripe = clamp01(face_mask * 0.86f + ear_mask * 0.84f);
-                    base_l = (0.42f + 0.34f * nz_h + 0.14f * fur_str + 0.08f * fur_n + 0.10f * grain) * (0.82f + 0.24f * light_d);
-                    base_l *= (1.0f - 0.74f * stripe);
+                    float m_d = hypotf(sx_p / 0.215f, (sy_p - 0.055f) / 0.175f);
+                    float f_m = 1.0f - smoothf((m_d - 0.72f) / 0.42f);
+                    float e_m = (d_ear < 0.025f && ey_p < -0.15f) ? smoothf((-ey_p - 0.15f) / 0.14f) : 0.0f;
+                    stripe = clamp01(f_m * 0.86f + e_m * 0.84f);
+                    base_l = (0.42f + 0.34f * nz_h + 0.14f * fur_str + 0.08f * fur_n + 0.10f * grain) * (0.82f + 0.24f * light_d) * (1.0f - 0.74f * stripe);
                 } else if (style == 3) {
-                    /* FLUFFY KITTEN: Soft luminous plush fur + cute forehead tufts + subtle cheek blush */
-                    float f_tuft = (hy_p < -0.14f && ax_h < 0.12f)
-                        ? expf(-powf((ax_h - 0.045f) / 0.025f, 2.0f)) * smoothf((-hy_p - 0.14f) / 0.06f) * 0.35f : 0.0f;
-                    stripe = f_tuft;
-                    base_l = (0.30f + 0.40f * nz_h + 0.18f * fur_str + 0.10f * fur_n + 0.10f * grain) * (0.82f + 0.24f * light_d);
+                    stripe = (hy_p < -0.14f && ax_h < 0.12f) ? expf(-powf((ax_h - 0.045f) / 0.025f, 2.0f)) * smoothf((-hy_p - 0.14f) / 0.06f) * 0.35f : 0.0f;
                     float blush = expf(-(powf((ax_s - 0.225f) / 0.070f, 2.0f) + powf((sy_p - 0.085f) / 0.042f, 2.0f)));
-                    base_l = clamp01(base_l * (1.0f - 0.35f * stripe) + 0.24f * blush);
+                    base_l = clamp01((0.30f + 0.40f * nz_h + 0.18f * fur_str + 0.10f * fur_n + 0.10f * grain) * (0.82f + 0.24f * light_d) * (1.0f - 0.35f * stripe) + 0.24f * blush);
                 } else if (style == 4) {
-                    /* CYBER MECHA CAT: Brushed armor plates + glowing neon circuit seams + scanlines */
                     float scan = 0.92f + 0.08f * sinf((float)j * 2.1f + (float)(t * 0.004));
-                    float plate_x = fabsf(ax_h - (0.11f + (hy_p + 0.20f) * 0.22f));
-                    float seam1 = expf(-powf(plate_x / 0.008f, 2.0f)) * smoothf((0.22f - hy_p) / 0.12f);
-                    float cheek_chev = (ax_h > 0.18f && ax_h < 0.36f)
-                        ? expf(-powf((hy_p - (0.08f + (ax_h - 0.18f) * 0.35f)) / 0.009f, 2.0f)) : 0.0f;
-                    float core_v = (hy_p < -0.12f && hy_p > -0.25f)
-                        ? expf(-powf((ax_h - (-hy_p - 0.12f) * 0.72f) / 0.011f, 2.0f)) : 0.0f;
-                    float glow_lines = clamp01(cheek_chev + core_v * 1.15f);
-                    base_l = (0.16f + 0.34f * nz_h + 0.08f * grain) * scan * (0.80f + 0.28f * light_d);
-                    base_l *= (1.0f - 0.65f * seam1);
-                    if (glow_lines > 0.12f) {
-                        base_l = clamp01(base_l + glow_lines * 0.78f);
-                        if (glow_lines > 0.45f && use_regions) region = 1;
-                    }
+                    float seam1 = expf(-powf(fabsf(ax_h - (0.11f + (hy_p + 0.20f) * 0.22f)) / 0.008f, 2.0f)) * smoothf((0.22f - hy_p) / 0.12f);
+                    float chev = (ax_h > 0.18f && ax_h < 0.36f) ? expf(-powf((hy_p - (0.08f + (ax_h - 0.18f) * 0.35f)) / 0.009f, 2.0f)) : 0.0f;
+                    float core_v = (hy_p < -0.12f && hy_p > -0.25f) ? expf(-powf((ax_h - (-hy_p - 0.12f) * 0.72f) / 0.011f, 2.0f)) : 0.0f;
+                    float gl_l = clamp01(chev + core_v * 1.15f);
+                    base_l = (0.16f + 0.34f * nz_h + 0.08f * grain) * scan * (0.80f + 0.28f * light_d) * (1.0f - 0.65f * seam1);
+                    if (gl_l > 0.12f) { base_l = clamp01(base_l + gl_l * 0.78f); if (gl_l > 0.45f && use_regions) region = 1; }
                     stripe = seam1;
                 } else if (style == 5) {
-                    /* SHADOW PANTHER: Deep velvet dark coat + ghostly rosette sheen + bright rim highlight */
-                    float ros_n = noise2(hx_p * 16.0f + 1.5f, hy_p * 16.0f + 2.3f);
-                    float rosette = smoothf((ros_n - 0.56f) / 0.10f) * (1.0f - smoothf((ros_n - 0.70f) / 0.08f));
+                    float r_n = noise2(hx_p * 16.0f + 1.5f, hy_p * 16.0f + 2.3f);
+                    float ros = smoothf((r_n - 0.56f) / 0.10f) * (1.0f - smoothf((r_n - 0.70f) / 0.08f));
                     float rim_l = powf(1.0f - nz_h, 2.2f) * 0.44f;
-                    stripe = clamp01(0.45f + 0.40f * rosette);
-                    base_l = (0.10f + 0.24f * nz_h + 0.14f * fur_str + rim_l + 0.08f * grain) * (0.76f + 0.34f * light_d);
-                    base_l *= (1.0f - 0.42f * rosette);
+                    stripe = clamp01(0.45f + 0.40f * ros);
+                    base_l = (0.10f + 0.24f * nz_h + 0.14f * fur_str + rim_l + 0.08f * grain) * (0.76f + 0.34f * light_d) * (1.0f - 0.42f * ros);
                 } else {
-                    /* 0. CLASSIC TABBY: Iconic forehead "M" + cheek mackerel stripes */
                     if (hy_p < -0.08f && ax_h < 0.23f) {
-                        float m1 = expf(-powf((ax_h - 0.00f) / 0.020f, 2.0f));
+                        float m1 = expf(-powf(ax_h / 0.020f, 2.0f));
                         float m2 = expf(-powf((ax_h - (0.072f + (-hy_p - 0.09f) * 0.14f)) / 0.022f, 2.0f));
                         float m3 = expf(-powf((ax_h - (0.148f + (-hy_p - 0.09f) * 0.22f)) / 0.024f, 2.0f));
-                        float m_mask = smoothf((-hy_p - 0.085f) / 0.045f) * smoothf((0.26f + hy_p) / 0.06f);
-                        stripe = clamp01((m1 * 0.85f + m2 * 0.90f + m3 * 0.78f) * m_mask);
+                        stripe = clamp01((m1 * 0.85f + m2 * 0.90f + m3 * 0.78f) * smoothf((-hy_p - 0.085f) / 0.045f) * smoothf((0.26f + hy_p) / 0.06f));
                     }
                     if (ax_h > 0.20f && hy_p > -0.06f && hy_p < 0.22f) {
                         float cs1 = expf(-powf((hy_p - (0.015f + (ax_h - 0.20f) * 0.14f)) / 0.020f, 2.0f));
                         float cs2 = expf(-powf((hy_p - (0.095f + (ax_h - 0.20f) * 0.18f)) / 0.020f, 2.0f));
                         float cs3 = expf(-powf((hy_p - (0.170f + (ax_h - 0.20f) * 0.12f)) / 0.019f, 2.0f));
-                        float c_mask = smoothf((ax_h - 0.20f) / 0.055f);
-                        float cs = clamp01((cs1 * 0.85f + cs2 * 0.80f + cs3 * 0.65f) * c_mask);
+                        float cs = clamp01((cs1 * 0.85f + cs2 * 0.80f + cs3 * 0.65f) * smoothf((ax_h - 0.20f) / 0.055f));
                         if (cs > stripe) stripe = cs;
                     }
-                    base_l = (0.20f + 0.38f * nz_h + 0.22f * fur_str + 0.12f * fur_n + 0.12f * grain) * (0.78f + 0.28f * light_d);
-                    base_l *= (1.0f - 0.68f * stripe);
+                    base_l = (0.20f + 0.38f * nz_h + 0.22f * fur_str + 0.12f * fur_n + 0.12f * grain) * (0.78f + 0.28f * light_d) * (1.0f - 0.68f * stripe);
                 }
 
-                /* Creamy cheek/muzzle pads (toned down on Siamese dark mask & Cyber & Panther) */
-                float pad_gain = (style == 2 || style == 4) ? 0.06f : (style == 5 ? 0.12f : 0.26f);
-                float muzzle_pad = expf(-(powf((ax_s - 0.058f) / 0.072f, 2.0f) + powf((sy_p - 0.165f) / 0.058f, 2.0f)));
+                float pad_g = (style == 2 || style == 4) ? 0.06f : (style == 5 ? 0.12f : 0.26f);
+                float m_pad = expf(-(powf((ax_s - 0.058f) / 0.072f, 2.0f) + powf((sy_p - 0.165f) / 0.058f, 2.0f)));
                 float chin_hl = expf(-(powf(sx_p / 0.085f, 2.0f) + powf((sy_p - 0.245f) / 0.052f, 2.0f)));
-                base_l = clamp01(base_l + pad_gain * muzzle_pad + (pad_gain * 0.6f) * chin_hl);
-                h = clamp01(0.24f + 0.62f * stripe + 0.18f * (1.0f - fur_str) - 0.20f * muzzle_pad);
+                base_l = clamp01(base_l + pad_g * m_pad + (pad_g * 0.6f) * chin_hl);
+                h = clamp01(0.24f + 0.62f * stripe + 0.18f * (1.0f - fur_str) - 0.20f * m_pad);
 
-                /* Ear shading & soft pale inner ear hollow */
                 if (d_ear < 0.018f && ey_p < -0.12f) {
-                    float ear_rim = expf(-powf(d_ear / 0.022f, 2.0f)) * (style == 4 ? 0.42f : 0.30f);
-                    base_l = clamp01(base_l + ear_rim);
+                    base_l = clamp01(base_l + expf(-powf(d_ear / 0.022f, 2.0f)) * (style == 4 ? 0.42f : 0.30f));
                     if (d_inner_ear < 0.0f) {
                         float in_cov = smoothf((-d_inner_ear) / 0.018f);
                         float tuft = 0.5f + 0.5f * sinf(ax_e * 95.0f + ey_p * 45.0f + fur_n * 4.0f);
-                        float inner_l = (style == 4)
+                        float in_l = (style == 4)
                             ? (0.48f + 0.32f * expf(-powf((ax_e - 0.27f) / 0.05f, 2.0f)))
                             : (0.16f + 0.32f * tuft + 0.18f * expf(-powf((ax_e - 0.24f) / 0.07f, 2.0f)));
-                        base_l = mixf(base_l, inner_l, in_cov * 0.85f);
+                        base_l = mixf(base_l, in_l, in_cov * 0.85f);
                         h = mixf(h, style == 4 ? 0.10f : 0.35f, in_cov);
                         if (in_cov > 0.35f && use_regions) region = (style == 4) ? 1 : 2;
                     }
                 }
-
                 l = base_l * head_cov;
 
-                /* Cute triangular cat nose (smaller button nose for Kitten, broader for Panther) */
                 float nw = (style == 3) ? 0.032f : ((style == 5) ? 0.056f : 0.044f);
                 float ny0 = (style == 3) ? 0.112f : 0.104f;
                 float ny1 = (style == 3) ? 0.138f : ((style == 5) ? 0.154f : 0.144f);
@@ -909,13 +870,10 @@ static void render_cat_face_frame(Engine *e, double t) {
                 if (d_nose < 0.012f) {
                     float n_cov = smoothf((0.004f - d_nose) / 0.010f);
                     float n_ridge = expf(-powf((sy_p - ny0 - 0.003f) / 0.011f, 2.0f)) * expf(-powf(sx_p / (nw * 0.75f), 2.0f));
-                    float n_l = (style == 4 ? 0.35f : 0.10f) + 0.42f * n_ridge;
-                    l = mixf(l, n_l, n_cov);
+                    l = mixf(l, (style == 4 ? 0.35f : 0.10f) + 0.42f * n_ridge, n_cov);
                     h = mixf(h, 0.72f - 0.45f * n_ridge, n_cov);
                     if (n_cov > 0.4f && use_regions) region = (style == 4) ? 1 : 2;
                 }
-
-                /* Philtrum & classic ':3' cat mouth */
                 if (sy_p > 0.135f && sy_p < 0.238f && ax_s < 0.130f) {
                     float mw = (style == 3) ? 0.110f : ((style == 5) ? 0.115f : 0.095f);
                     float phil = (sy_p < 0.184f) ? expf(-powf(ax_s / 0.008f, 2.0f)) : 0.0f;
@@ -925,8 +883,6 @@ static void render_cat_face_frame(Engine *e, double t) {
                     l *= (1.0f - 0.86f * m_dark);
                     h = clamp01(h + 0.40f * m_dark);
                 }
-
-                /* Subtle whisker follicle dots on muzzle pads */
                 if (style != 4) {
                     for (int fd = 0; fd < 3; fd++) {
                         float fdx = 0.052f + (float)fd * 0.024f;
@@ -935,7 +891,6 @@ static void render_cat_face_frame(Engine *e, double t) {
                     }
                 }
 
-                /* TWO GLOWING ALMOND CAT EYES (geometry customized per breed!) */
                 float eye_side = (ix_p >= 0.0f) ? 1.0f : -1.0f;
                 float eye_sep = (style == 3) ? 0.165f : ((style == 5) ? 0.186f : 0.172f);
                 float eye_y0 = (style == 3) ? -0.010f : -0.028f;
@@ -955,16 +910,10 @@ static void render_cat_face_frame(Engine *e, double t) {
                     float open_h = eh * powf(arch_x, style == 3 ? 0.56f : (style == 4 ? 0.45f : 0.72f)) * (1.0f - shut);
                     float lid_top = -open_h;
                     float lid_bot = open_h * (style == 3 ? 0.98f : 0.94f);
-                    float d_lid = 0.0f;
-
                     if (fabsf(nx_e) < 1.0f && ry >= lid_top && ry <= lid_bot && open_h > 0.002f) {
-                        /* INSIDE CAT EYE! */
                         if (use_regions) region = 1;
-                        float gx = rx - gaze_x;
-                        float gy = ry - gaze_y;
-                        float ir = hypotf(gx, gy);
-                        float ia = atan2f(gy, gx);
-
+                        float gx = rx - gaze_x, gy = ry - gaze_y;
+                        float ir = hypotf(gx, gy), ia = atan2f(gy, gx);
                         float i_fine = noise2(cosf(ia) * 42.0f + ir * 18.0f, sinf(ia) * 42.0f + ir * 18.0f);
                         float spokes = 0.5f + 0.5f * sinf(42.0f * ia + 2.0f * sinf(ia * 9.0f) + ir * 28.0f);
                         float glow_boost = (style == 5 || style == 4) ? 0.42f : 0.28f;
@@ -972,17 +921,10 @@ static void render_cat_face_frame(Engine *e, double t) {
                         float limbal = smoothf((ir - (style == 3 ? 0.088f : 0.068f)) / 0.020f);
                         float mdist = (ry - lid_top) < (lid_bot - ry) ? (ry - lid_top) : (lid_bot - ry);
                         float rim_sh = 0.30f + 0.70f * smoothf(mdist / 0.016f);
-
                         l = clamp01((0.36f + 0.34f * i_fine + 0.26f * spokes + tap_glow + 0.08f * grain) * (1.0f - 0.65f * limbal) * rim_sh);
                         h = clamp01(0.14f + 0.52f * (1.0f - i_fine) + 0.32f * limbal - 0.30f * tap_glow);
-
-                        if (style == 4) {
-                            float hud_ring = expf(-fabsf(ir - 0.050f) * 140.0f) * 0.55f;
-                            l = clamp01(l + hud_ring);
-                        }
-                        if (halo_pulse > 0.0f) {
-                            l = clamp01(l + halo_pulse * expf(-fabsf(ir - 0.064f) * 85.0f));
-                        }
+                        if (style == 4) l = clamp01(l + expf(-fabsf(ir - 0.050f) * 140.0f) * 0.55f);
+                        if (halo_pulse > 0.0f) l = clamp01(l + halo_pulse * expf(-fabsf(ir - 0.064f) * 85.0f));
                         if (ring_sin > 0.0f) {
                             float rc = 1.0f - fabsf(ir - ring_age * 0.11f - 0.008f) / 0.010f;
                             if (rc > 0.0f) l = clamp01(l + 0.45f * rc * ring_sin);
@@ -991,20 +933,14 @@ static void render_cat_face_frame(Engine *e, double t) {
                             float od = hypotf(gx - orb_x, gy - orb_y);
                             l = clamp01(l + 0.80f * expf(-od * od * 4500.0f));
                         }
-
-                        float p_nx = fabsf(gx) / slit_w;
-                        float p_ny = fabsf(gy) / slit_h;
-                        float p_d = sqrtf(powf(p_nx, slit_pw) + p_ny * p_ny);
+                        float p_d = sqrtf(powf(fabsf(gx) / slit_w, slit_pw) + powf(fabsf(gy) / slit_h, 2.0f));
                         if (p_d < 1.08f) {
                             float p_cov = smoothf((p_d - 0.92f) / 0.16f);
-                            float haze = (e->fog > 0.001f) ? (e->fog * 0.65f) : 0.0f;
-                            l = mixf(0.010f + haze, l, p_cov);
+                            l = mixf(0.010f + (e->fog > 0.001f ? e->fog * 0.65f : 0.0f), l, p_cov);
                             h = mixf(0.12f, h, p_cov);
                         }
-
                         float clx = gx + 0.026f, cly = gy + 0.024f;
-                        float g_scale = (style == 3) ? 1600.0f : 4200.0f;
-                        float glint = expf(-(clx * clx + cly * cly) * g_scale);
+                        float glint = expf(-(clx * clx + cly * cly) * (style == 3 ? 1600.0f : 4200.0f));
                         float glint2 = (style == 3 ? 0.85f : 0.55f) * expf(-((gx - 0.030f) * (gx - 0.030f) + (gy - 0.022f) * (gy - 0.022f)) * (style == 3 ? 3800.0f : 7500.0f));
                         float glint3 = (style == 3) ? 0.65f * expf(-((gx + 0.008f) * (gx + 0.008f) + (gy - 0.036f) * (gy - 0.036f)) * 5500.0f) : 0.0f;
                         l = clamp01(l + 0.98f * glint + glint2 + glint3);
@@ -1012,8 +948,7 @@ static void render_cat_face_frame(Engine *e, double t) {
                     } else {
                         float edge_y = (ry < lid_top) ? (lid_top - ry) : (ry - lid_bot);
                         float edge_x = (fabsf(nx_e) > 1.0f) ? ((fabsf(nx_e) - 1.0f) * ew) : 0.0f;
-                        d_lid = hypotf(edge_x, edge_y);
-                        float liner = 1.0f - smoothf(d_lid / 0.018f);
+                        float liner = 1.0f - smoothf(hypotf(edge_x, edge_y) / 0.018f);
                         if (nx_e * eye_side > 0.85f && fabsf(ry + 0.004f) < 0.016f) {
                             float wing = expf(-powf((ry + 0.005f) / 0.010f, 2.0f)) * smoothf((1.22f - fabsf(nx_e)) / 0.22f);
                             if (wing > liner) liner = wing;
@@ -1024,41 +959,28 @@ static void render_cat_face_frame(Engine *e, double t) {
                 }
             }
 
-            /* LONG SWEEPING CAT WHISKERS (4 per cheek, extending boldly past the face silhouette!) */
             if (ax_s > 0.095f && ax_s < 0.74f && sy_p > 0.06f && sy_p < 0.36f) {
                 float wt = (ax_s - 0.095f) / 0.62f;
                 for (int w = 0; w < 4; w++) {
                     float wf = (float)w;
-                    float y0 = 0.146f + wf * 0.017f;
-                    float slope = -0.025f + wf * 0.038f;
-                    float droop = (style == 4 ? 0.004f : 0.028f) + wf * (style == 4 ? 0.005f : 0.016f);
-                    float sway = 0.003f * sinf((float)(t * 0.0018) + wf * 1.4f + (sx_p > 0.0f ? 0.0f : 2.0f));
-                    float wy = y0 + slope * wt + droop * wt * wt + sway * wt;
+                    float wy = 0.146f + wf * 0.017f + (-0.025f + wf * 0.038f) * wt
+                             + ((style == 4 ? 0.004f : 0.028f) + wf * (style == 4 ? 0.005f : 0.016f)) * wt * wt
+                             + 0.003f * sinf((float)(t * 0.0018) + wf * 1.4f + (sx_p > 0.0f ? 0.0f : 2.0f)) * wt;
                     float wd = fabsf(sy_p - wy);
                     float max_len = (style == 3 ? 0.72f : 0.92f) - 0.07f * fabsf(wf - 1.5f);
                     if (wt < max_len && wd < 0.0072f) {
-                        float fade = (1.0f - wt / max_len) * smoothf(wt / 0.07f);
-                        float wh = (1.0f - wd / 0.0072f) * fade;
+                        float wh = (1.0f - wd / 0.0072f) * (1.0f - wt / max_len) * smoothf(wt / 0.07f);
                         float wl = 0.45f + 0.55f * wh;
-                        if (wl > l) {
-                            l = wl;
-                            h = 0.06f;
-                            if (use_regions) region = (style == 4) ? 1 : 2;
-                        }
+                        if (wl > l) { l = wl; h = 0.06f; if (use_regions) region = (style == 4) ? 1 : 2; }
                         if (wh > alpha_cov) alpha_cov = wh;
                     }
                 }
             }
-
-            /* 3 slender curved brow whiskers above each eye */
             if (ax_h > 0.10f && ax_h < 0.34f && hy_p > -0.34f && hy_p < -0.10f) {
                 for (int bw = 0; bw < 3; bw++) {
-                    float bx0 = 0.12f + (float)bw * 0.035f;
-                    float by0 = -0.135f - (float)bw * 0.010f;
-                    float bt = (ax_h - bx0) / 0.17f;
+                    float bt = (ax_h - (0.12f + (float)bw * 0.035f)) / 0.17f;
                     if (bt > 0.0f && bt < 1.0f) {
-                        float by = by0 - 0.11f * powf(bt, 1.25f);
-                        float bd = fabsf(hy_p - by);
+                        float bd = fabsf(hy_p - (-0.135f - (float)bw * 0.010f - 0.11f * powf(bt, 1.25f)));
                         if (bd < 0.0062f) {
                             float bh = (1.0f - bd / 0.0062f) * (1.0f - bt * 0.7f);
                             float bl = 0.45f + 0.50f * bh;
@@ -1074,6 +996,446 @@ static void render_cat_face_frame(Engine *e, double t) {
             }
             if (cfg->etch) l = clamp01((l - 0.23f) * 1.85f + grain * 0.08f);
             l *= 1.0f - 0.25f * e->studio_dark * (region == 1 ? 0.0f : 1.0f);
+            l = clamp01(l);
+            e->cell_alpha[row_off + i] = (uint8_t)lrintf(clamp01(alpha_cov * 1.12f) * 255.0f);
+
+            int ch = (int)lrintf(l * 13.0f + grain * 3.0f + (l > 0.55f ? 2.0f : 0.0f));
+            if (ch < 0) ch = 0;
+            if (ch >= VE_NUM_CHARS) ch = VE_NUM_CHARS - 1;
+            int hi = (int)lrintf(clamp01(h) * (HUES - 1));
+            int li = (int)lrintf(l * (LEVELS - 1));
+            int eff_reg = use_regions ? region : 0;
+            size_t tidx = (size_t)(((eff_reg * VE_NUM_CHARS + ch) * HUES + hi) * LEVELS + li);
+            const uint32_t *tile = e->tiles + tidx * TILE_STRIDE;
+            uint32_t *dst = row_dst_base + i * VE_GW;
+            for (int y = 0; y < VE_GH; y++, dst += EYE_W) memcpy(dst, tile + y * VE_GW, VE_GW * sizeof(uint32_t));
+        }
+    }
+}
+
+static void render_cat_face_frame(Engine *e, double t) {
+    const Config *cfg = &e->cfg;
+    int style = cfg->cat_style; /* 0..5 = Cozy/Alive series, 6..11 = Classic/Fierce series */
+    if (style >= 6 && style < 12) {
+        render_cat_face_classic(e, t, style - 6);
+        return;
+    }
+    bool use_regions = (cfg->variant > 0) || cfg->custom_palette;
+
+    float shut = clamp01(1.0f - (1.0f - blink_amount(e, t)) * (1.0f - e->lid));
+    float squint = cfg->squint ? 0.36f : 0.0f;
+    float breath = 0.008f * sinf((float)(t * 0.0017));
+
+    /* Independent lively ear perks & curious swivels */
+    float tw_r_phase = fmodf((float)(t * 0.00029), 1.0f);
+    float tw_l_phase = fmodf((float)(t * 0.00021 + 0.47), 1.0f);
+    float ear_tw_r = (tw_r_phase < 0.065f) ? sinf((float)M_PI * (tw_r_phase / 0.065f)) * 0.024f : 0.0f;
+    float ear_tw_l = (tw_l_phase < 0.055f) ? sinf((float)M_PI * (tw_l_phase / 0.055f)) * 0.018f : 0.0f;
+
+    /* Alive curious head-tilt (roll) + 3D parallax driven by smooth spring yaw/pitch */
+    float roll = e->yaw * 0.135f + 0.014f * sinf((float)(t * 0.00095));
+    float rcos = cosf(roll), rsin = sinf(roll);
+    float hx_off = e->yaw * 0.125f;
+    float hy_off = e->pitch * 0.095f + breath * 0.65f;
+    float gaze_x = e->yaw * 0.052f;
+    float gaze_y = e->pitch * 0.038f;
+
+    /* Friendly, expressive cat pupils (never harsh needle-slits unless bright/squinting) */
+    float pupil_open = clamp01((e->pupil - 0.175f) / 0.145f);
+    float slit_w, slit_h, slit_pw;
+    if (style == 3 || style == 5) {
+        /* Mocha Kitten & Midnight Cat: big adorable glossy round-oval pupils */
+        slit_w = mixf(0.050f, 0.072f, pupil_open);
+        slit_h = mixf(0.062f, 0.076f, pupil_open);
+        slit_pw = 1.92f;
+    } else if (style == 4) {
+        /* Holo-Cat: sleek glowing almond tech pupil */
+        slit_w = mixf(0.026f, 0.054f, pupil_open);
+        slit_h = mixf(0.054f, 0.064f, pupil_open);
+        slit_pw = mixf(1.25f, 1.85f, pupil_open);
+    } else {
+        /* Tabby, Lynx, Siamese: warm expressive vertical almond pupil */
+        slit_w = mixf(0.028f, 0.058f, pupil_open);
+        slit_h = mixf(0.056f, 0.066f, pupil_open);
+        slit_pw = mixf(1.15f, 1.85f, pupil_open);
+    }
+
+    float ring_age = (float)((t - e->ring_t) / 1180.0);
+    float ring_sin = (ring_age > 0.0f && ring_age < 1.0f) ? sinf((float)M_PI * ring_age) : 0.0f;
+    float sweep_age = (float)((t - e->sweep_t) / 1300.0);
+    float sweep_sin = (sweep_age >= 0.0f && sweep_age < 1.0f) ? sinf((float)M_PI * sweep_age) * 0.45f : 0.0f;
+    float halo_pulse = cfg->halo ? (0.16f + 0.08f * sinf((float)(t * 0.0022))) : 0.0f;
+    float orbit_a = (float)(t * 0.0020);
+    float orb_x = cfg->orbit ? 0.040f * cosf(orbit_a) : 0.0f;
+    float orb_y = cfg->orbit ? 0.030f * sinf(orbit_a) : 0.0f;
+    float lamp_x = e->studio_light * e->target_x * 0.35f;
+    float lamp_y = e->studio_light * e->target_y * 0.25f;
+
+    for (int j = 0; j < ROWS; j++) {
+        float v = ((float)j + 0.5f) / (float)ROWS;
+        float raw_py = v - 0.50f;
+        int row_off = j * COLS;
+        uint32_t *row_dst_base = e->eye_buf + (size_t)(j * VE_GH) * EYE_W;
+
+        for (int i = 0; i < COLS; i++) {
+            float u = ((float)i + 0.5f) / (float)COLS;
+            float raw_px = (u - 0.50f) * 1.646f;
+            float grain = e->grid[row_off + i].grain;
+
+            /* Soft chest/neck bust (stays anchored below the tilting head so it looks alive & natural!) */
+            float bx = raw_px - hx_off * 0.32f;
+            float by = raw_py - 0.34f - breath * 0.8f;
+            float bust_w = (style == 1) ? 0.44f : ((style == 2) ? 0.31f : ((style == 3) ? 0.38f : 0.36f));
+            float d_bust = (hypotf(bx / bust_w, (by - 0.14f) / 0.30f) - 1.0f) * 0.28f;
+            float bust_fade = 1.0f - smoothf((raw_py - 0.30f) / 0.20f);
+
+            /* Apply gentle curious head-tilt rotation around head center (0, 0.02) */
+            float rx0 = raw_px, ry0 = raw_py - 0.02f;
+            float px = rx0 * rcos + ry0 * rsin;
+            float py = -rx0 * rsin + ry0 * rcos + 0.02f;
+
+            /* 3D layered coordinates: ears (back) -> head (mid) -> eyes (front-mid) -> snout/whiskers (front) */
+            float ex_p = px - hx_off * 0.55f;
+            float ey_p = py - hy_off * 0.55f;
+            float hx_p = px - hx_off * 0.90f;
+            float hy_p = py - hy_off * 0.90f;
+            float ix_p = px - hx_off * 1.18f;
+            float iy_p = py - hy_off * 1.18f;
+            float sx_p = px - hx_off * 1.48f;
+            float sy_p = py - hy_off * 1.42f;
+
+            float ax_e = fabsf(ex_p);
+            float ax_h = fabsf(hx_p);
+            float ax_s = fabsf(sx_p);
+
+            /* Per-ear curious twitch + natural organic rounded ear contours */
+            float tw = (ex_p > 0.0f) ? ear_tw_r : ear_tw_l;
+            float d_ear, d_inner_ear, d_head, d_tuft = 1.0f;
+
+            if (style == 1) {
+                /* 1. SNOW LYNX: Tall soft-tipped ears + feathered lynx tufts + plush wide cheek ruffs */
+                d_ear = cat_sd_triangle(ax_e, ey_p, 0.125f, -0.215f, 0.340f, -0.105f, 0.320f + tw, -0.400f + tw * 0.6f) - 0.022f;
+                d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.165f, -0.212f, 0.305f, -0.135f, 0.298f + tw, -0.345f + tw * 0.6f) - 0.012f;
+                d_tuft = cat_sd_triangle(ax_e, ey_p, 0.298f + tw, -0.395f + tw * 0.6f, 0.342f + tw, -0.395f + tw * 0.6f, 0.335f + tw * 1.3f, -0.468f + tw * 0.8f) - 0.006f;
+                float d_cran = (hypotf(hx_p / 0.325f, (hy_p + 0.030f) / 0.245f) - 1.0f) * 0.26f;
+                float d_ruff = (hypotf((ax_h - 0.190f) / 0.255f, (hy_p - 0.095f) / 0.155f) - 1.0f) * 0.20f;
+                float d_chin = (hypotf(sx_p / 0.185f, (sy_p - 0.155f) / 0.165f) - 1.0f) * 0.18f;
+                float d_face = cat_smin(cat_smin(d_cran, d_ruff, 0.085f), d_chin, 0.075f);
+                d_head = cat_smin(d_face, cat_smin(d_ear, d_tuft, 0.022f), 0.038f);
+            } else if (style == 2) {
+                /* 2. VELVET SIAMESE: Graceful slender oval-wedge head + tall elegant curved ears */
+                d_ear = cat_sd_triangle(ax_e, ey_p, 0.115f, -0.205f, 0.365f, -0.075f, 0.395f + tw, -0.395f + tw * 0.6f) - 0.024f;
+                d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.155f, -0.200f, 0.330f, -0.110f, 0.358f + tw, -0.340f + tw * 0.6f) - 0.014f;
+                float d_cran = (hypotf(hx_p / 0.295f, (hy_p + 0.040f) / 0.245f) - 1.0f) * 0.25f;
+                float d_cheek = (hypotf((ax_h - 0.110f) / 0.220f, (hy_p - 0.045f) / 0.185f) - 1.0f) * 0.21f;
+                float d_chin = (hypotf(sx_p / 0.145f, (sy_p - 0.155f) / 0.170f) - 1.0f) * 0.17f;
+                float d_face = cat_smin(cat_smin(d_cran, d_cheek, 0.075f), d_chin, 0.075f);
+                d_head = cat_smin(d_face, d_ear, 0.036f);
+            } else if (style == 3) {
+                /* 3. MOCHA KITTEN (Kawaii): Soft plush round head + cute rounded baby ears */
+                d_ear = cat_sd_triangle(ax_e, ey_p, 0.140f, -0.215f, 0.335f, -0.100f, 0.285f + tw, -0.325f + tw * 0.5f) - 0.036f;
+                d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.175f, -0.210f, 0.300f, -0.132f, 0.272f + tw, -0.288f + tw * 0.5f) - 0.018f;
+                float d_cran = (hypotf(hx_p / 0.355f, (hy_p + 0.015f) / 0.265f) - 1.0f) * 0.28f;
+                float d_cheek = (hypotf((ax_h - 0.155f) / 0.265f, (hy_p - 0.075f) / 0.195f) - 1.0f) * 0.22f;
+                float d_chin = (hypotf(sx_p / 0.200f, (sy_p - 0.135f) / 0.160f) - 1.0f) * 0.18f;
+                float d_face = cat_smin(cat_smin(d_cran, d_cheek, 0.105f), d_chin, 0.085f);
+                d_head = cat_smin(d_face, d_ear, 0.046f);
+            } else if (style == 4) {
+                /* 4. HOLO-CAT (Friendly Cyber Companion): Smooth futuristic sleek curves + glowing accent ears */
+                d_ear = cat_sd_triangle(ax_e, ey_p, 0.125f, -0.210f, 0.355f, -0.095f, 0.340f + tw, -0.390f + tw * 0.5f) - 0.020f;
+                d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.170f, -0.205f, 0.315f, -0.125f, 0.318f + tw, -0.335f + tw * 0.5f) - 0.010f;
+                float d_cran = (hypotf(hx_p / 0.335f, (hy_p + 0.030f) / 0.245f) - 1.0f) * 0.26f;
+                float d_cheek = (hypotf((ax_h - 0.140f) / 0.245f, (hy_p - 0.060f) / 0.180f) - 1.0f) * 0.21f;
+                float d_chin = (hypotf(sx_p / 0.170f, (sy_p - 0.145f) / 0.155f) - 1.0f) * 0.17f;
+                float d_face = cat_smin(cat_smin(d_cran, d_cheek, 0.075f), d_chin, 0.070f);
+                d_head = cat_smin(d_face, d_ear, 0.032f);
+            } else if (style == 5) {
+                /* 5. MIDNIGHT CAT (Ghibli / Toothless charm): Sleek plush round cheeks + perked curved ears */
+                d_ear = cat_sd_triangle(ax_e, ey_p, 0.120f, -0.210f, 0.345f, -0.095f, 0.315f + tw, -0.395f + tw * 0.6f) - 0.028f;
+                d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.165f, -0.205f, 0.305f, -0.130f, 0.295f + tw, -0.338f + tw * 0.6f) - 0.014f;
+                float d_cran = (hypotf(hx_p / 0.340f, (hy_p + 0.020f) / 0.255f) - 1.0f) * 0.27f;
+                float d_cheek = (hypotf((ax_h - 0.145f) / 0.255f, (hy_p - 0.070f) / 0.190f) - 1.0f) * 0.22f;
+                float d_chin = (hypotf(sx_p / 0.185f, (sy_p - 0.140f) / 0.160f) - 1.0f) * 0.18f;
+                float d_face = cat_smin(cat_smin(d_cran, d_cheek, 0.095f), d_chin, 0.080f);
+                d_head = cat_smin(d_face, d_ear, 0.042f);
+            } else {
+                /* 0. COZY TABBY: Soft approachable round-almond domestic cat */
+                d_ear = cat_sd_triangle(ax_e, ey_p, 0.128f, -0.215f, 0.340f, -0.102f, 0.312f + tw, -0.375f + tw * 0.6f) - 0.026f;
+                d_inner_ear = cat_sd_triangle(ax_e, ey_p, 0.168f, -0.212f, 0.305f, -0.135f, 0.292f + tw, -0.325f + tw * 0.6f) - 0.014f;
+                float d_cran = (hypotf(hx_p / 0.335f, (hy_p + 0.025f) / 0.250f) - 1.0f) * 0.27f;
+                float d_cheek = (hypotf((ax_h - 0.142f) / 0.260f, (hy_p - 0.072f) / 0.190f) - 1.0f) * 0.22f;
+                float d_chin = (hypotf(sx_p / 0.182f, (sy_p - 0.150f) / 0.168f) - 1.0f) * 0.18f;
+                float d_face = cat_smin(cat_smin(d_cran, d_cheek, 0.090f), d_chin, 0.075f);
+                d_head = cat_smin(d_face, d_ear, 0.040f);
+            }
+
+            /* Merge head with soft furry neck/chest bust */
+            float d_total = cat_smin(d_head, d_bust, 0.055f);
+
+            /* Silky fur edge modulation (soft velvet instead of jagged static!) */
+            float ang = atan2f(hy_p, hx_p);
+            float fur_n = noise2(cosf(ang) * 20.0f + hx_p * 10.0f, sinf(ang) * 20.0f + hy_p * 10.0f);
+            float tuft_amp = (style == 4) ? 0.005f : ((style == 1 || style == 3) ? 0.024f : 0.016f);
+            float fur_tuft = (fur_n - 0.5f) * tuft_amp;
+            float head_cov = smoothf((-(d_head + fur_tuft)) / 0.028f);
+            float bust_cov = smoothf((-(d_total + fur_tuft)) / 0.032f) * (raw_py > 0.24f ? bust_fade : 1.0f);
+            float body_cov = head_cov > bust_cov ? head_cov : bust_cov;
+
+            float l = 0.0f, h = 0.25f;
+            float alpha_cov = body_cov;
+            int region = 0;
+
+            if (body_cov > 0.005f) {
+                /* Soft studio 3D dome lighting + warm silhouette rim-light halo (eliminates creepy harsh darkness!) */
+                float nz_h = sqrtf(clamp01(1.0f - (hx_p * hx_p * 2.2f + hy_p * hy_p * 2.8f)));
+                float fur_silk = 0.5f + 0.5f * sinf(ang * 34.0f + fur_n * 3.8f + hypotf(hx_p, hy_p) * 22.0f);
+                float light_d = expf(-((hx_p + 0.08f - lamp_x) * (hx_p + 0.08f - lamp_x) + (hy_p + 0.16f - lamp_y) * (hy_p + 0.16f - lamp_y)) * 3.2f);
+                /* Warm moonlit/studio rim light hugging the outer silhouette */
+                float rim_glow = expf(-powf((d_total + 0.016f) / 0.030f, 2.0f)) * (style == 5 ? 0.52f : (style == 4 ? 0.44f : 0.26f));
+                /* Soft shadow directly under the chin separating head from fluffy chest */
+                float neck_sh = (head_cov < 0.85f && raw_py > 0.18f) ? (1.0f - 0.35f * expf(-powf((d_head - 0.02f) / 0.045f, 2.0f))) : 1.0f;
+                /* Soft bright chest ruff bib */
+                float chest_bib = (raw_py > 0.22f) ? expf(-(powf(bx / 0.15f, 2.0f) + powf((raw_py - 0.36f) / 0.13f, 2.0f))) : 0.0f;
+
+                float stripe = 0.0f;
+                float base_l = 0.0f;
+
+                if (style == 1) {
+                    /* SNOW LYNX: Gentle warm snow-lynx spots + soft ear tips + plush bright ruffs */
+                    float spot_n = noise2(hx_p * 14.0f + 2.1f, hy_p * 14.0f - 1.3f);
+                    float spots = smoothf((spot_n - 0.64f) / 0.16f) * 0.42f;
+                    stripe = spots;
+                    if (d_tuft < 0.010f && ey_p < -0.36f) stripe = 0.72f;
+                    float ruff_hl = smoothf((ax_h - 0.20f) / 0.14f) * smoothf((0.24f - fabsf(hy_p - 0.10f)) / 0.12f) * 0.20f;
+                    base_l = (0.34f + 0.36f * nz_h + 0.14f * fur_silk + 0.08f * grain + ruff_hl) * (0.82f + 0.22f * light_d);
+                    base_l *= (1.0f - 0.48f * stripe);
+                } else if (style == 2) {
+                    /* VELVET SIAMESE: Silky cream coat + soft feathered velvety mask & ears */
+                    float mask_d = hypotf(sx_p / 0.205f, (sy_p - 0.045f) / 0.165f);
+                    float face_mask = 1.0f - smoothf((mask_d - 0.55f) / 0.58f);
+                    float ear_mask = (d_ear < 0.025f && ey_p < -0.14f) ? smoothf((-ey_p - 0.14f) / 0.18f) : 0.0f;
+                    stripe = clamp01(face_mask * 0.64f + ear_mask * 0.62f);
+                    base_l = (0.48f + 0.32f * nz_h + 0.10f * fur_silk + 0.06f * grain) * (0.84f + 0.20f * light_d);
+                    base_l *= (1.0f - 0.54f * stripe);
+                } else if (style == 3) {
+                    /* MOCHA KITTEN: Ultra-soft plush pastel fur + rosy cheek blush + bright chest bib */
+                    base_l = (0.40f + 0.36f * nz_h + 0.12f * fur_silk + 0.06f * grain) * (0.85f + 0.20f * light_d);
+                    float blush = expf(-(powf((ax_s - 0.205f) / 0.068f, 2.0f) + powf((sy_p - 0.088f) / 0.040f, 2.0f)));
+                    base_l = clamp01(base_l + 0.20f * blush);
+                } else if (style == 4) {
+                    /* HOLO-CAT: Sleek smooth companion chassis + soft glowing accent chevrons + collar light */
+                    float scan = 0.95f + 0.05f * sinf((float)j * 1.8f + (float)(t * 0.004));
+                    float cheek_gl = (ax_h > 0.19f && ax_h < 0.33f)
+                        ? expf(-powf((hy_p - (0.07f + (ax_h - 0.19f) * 0.25f)) / 0.011f, 2.0f)) : 0.0f;
+                    float brow_gl = (hy_p < -0.14f && hy_p > -0.23f)
+                        ? expf(-powf((ax_h - (-hy_p - 0.14f) * 0.65f) / 0.012f, 2.0f)) : 0.0f;
+                    float collar_gl = (raw_py > 0.26f && raw_py < 0.34f && fabsf(bx) < 0.18f)
+                        ? expf(-powf((raw_py - 0.295f - bx * bx * 0.9f) / 0.011f, 2.0f)) : 0.0f;
+                    float gl = clamp01(cheek_gl * 0.85f + brow_gl + collar_gl);
+                    base_l = (0.28f + 0.36f * nz_h + 0.06f * grain) * scan * (0.84f + 0.22f * light_d);
+                    if (gl > 0.15f) {
+                        base_l = clamp01(base_l + gl * 0.62f);
+                        if (gl > 0.42f && use_regions) region = 1;
+                    }
+                } else if (style == 5) {
+                    /* MIDNIGHT CAT (Ghibli black cat): Velvety obsidian coat bathed in silky moonlit rim-light! */
+                    base_l = (0.14f + 0.24f * nz_h + 0.10f * fur_silk + 0.05f * grain) * (0.80f + 0.26f * light_d);
+                    stripe = 0.52f;
+                } else {
+                    /* 0. COZY TABBY: Soft gentle tabby M-mark + warm cheek stripes */
+                    if (hy_p < -0.10f && ax_h < 0.21f) {
+                        float m1 = expf(-powf((ax_h - 0.00f) / 0.022f, 2.0f));
+                        float m2 = expf(-powf((ax_h - (0.068f + (-hy_p - 0.10f) * 0.14f)) / 0.024f, 2.0f));
+                        float m3 = expf(-powf((ax_h - (0.138f + (-hy_p - 0.10f) * 0.20f)) / 0.026f, 2.0f));
+                        float m_mask = smoothf((-hy_p - 0.10f) / 0.05f) * smoothf((0.25f + hy_p) / 0.06f);
+                        stripe = clamp01((m1 * 0.72f + m2 * 0.76f + m3 * 0.64f) * m_mask);
+                    }
+                    if (ax_h > 0.19f && hy_p > -0.02f && hy_p < 0.19f) {
+                        float cs1 = expf(-powf((hy_p - (0.035f + (ax_h - 0.19f) * 0.14f)) / 0.022f, 2.0f));
+                        float cs2 = expf(-powf((hy_p - (0.115f + (ax_h - 0.19f) * 0.16f)) / 0.022f, 2.0f));
+                        float cs = clamp01((cs1 * 0.70f + cs2 * 0.62f) * smoothf((ax_h - 0.19f) / 0.06f));
+                        if (cs > stripe) stripe = cs;
+                    }
+                    base_l = (0.32f + 0.36f * nz_h + 0.14f * fur_silk + 0.08f * grain) * (0.82f + 0.22f * light_d);
+                    base_l *= (1.0f - 0.48f * stripe);
+                }
+
+                /* Soft muzzle cheeks + bright fluffy chest bib + rim halo */
+                float pad_gain = (style == 2 || style == 4) ? 0.08f : (style == 5 ? 0.10f : 0.24f);
+                float muzzle_pad = expf(-(powf((ax_s - 0.055f) / 0.072f, 2.0f) + powf((sy_p - 0.150f) / 0.054f, 2.0f)));
+                float chin_hl = expf(-(powf(sx_p / 0.085f, 2.0f) + powf((sy_p - 0.215f) / 0.048f, 2.0f)));
+                base_l = clamp01((base_l + pad_gain * muzzle_pad + (pad_gain * 0.55f) * chin_hl + (style == 5 ? 0.08f : 0.22f) * chest_bib) * neck_sh + rim_glow);
+                h = clamp01(0.22f + 0.48f * stripe + 0.14f * (1.0f - fur_silk) - 0.22f * muzzle_pad - 0.25f * rim_glow);
+
+                /* Soft cozy inner ear hollow with gentle ear-fluff */
+                if (d_ear < 0.018f && ey_p < -0.10f) {
+                    if (d_inner_ear < 0.0f) {
+                        float in_cov = smoothf((-d_inner_ear) / 0.022f);
+                        float fluff = 0.5f + 0.5f * sinf(ax_e * 62.0f + ey_p * 30.0f + fur_n * 3.0f);
+                        float inner_l = (style == 4)
+                            ? (0.58f + 0.28f * expf(-powf((ax_e - 0.25f) / 0.05f, 2.0f)))
+                            : ((style == 5 ? 0.26f : 0.42f) + 0.24f * fluff);
+                        base_l = mixf(base_l, inner_l, in_cov * 0.80f);
+                        h = mixf(h, style == 4 ? 0.10f : 0.25f, in_cov);
+                        if (in_cov > 0.35f && use_regions) region = (style == 4) ? 1 : 2;
+                    }
+                }
+
+                l = base_l * body_cov;
+
+                /* Only draw facial features inside the head */
+                if (head_cov > 0.15f) {
+                    /* Cute soft rounded button/heart cat nose (gentle warm highlight, never harsh black!) */
+                    float nw = (style == 3 || style == 5) ? 0.030f : 0.038f;
+                    float ny0 = (style == 3) ? 0.102f : 0.096f;
+                    float ny1 = (style == 3) ? 0.128f : 0.130f;
+                    float d_nose = cat_sd_triangle(sx_p, sy_p, -nw, ny0, nw, ny0, 0.0f, ny1) - 0.010f;
+                    if (d_nose < 0.010f) {
+                        float n_cov = smoothf((0.004f - d_nose) / 0.010f);
+                        float n_glint = expf(-(powf((sx_p + 0.008f) / 0.018f, 2.0f) + powf((sy_p - ny0 - 0.004f) / 0.010f, 2.0f)));
+                        float n_l = (style == 4 ? 0.55f : 0.32f) + 0.52f * n_glint;
+                        l = mixf(l, clamp01(n_l), n_cov);
+                        h = mixf(h, 0.35f - 0.25f * n_glint, n_cov);
+                        if (n_cov > 0.35f && use_regions) region = (style == 4) ? 1 : 2;
+                    }
+
+                    /* Gentle happy ':3' cat smile */
+                    if (sy_p > 0.126f && sy_p < 0.215f && ax_s < 0.118f) {
+                        float mw = (style == 3) ? 0.100f : 0.088f;
+                        float phil = (sy_p < 0.168f) ? expf(-powf(ax_s / 0.007f, 2.0f)) : 0.0f;
+                        float t_m = clamp01(ax_s / mw);
+                        float mouth_y = 0.178f - 0.022f * cosf(t_m * (float)M_PI * 1.35f) - 0.012f * t_m * t_m;
+                        float mouth_curve = expf(-powf((sy_p - mouth_y) / 0.0075f, 2.0f)) * smoothf((mw + 0.010f - ax_s) / 0.022f);
+                        float m_dark = clamp01(phil * 0.75f + mouth_curve * 0.85f);
+                        l *= (1.0f - 0.68f * m_dark);
+                    }
+
+                    /* TWO EXPRESSIVE, WARM, LUMINOUS CAT EYES */
+                    float eye_side = (ix_p >= 0.0f) ? 1.0f : -1.0f;
+                    float eye_sep = (style == 3) ? 0.155f : ((style == 2) ? 0.148f : 0.160f);
+                    float eye_y0 = (style == 3 || style == 5) ? -0.008f : -0.020f;
+                    float ex_loc = ix_p - eye_side * eye_sep;
+                    float ey_loc = iy_p - eye_y0;
+                    float tilt_k = (style == 3 || style == 5) ? 0.07f : ((style == 2) ? 0.20f : ((style == 1) ? 0.18f : 0.13f));
+                    float tilt_s = tilt_k * eye_side, tilt_c = sqrtf(1.0f - tilt_k * tilt_k);
+                    float rx = ex_loc * tilt_c + ey_loc * tilt_s;
+                    float ry = -ex_loc * tilt_s + ey_loc * tilt_c;
+
+                    float ew = (style == 3 || style == 5) ? 0.118f : 0.112f;
+                    float eh_base = (style == 3) ? 0.098f : ((style == 5) ? 0.090f : ((style == 1) ? 0.068f : 0.076f));
+                    float eh = eh_base * (1.0f - 0.34f * squint) * (1.0f + breath * 1.2f);
+                    float nx_e = rx / ew;
+                    if (fabsf(nx_e) < 1.18f && fabsf(ry) < 0.140f) {
+                        float arch_x = clamp01(1.0f - nx_e * nx_e);
+                        float open_h = eh * powf(arch_x, (style == 3 || style == 5) ? 0.56f : 0.66f) * (1.0f - shut);
+                        float lid_top = -open_h;
+                        /* Gentle smiling lower lid curve (makes cat look happy & alive instead of wide-eyed creepy!) */
+                        float lid_bot = open_h * 0.88f - 0.008f * (1.0f - arch_x);
+
+                        if (fabsf(nx_e) < 1.0f && ry >= lid_top && ry <= lid_bot && open_h > 0.002f) {
+                            /* INSIDE CAT EYE! */
+                            if (use_regions) region = 1;
+                            float gx = rx - gaze_x;
+                            float gy = ry - gaze_y;
+                            float ir = hypotf(gx, gy);
+                            float ia = atan2f(gy, gx);
+
+                            float i_fine = noise2(cosf(ia) * 32.0f + ir * 14.0f, sinf(ia) * 32.0f + ir * 14.0f);
+                            float spokes = 0.5f + 0.5f * sinf(34.0f * ia + 1.6f * sinf(ia * 7.0f) + ir * 22.0f);
+
+                            /* Pixar/Ghibli eye lighting secret: soft upper-lid cast shadow + warm glowing lower-iris caustic crescent! */
+                            float v_eye_pos = (ry - lid_top) / (lid_bot - lid_top + 0.001f);
+                            float upper_cast = 0.48f + 0.52f * smoothf(v_eye_pos / 0.42f);
+                            float lower_caustic = expf(-powf((v_eye_pos - 0.78f) / 0.24f, 2.0f)) * expf(-powf(gx / 0.075f, 2.0f)) * (0.38f + 0.18f * e->studio_dark);
+                            float limbal = smoothf((ir - (style == 3 ? 0.086f : 0.074f)) / 0.022f);
+
+                            l = clamp01(((0.38f + 0.26f * i_fine + 0.20f * spokes + 0.06f * grain) * upper_cast + lower_caustic) * (1.0f - 0.52f * limbal));
+                            h = clamp01(0.16f + 0.44f * (1.0f - i_fine) + 0.28f * limbal - 0.36f * lower_caustic);
+
+                            if (style == 4) {
+                                l = clamp01(l + expf(-fabsf(ir - 0.052f) * 130.0f) * 0.42f);
+                            }
+                            if (halo_pulse > 0.0f) {
+                                l = clamp01(l + halo_pulse * expf(-fabsf(ir - 0.062f) * 85.0f));
+                            }
+                            if (ring_sin > 0.0f) {
+                                float rc = 1.0f - fabsf(ir - ring_age * 0.11f - 0.008f) / 0.010f;
+                                if (rc > 0.0f) l = clamp01(l + 0.45f * rc * ring_sin);
+                            }
+                            if (cfg->orbit) {
+                                float od = hypotf(gx - orb_x, gy - orb_y);
+                                l = clamp01(l + 0.80f * expf(-od * od * 4500.0f));
+                            }
+
+                            /* Expressive friendly pupil */
+                            float p_nx = fabsf(gx) / slit_w;
+                            float p_ny = fabsf(gy) / slit_h;
+                            float p_d = sqrtf(powf(p_nx, slit_pw) + p_ny * p_ny);
+                            if (p_d < 1.10f) {
+                                float p_cov = smoothf((p_d - 0.90f) / 0.20f);
+                                float haze = (e->fog > 0.001f) ? (e->fog * 0.65f) : 0.0f;
+                                l = mixf(0.025f + haze, l, p_cov);
+                                h = mixf(0.14f, h, p_cov);
+                            }
+
+                            /* Big lively twin glossy catchlights (instantly gives warmth & soul!) */
+                            float clx = gx + 0.028f, cly = gy + 0.024f;
+                            float g_scale = (style == 3 || style == 5) ? 1450.0f : 2400.0f;
+                            float glint = expf(-(clx * clx + cly * cly) * g_scale);
+                            float glint2 = 0.72f * expf(-((gx - 0.028f) * (gx - 0.028f) + (gy - 0.024f) * (gy - 0.024f)) * 4600.0f);
+                            float glint3 = (style == 3 || style == 5)
+                                ? 0.55f * expf(-((gx + 0.006f) * (gx + 0.006f) + (gy - 0.036f) * (gy - 0.036f)) * 5800.0f) : 0.0f;
+                            l = clamp01(l + 1.0f * glint + glint2 + glint3);
+                            if (glint > 0.22f || glint2 > 0.22f || glint3 > 0.22f) h *= 0.10f;
+                        } else {
+                            /* Soft delicate upper lash curve only (no harsh creepy raccoon ring!) */
+                            if (ry < lid_top) {
+                                float edge_y = lid_top - ry;
+                                float edge_x = (fabsf(nx_e) > 1.0f) ? ((fabsf(nx_e) - 1.0f) * ew) : 0.0f;
+                                float liner = 1.0f - smoothf(hypotf(edge_x, edge_y) / 0.013f);
+                                l *= (1.0f - 0.68f * liner);
+                            } else {
+                                float edge_y = ry - lid_bot;
+                                float edge_x = (fabsf(nx_e) > 1.0f) ? ((fabsf(nx_e) - 1.0f) * ew) : 0.0f;
+                                float soft_rim = 1.0f - smoothf(hypotf(edge_x, edge_y) / 0.009f);
+                                l *= (1.0f - 0.30f * soft_rim);
+                            }
+                        }
+                    }
+                }
+            }
+
+            /* GRACEFUL LIVING WHISKERS (3 delicate curved whiskers per cheek that gently sway) */
+            if (ax_s > 0.095f && ax_s < 0.66f && sy_p > 0.06f && sy_p < 0.32f) {
+                float wt = (ax_s - 0.095f) / 0.54f;
+                for (int w = 0; w < 3; w++) {
+                    float wf = (float)w;
+                    float y0 = 0.136f + wf * 0.020f;
+                    float slope = -0.022f + wf * 0.034f;
+                    float droop = (style == 4 ? 0.004f : 0.024f) + wf * (style == 4 ? 0.004f : 0.012f);
+                    float sway = 0.005f * sinf((float)(t * 0.0022) + wf * 1.5f + (sx_p > 0.0f ? 0.0f : 2.1f));
+                    float wy = y0 + slope * wt + droop * wt * wt + sway * wt;
+                    float wd = fabsf(sy_p - wy);
+                    float max_len = (style == 3 ? 0.72f : 0.90f) - 0.08f * fabsf(wf - 1.0f);
+                    if (wt < max_len && wd < 0.0065f) {
+                        float fade = (1.0f - wt / max_len) * smoothf(wt / 0.08f);
+                        float wh = (1.0f - wd / 0.0065f) * fade;
+                        float wl = 0.50f + 0.48f * wh;
+                        if (wl > l) {
+                            l = wl;
+                            h = 0.06f;
+                            if (use_regions) region = (style == 4) ? 1 : 2;
+                        }
+                        if (wh > alpha_cov) alpha_cov = wh;
+                    }
+                }
+            }
+
+            if (sweep_sin > 0.0f && body_cov > 0.1f) {
+                l = clamp01(l + sweep_sin * expf(-fabsf(hx_p + 0.34f * hy_p - (sweep_age * 1.8f - 0.9f)) * 9.0f));
+            }
+            if (cfg->etch) l = clamp01((l - 0.23f) * 1.85f + grain * 0.08f);
+            l *= 1.0f - 0.22f * e->studio_dark * (region == 1 ? 0.0f : 1.0f);
             l = clamp01(l);
 
             e->cell_alpha[row_off + i] = (uint8_t)lrintf(clamp01(alpha_cov * 1.12f) * 255.0f);
@@ -1217,10 +1579,10 @@ static void render_eye_frame(Engine *e, double t) {
         B[i] = mixf(b + follow * 0.30f + tilt * 0.46f + gap * opening_pulse * 0.36f * arch, meet, shut);
     }
 
-    float hx = 651.0f + 740.0f * sinf(e->light_x) * cp * 0.62f - 17.0f;
-    float hy = 385.0f + 740.0f * sinf(e->light_y) * 0.62f - 17.0f;
-    float lx = e->studio_light * e->target_x * 270.0f;
-    float ly = e->studio_light * e->target_y * 210.0f;
+    float hx = 651.0f + 617.0f * sinf(e->light_x) * cp * 0.62f - 14.0f;
+    float hy = 385.0f + 617.0f * sinf(e->light_y) * 0.62f - 14.0f;
+    float lx = e->studio_light * e->target_x * 230.0f;
+    float ly = e->studio_light * e->target_y * 180.0f;
     float wave_age = (float)((pulse_age - 120.0) / 630.0);
     float wave = (wave_age > 0.0f && wave_age < 1.0f) ? sinf((float)M_PI * wave_age) : 0.0f;
     float halo_sin = cfg->halo ? 0.007f * sinf((float)(t * 0.002)) : 0.0f;
@@ -1246,19 +1608,28 @@ static void render_eye_frame(Engine *e, double t) {
                 float edge = upper ? a : b;
                 float orig = upper ? e->upper_margin[i] : e->bottom_margin[i];
                 float d = fabsf(Y - edge);
+                float corner_w = smoothf((e->bottom_margin[i] - e->upper_margin[i]) / 32.0f);
                 float denom = upper ? (edge > 1.0f ? edge : 1.0f) : ((795.0f - edge) > 1.0f ? (795.0f - edge) : 1.0f);
                 float shift = (orig - edge) * smoothf((upper ? Y : (795.0f - Y)) / denom);
-                float sy_src = clampf((Y + shift + (upper ? -15.0f : 15.0f)) * ((float)ROWS / 795.0f) - 0.5f, 0.0f, (float)(ROWS - 1));
+                float X_px = ((float)i + 0.5f) * 1300.0f / (float)COLS;
+                int sx_src = (int)clampf((651.0f + (X_px - 651.0f) * 1.20f) * ((float)COLS / 1300.0f) - 0.5f, 0.0f, (float)(COLS - 1));
+                float sy_src = clampf((385.0f + (Y + shift - 385.0f) * 1.20f + (upper ? -15.0f : 15.0f)) * ((float)ROWS / 795.0f) - 0.5f, 0.0f, (float)(ROWS - 1));
                 int y0 = (int)sy_src;
                 float fy = sy_src - (float)y0;
                 int y1 = y0 + 1 < ROWS ? y0 + 1 : ROWS - 1;
-                int p0 = (y0 * COLS + i) * 2;
-                int p1 = (y1 * COLS + i) * 2;
+                int p0 = (y0 * COLS + sx_src) * 2;
+                int p1 = (y1 * COLS + sx_src) * 2;
                 float sr = mixf((float)VE_SKIN[p0], (float)VE_SKIN[p1], fy);
                 float sg = mixf((float)VE_SKIN[p0 + 1], (float)VE_SKIN[p1 + 1], fy);
-                l = clamp01((sr * 0.68f + sg * 0.32f) * (1.0f / 147.0f)) * (0.85f + grain * 0.25f);
+                l = clamp01((sr * 0.68f + sg * 0.32f) * (1.0f / 142.0f)) * (0.86f + grain * 0.24f);
                 float rmax = sr > 8.0f ? sr : 8.0f;
                 h = clamp01((sr - sg) / rmax * 1.95f);
+                /* Sculpted eyelid skin glow + upper lid crease fold so the full eye reads clearly even zoomed out */
+                float lid_glow = 0.13f * expf(-d / 78.0f) * (0.35f + 0.65f * corner_w);
+                float crease = (upper && corner_w > 0.05f) ? (expf(-powf((d - 38.0f) / 11.0f, 2.0f)) * corner_w) : 0.0f;
+                float brow_hl = (upper && corner_w > 0.05f) ? (0.14f * expf(-powf((d - 58.0f) / 24.0f, 2.0f)) * corner_w) : 0.0f;
+                float lower_hl = (!upper && corner_w > 0.05f) ? (0.11f * expf(-powf((d - 22.0f) / 22.0f, 2.0f)) * corner_w) : 0.0f;
+                l = clamp01((l + lid_glow + brow_hl + lower_hl) * (1.0f - 0.34f * crease));
                 if (human) {
                     l = clamp01(0.27f + 0.67f * l + 0.13f * grain + 0.07f * sinf(d * 0.17f) * expf(-d / 44.0f));
                     h = 0.31f + 0.55f * h;
@@ -1313,9 +1684,9 @@ static void render_eye_frame(Engine *e, double t) {
                             }
                         }
                     }
-                    l *= 0.32f + 0.68f * smoothf(d * (1.0f / 14.0f));
+                    l *= mixf(1.0f, 0.32f + 0.68f * smoothf(d * (1.0f / 14.0f)), corner_w);
                 } else {
-                    l *= 0.24f + 0.76f * smoothf(d * (1.0f / 19.0f));
+                    l *= mixf(1.0f, 0.22f + 0.78f * smoothf(d * (1.0f / 18.0f)), corner_w);
                 }
             } else {
                 float xx = cy * nx - sy * nz;
@@ -1393,11 +1764,23 @@ static void render_eye_frame(Engine *e, double t) {
                 h = h + e->studio_dark * 0.16f;
                 if (h > 1.0f) h = 1.0f;
 
-                float dx = (nx * 740.0f + 651.0f - hx - lx + (is_cat ? 78.0f : 0.0f)) * (1.0f / 21.0f);
-                float dy = (Y - hy - ly + (is_cat ? 86.0f : 0.0f)) * (1.0f / 22.0f);
+                /* Opposing refracted iris caustic crescent (makes the eye look wet, deep & alive!) */
+                if (front > 0.0f && r > e->pupil * 1.05f && r < ir_max * 0.96f) {
+                    float c_dx = (nx * 617.0f + 651.0f - (1302.0f - hx) + lx * 0.5f) * (1.0f / 72.0f);
+                    float c_dy = (Y - (770.0f - hy) + ly * 0.5f) * (1.0f / 64.0f);
+                    float caustic = 0.26f * expf(-0.85f * (c_dx * c_dx + c_dy * c_dy));
+                    l = clamp01(l + caustic);
+                    h = clamp01(h - caustic * 0.35f);
+                }
+
+                float dx = (nx * 617.0f + 651.0f - hx - lx + (is_cat ? 65.0f : 0.0f)) * (1.0f / 18.0f);
+                float dy = (Y - hy - ly + (is_cat ? 72.0f : 0.0f)) * (1.0f / 19.0f);
                 float d2 = dx * dx + dy * dy;
                 if (e->studio_light > 0.005f) l += e->studio_light * 0.30f * expf(-0.053f * d2);
-                l += 0.98f * expf(-1.65f * d2);
+                l += 1.0f * expf(-1.60f * d2);
+                /* Crisp secondary catchlight sparkle on opposite lower cornea */
+                float dx2 = dx + 4.2f, dy2 = dy + 3.4f;
+                l += 0.55f * expf(-2.6f * (dx2 * dx2 + dy2 * dy2));
                 if (fabsf(dx) + fabsf(dy) < 2.2f) h *= 0.12f;
 
                 if (cfg->orbit) {
@@ -1436,15 +1819,19 @@ static void render_eye_frame(Engine *e, double t) {
             }
 
             if (cfg->etch) l = clamp01((l - 0.23f) * 1.85f + grain * 0.08f);
-            l = clamp01(l);
-            if (cfg->bg_image_enabled) {
+            /* Smooth anatomical vignette around outer eyelid skin so zooming out reveals a complete sculpted eye */
+            {
                 float u_eye = ((float)i + 0.5f) / (float)COLS - 0.50f;
-                float v_eye = ((float)j + 0.5f) / (float)ROWS - 0.485f;
-                float r_ell = hypotf(u_eye / 0.42f, v_eye / 0.36f);
-                float a_mask = (Y >= a && Y <= b && b - a >= 1.0f) ? 1.0f : (1.0f - smoothf((r_ell - 0.52f) / 0.48f));
-                e->cell_alpha[row_off + i] = (uint8_t)lrintf(clamp01(a_mask) * 255.0f);
-            } else {
-                e->cell_alpha[row_off + i] = 255;
+                float v_eye = ((float)j + 0.5f) / (float)ROWS - 0.48f;
+                float r_ell = hypotf(u_eye / 0.50f, v_eye / 0.49f);
+                bool inside_ap = (Y >= a && Y <= b && b - a >= 1.0f);
+                float env = inside_ap ? 1.0f : (1.0f - smoothf((r_ell - 0.70f) / 0.30f));
+                l = clamp01(l * env);
+                if (cfg->bg_image_enabled) {
+                    e->cell_alpha[row_off + i] = (uint8_t)lrintf(clamp01(inside_ap ? 1.0f : env) * 255.0f);
+                } else {
+                    e->cell_alpha[row_off + i] = 255;
+                }
             }
             int ch = (int)lrintf(l * 13.0f + grain * 3.0f + (l > 0.55f ? 2.0f : 0.0f));
             if (ch < 0) ch = 0;
@@ -1512,11 +1899,18 @@ static bool parse_hex(const char *s, float out[3]) {
 static const char *find_json_key(const char *json, const char *key) {
     char pat[96];
     snprintf(pat, sizeof(pat), "\"%s\"", key);
-    const char *p = strstr(json, pat);
-    if (!p) return NULL;
-    p += strlen(pat);
-    while (*p && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n' || *p == ':')) p++;
-    return p;
+    size_t plen = strlen(pat);
+    const char *p = json;
+    while ((p = strstr(p, pat)) != NULL) {
+        p += plen;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (*p == ':') {
+            p++;
+            while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+            return p;
+        }
+    }
+    return NULL;
 }
 
 static bool json_bool(const char *scope, const char *key, bool def) {
@@ -1680,15 +2074,17 @@ static void engine_init(Engine *e) {
 
     for (int i = 0; i < COLS; i++) {
         float X = ((float)i + 0.5f) * 1300.0f / (float)COLS;
-        e->upper_margin[i] = curve_at(X, 1);
-        e->bottom_margin[i] = curve_at(X, 2);
+        /* Uniformly frame the complete eye (both corners + upper/lower eyelids) inside the canvas */
+        float Xk = 651.0f + (X - 651.0f) * 1.20f;
+        e->upper_margin[i] = 385.0f + (curve_at(Xk, 1) - 385.0f) / 1.20f;
+        e->bottom_margin[i] = 385.0f + (curve_at(Xk, 2) - 385.0f) / 1.20f;
     }
     for (int j = 0; j < ROWS; j++) {
         float Y = ((float)j + 0.5f) * 795.0f / (float)ROWS;
-        float ny = (Y - 385.0f) / 740.0f;
+        float ny = (Y - 385.0f) / 617.0f;
         for (int i = 0; i < COLS; i++) {
             float X = ((float)i + 0.5f) * 1300.0f / (float)COLS;
-            float nx = (X - 651.0f) / 740.0f;
+            float nx = (X - 651.0f) / 617.0f;
             float nz2 = 1.0f - nx * nx - ny * ny;
             e->grid[j * COLS + i] = (GridCell){
                 nx, ny, sqrtf(nz2 > 0.003f ? nz2 : 0.003f), Y, hash2(i, j)
@@ -2267,9 +2663,11 @@ static void enable_win_dpi_awareness(void) {
 
 typedef struct {
     HWND parent;
+    HWND progman;
     HWND z_after;
     HWND child_worker;
     bool is_raised_24h2;
+    bool use_child_workerw;
 } WinWallpaperTarget;
 
 static BOOL CALLBACK find_workerw_cb(HWND top, LPARAM lparam) {
@@ -2296,9 +2694,10 @@ static HWND get_last_child_window(HWND parent) {
 }
 
 static WinWallpaperTarget get_win_wallpaper_target(void) {
-    WinWallpaperTarget t = { NULL, HWND_TOP, NULL, false };
+    WinWallpaperTarget t = { NULL, NULL, HWND_TOP, NULL, false, false };
     HWND progman = FindWindowW(L"Progman", NULL);
     if (!progman) return t;
+    t.progman = progman;
 
     LONG_PTR progman_ex = GetWindowLongPtrW(progman, GWL_EXSTYLE);
     bool is_raised = (progman_ex & WS_EX_NOREDIRECTIONBITMAP) != 0;
@@ -2308,14 +2707,26 @@ static WinWallpaperTarget get_win_wallpaper_target(void) {
     Sleep(100);
 
     if (is_raised) {
-        /* Windows 11 24H2+ (Raised Desktop with WS_EX_NOREDIRECTIONBITMAP on Progman) */
+        /* Windows 11 24H2/25H2 (Raised Desktop with WS_EX_NOREDIRECTIONBITMAP on Progman).
+         * Prefer parenting INSIDE Progman's child WorkerW (Test #8: 4/4 visible, leaves
+         * Progman's [0] SHELLDLL_DefView / [1] WorkerW hierarchy 100% native so clicking
+         * desktop icons NEVER causes sibling clipping or disappearing icons!). */
         HWND shell_in_progman = FindWindowExW(progman, NULL, L"SHELLDLL_DefView", NULL);
         HWND worker_in_progman = FindWindowExW(progman, NULL, L"WorkerW", NULL);
+        if (shell_in_progman && worker_in_progman && IsWindowVisible(worker_in_progman)) {
+            t.parent = worker_in_progman;
+            t.z_after = shell_in_progman;
+            t.child_worker = worker_in_progman;
+            t.is_raised_24h2 = true;
+            t.use_child_workerw = true;
+            return t;
+        }
         if (shell_in_progman) {
             t.parent = progman;
             t.z_after = shell_in_progman;
             t.child_worker = worker_in_progman;
             t.is_raised_24h2 = true;
+            t.use_child_workerw = false;
             return t;
         }
     }
@@ -2332,10 +2743,19 @@ static WinWallpaperTarget get_win_wallpaper_target(void) {
 
     /* Fallback: check if SHELLDLL_DefView is directly under Progman */
     HWND shell_in_progman = FindWindowExW(progman, NULL, L"SHELLDLL_DefView", NULL);
+    HWND worker_in_progman = FindWindowExW(progman, NULL, L"WorkerW", NULL);
+    if (shell_in_progman && worker_in_progman && IsWindowVisible(worker_in_progman)) {
+        t.parent = worker_in_progman;
+        t.z_after = shell_in_progman;
+        t.child_worker = worker_in_progman;
+        t.is_raised_24h2 = true;
+        t.use_child_workerw = true;
+        return t;
+    }
     if (shell_in_progman) {
         t.parent = progman;
         t.z_after = shell_in_progman;
-        t.child_worker = FindWindowExW(progman, NULL, L"WorkerW", NULL);
+        t.child_worker = worker_in_progman;
         t.is_raised_24h2 = true;
         return t;
     }
@@ -2386,6 +2806,14 @@ static time_t win_file_mtime(const char *utf8_path) {
 
 static LRESULT CALLBACK wp_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_NCHITTEST) return HTTRANSPARENT;
+    if (msg == WM_MOUSEACTIVATE) return MA_NOACTIVATE;
+    if (msg == WM_SETFOCUS) return 0;
+    if (msg == WM_WINDOWPOSCHANGING) {
+        WINDOWPOS *wpos = (WINDOWPOS *)lp;
+        if (wpos) wpos->flags |= SWP_NOACTIVATE;
+        return 0;
+    }
     if (msg == WM_PAINT) {
         PAINTSTRUCT ps;
         HDC phdc = BeginPaint(hwnd, &ps);
@@ -2470,7 +2898,60 @@ static void win_d3d_release(WinD3DState *d) {
     d->using_dcomp = false;
 }
 
-static bool win_d3d_init(WinD3DState *d, HWND hwnd, int w, int h) {
+static bool win_d3d_try_dcomp(WinD3DState *d, IDXGIDevice *dxgi_dev, IDXGIFactory2 *fac2, HWND hwnd, int w, int h) {
+    DXGI_SWAP_CHAIN_DESC1 sd;
+    memset(&sd, 0, sizeof(sd));
+    sd.Width = (UINT)w;
+    sd.Height = (UINT)h;
+    sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2;
+    sd.Scaling = DXGI_SCALING_STRETCH;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
+    sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
+    HRESULT hr = IDXGIFactory2_CreateSwapChainForComposition(fac2, (IUnknown *)d->dev, &sd, NULL, &d->sc1);
+    if (FAILED(hr) || !d->sc1) { d->sc1 = NULL; return false; }
+
+    d->hdcomp = LoadLibraryA("dcomp.dll");
+    VeDCompCreateDevFn create_fn = d->hdcomp ? (VeDCompCreateDevFn)GetProcAddress(d->hdcomp, "DCompositionCreateDevice") : NULL;
+    if (create_fn &&
+        SUCCEEDED(create_fn(dxgi_dev, &VE_IID_IDCompositionDev, (void **)&d->dcomp)) && d->dcomp &&
+        SUCCEEDED(d->dcomp->lpVtbl->CreateTargetForHwnd(d->dcomp, hwnd, FALSE, &d->dctarget)) && d->dctarget &&
+        SUCCEEDED(d->dcomp->lpVtbl->CreateVisual(d->dcomp, &d->dcvis)) && d->dcvis) {
+        d->dcvis->lpVtbl->SetContent(d->dcvis, (IUnknown *)d->sc1);
+        d->dctarget->lpVtbl->SetRoot(d->dctarget, d->dcvis);
+        if (SUCCEEDED(d->dcomp->lpVtbl->Commit(d->dcomp))) {
+            d->using_dcomp = true;
+            return true;
+        }
+    }
+    if (d->dcvis) { d->dcvis->lpVtbl->Release(d->dcvis); d->dcvis = NULL; }
+    if (d->dctarget) { d->dctarget->lpVtbl->Release(d->dctarget); d->dctarget = NULL; }
+    if (d->dcomp) { d->dcomp->lpVtbl->Release(d->dcomp); d->dcomp = NULL; }
+    if (d->hdcomp) { FreeLibrary(d->hdcomp); d->hdcomp = NULL; }
+    IDXGISwapChain1_Release(d->sc1);
+    d->sc1 = NULL;
+    return false;
+}
+
+static bool win_d3d_try_flip_hwnd(WinD3DState *d, IDXGIFactory2 *fac2, HWND hwnd, int w, int h) {
+    DXGI_SWAP_CHAIN_DESC1 sd;
+    memset(&sd, 0, sizeof(sd));
+    sd.Width = (UINT)w;
+    sd.Height = (UINT)h;
+    sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+    sd.SampleDesc.Count = 1;
+    sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    sd.BufferCount = 2;
+    sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    sd.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+    HRESULT hr = IDXGIFactory2_CreateSwapChainForHwnd(fac2, (IUnknown *)d->dev, hwnd, &sd, NULL, NULL, &d->sc1);
+    if (FAILED(hr) || !d->sc1) { d->sc1 = NULL; return false; }
+    return true;
+}
+
+static bool win_d3d_init(WinD3DState *d, HWND hwnd, int w, int h, bool prefer_dcomp) {
     memset(d, 0, sizeof(*d));
     D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
     HRESULT hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL, D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -2488,52 +2969,17 @@ static bool win_d3d_init(WinD3DState *d, HWND hwnd, int w, int h) {
     if (dxgi_dev) IDXGIDevice_GetAdapter(dxgi_dev, &adapter);
     if (adapter) IDXGIAdapter_GetParent(adapter, &VE_IID_IDXGIFactory2, (void **)&fac2);
 
-    if (fac2) {
-        /* Primary (Test #5 — verified 4/4 on Win11 25H2, keeps SHELLDLL_DefView icons on top):
-         * Direct3D 11 FLIP_DISCARD SwapChain directly on HWND (exact Lively/Microsoft 24H2/25H2 spec). */
-        DXGI_SWAP_CHAIN_DESC1 sd;
-        memset(&sd, 0, sizeof(sd));
-        sd.Width = (UINT)w;
-        sd.Height = (UINT)h;
-        sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        sd.SampleDesc.Count = 1;
-        sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        sd.BufferCount = 2;
-        sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        sd.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
-        hr = IDXGIFactory2_CreateSwapChainForHwnd(fac2, (IUnknown *)d->dev, hwnd, &sd, NULL, NULL, &d->sc1);
-
-        /* Fallback: DirectComposition with topmost=FALSE so it stays strictly behind desktop icons */
-        if (FAILED(hr) || !d->sc1) {
-            d->sc1 = NULL;
-            memset(&sd, 0, sizeof(sd));
-            sd.Width = (UINT)w;
-            sd.Height = (UINT)h;
-            sd.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-            sd.SampleDesc.Count = 1;
-            sd.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-            sd.BufferCount = 2;
-            sd.Scaling = DXGI_SCALING_STRETCH;
-            sd.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
-            sd.AlphaMode = DXGI_ALPHA_MODE_IGNORE;
-            hr = IDXGIFactory2_CreateSwapChainForComposition(fac2, (IUnknown *)d->dev, &sd, NULL, &d->sc1);
-            if (SUCCEEDED(hr) && d->sc1) {
-                d->hdcomp = LoadLibraryA("dcomp.dll");
-                VeDCompCreateDevFn create_fn = d->hdcomp ? (VeDCompCreateDevFn)GetProcAddress(d->hdcomp, "DCompositionCreateDevice") : NULL;
-                if (create_fn &&
-                    SUCCEEDED(create_fn(dxgi_dev, &VE_IID_IDCompositionDev, (void **)&d->dcomp)) && d->dcomp &&
-                    SUCCEEDED(d->dcomp->lpVtbl->CreateTargetForHwnd(d->dcomp, hwnd, FALSE, &d->dctarget)) && d->dctarget &&
-                    SUCCEEDED(d->dcomp->lpVtbl->CreateVisual(d->dcomp, &d->dcvis)) && d->dcvis) {
-                    d->dcvis->lpVtbl->SetContent(d->dcvis, (IUnknown *)d->sc1);
-                    d->dctarget->lpVtbl->SetRoot(d->dctarget, d->dcvis);
-                    if (SUCCEEDED(d->dcomp->lpVtbl->Commit(d->dcomp))) {
-                        d->using_dcomp = true;
-                    }
-                }
-                if (!d->using_dcomp) {
-                    IDXGISwapChain1_Release(d->sc1);
-                    d->sc1 = NULL;
-                }
+    if (fac2 && dxgi_dev) {
+        if (prefer_dcomp) {
+            /* Primary on Win11 24H2/25H2 ChildWorkerW (Test #8 — verified 4/4):
+             * DirectComposition (topmost=FALSE) inside Explorer's own disabled WorkerW child!
+             * Keeps SHELLDLL_DefView completely untouched so desktop icons never vanish on click! */
+            if (!win_d3d_try_dcomp(d, dxgi_dev, fac2, hwnd, w, h)) {
+                win_d3d_try_flip_hwnd(d, fac2, hwnd, w, h);
+            }
+        } else {
+            if (!win_d3d_try_flip_hwnd(d, fac2, hwnd, w, h)) {
+                win_d3d_try_dcomp(d, dxgi_dev, fac2, hwnd, w, h);
             }
         }
     }
@@ -2598,11 +3044,18 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
     wc.style = CS_HREDRAW | CS_VREDRAW;
     RegisterClassW(&wc);
 
-    /* Create top-level WS_POPUP first, bind D3D11 FLIP_DISCARD SwapChain, THEN attach to Progman below SHELLDLL_DefView */
+    /* Create top-level WS_POPUP with click-through/no-activate flags first.
+     * On Win11 24H2/25H2 ChildWorkerW (Test #8), pass WS_EX_NOREDIRECTIONBITMAP at creation
+     * time (required by DComp) and bind DirectComposition (topmost=FALSE) before attaching
+     * inside ChildWorkerW so SHELLDLL_DefView desktop icons are NEVER touched or occluded! */
+    DWORD init_ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT;
+    if (target.is_raised_24h2 && target.use_child_workerw) {
+        init_ex |= WS_EX_NOREDIRECTIONBITMAP;
+    }
     HWND hwnd = CreateWindowExW(
-        WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+        init_ex,
         wc.lpszClassName, L"GazeDesk Wallpaper",
-        WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS,
+        WS_POPUP | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS,
         gx, gy, gw, gh, NULL, NULL, wc.hInstance, NULL
     );
     if (!hwnd) {
@@ -2616,40 +3069,54 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
     memset(&d3d, 0, sizeof(d3d));
     bool use_d3d = false;
     if (target.is_raised_24h2) {
-        use_d3d = win_d3d_init(&d3d, hwnd, gw, gh);
+        use_d3d = win_d3d_init(&d3d, hwnd, gw, gh, target.use_child_workerw);
+        /* If DComp failed on a NOREDIR window, recreate without NOREDIR for FLIP_DISCARD fallback */
+        if (!use_d3d && target.use_child_workerw) {
+            DestroyWindow(hwnd);
+            target.use_child_workerw = false;
+            target.parent = target.progman;
+            origin.x = gx; origin.y = gy;
+            ScreenToClient(target.parent, &origin);
+            hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
+                wc.lpszClassName, L"GazeDesk Wallpaper",
+                WS_POPUP | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS,
+                gx, gy, gw, gh, NULL, NULL, wc.hInstance, NULL
+            );
+            if (!hwnd) return 1;
+            use_d3d = win_d3d_init(&d3d, hwnd, gw, gh, false);
+        }
     }
 
-    /* Switch to WS_CHILD + WS_EX_LAYERED(255) BEFORE SetParent (exact Test #5 / Lively 24H2/25H2 order) */
+    /* Switch to WS_CHILD | WS_DISABLED (matches Explorer's own WorkerW) BEFORE SetParent */
     LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
     style &= ~(WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
-    style |= WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS;
+    style |= WS_CHILD | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS;
     SetWindowLongPtrW(hwnd, GWL_STYLE, style);
 
-    if (target.is_raised_24h2) {
+    if (target.is_raised_24h2 && !d3d.using_dcomp) {
         LONG_PTR ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        if (d3d.using_dcomp) {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_NOREDIRECTIONBITMAP);
-        } else {
-            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED);
-            SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-        }
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE);
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
     }
 
     HWND prev_parent = SetParent(hwnd, target.parent);
 
-    if (target.is_raised_24h2) {
-        /* Place strictly BELOW SHELLDLL_DefView so desktop icons remain 100% visible and clickable */
+    if (target.is_raised_24h2 && target.use_child_workerw) {
+        /* Inside ChildWorkerW: sits strictly behind SHELLDLL_DefView without touching DefView! */
+        SetWindowPos(hwnd, HWND_TOP, origin.x, origin.y, gw, gh,
+                     SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+        if (target.progman && target.child_worker && get_last_child_window(target.progman) != target.child_worker) {
+            SetWindowPos(target.child_worker, HWND_BOTTOM, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+    } else if (target.is_raised_24h2) {
+        /* Fallback direct child of Progman strictly below SHELLDLL_DefView */
         SetWindowPos(hwnd, target.z_after, origin.x, origin.y, gw, gh,
                      SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
         if (target.child_worker && get_last_child_window(target.parent) != target.child_worker) {
             SetWindowPos(target.child_worker, HWND_BOTTOM, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-        /* Ensure SHELLDLL_DefView is explicitly at HWND_TOP of Progman's children */
-        if (target.z_after) {
-            SetWindowPos(target.z_after, HWND_TOP, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            InvalidateRect(target.z_after, NULL, FALSE);
         }
     } else {
         SetWindowPos(hwnd, HWND_BOTTOM, origin.x, origin.y, gw, gh,
@@ -2707,13 +3174,13 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
     {
         char diag[512];
         snprintf(diag, sizeof(diag),
-            "ATTACH3: mode=%s renderer=%s parent=%p cur_parent=%p z_after=%p child_worker=%p hwnd=%p prev=%p vis=%d size=%dx%d cat=%d eye=%d",
-            target.is_raised_24h2 ? "24H2-Progman" : "Legacy-WorkerW",
+            "ATTACH4: mode=%s renderer=%s parent=%p cur_parent=%p defview=%p child_worker=%p hwnd=%p prev=%p vis=%d size=%dx%d cat=%d style=%d eye=%d",
+            target.use_child_workerw ? "24H2-ChildWorkerW" : (target.is_raised_24h2 ? "24H2-Progman" : "Legacy-WorkerW"),
             use_d3d ? (d3d.using_dcomp ? "D3D11+DComp-FLIP" : "D3D11-FLIP_DISCARD") : "GDI-BitBlt",
             (void *)target.parent, (void *)GetParent(hwnd), (void *)target.z_after,
             (void *)target.child_worker, (void *)hwnd, (void *)prev_parent,
             IsWindowVisible(hwnd) ? 1 : 0, gw, gh,
-            e->cfg.cat_mode ? 1 : 0, e->cfg.variant);
+            e->cfg.cat_mode ? 1 : 0, e->cfg.cat_style, e->cfg.variant);
         win_log_diag(diag);
     }
 
@@ -2752,12 +3219,31 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
             check_trigger_file(e, trig_path, t0);
         }
 
-        if (target.is_raised_24h2 && t0 - last_z_chk >= 2000.0) {
+        if (target.is_raised_24h2 && t0 - last_z_chk >= 1500.0) {
             last_z_chk = t0;
-            HWND cur_worker = FindWindowExW(target.parent, NULL, L"WorkerW", NULL);
-            if (cur_worker && get_last_child_window(target.parent) != cur_worker) {
-                SetWindowPos(hwnd, target.z_after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                SetWindowPos(cur_worker, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            if (!IsWindow(target.parent) || GetParent(hwnd) != target.parent) {
+                /* Explorer restarted or recreated WorkerW: seamlessly re-attach */
+                WinWallpaperTarget nt = get_win_wallpaper_target();
+                if (nt.parent) {
+                    target = nt;
+                    origin.x = gx; origin.y = gy;
+                    ScreenToClient(target.parent, &origin);
+                    SetParent(hwnd, target.parent);
+                    SetWindowPos(hwnd, target.use_child_workerw ? HWND_TOP : target.z_after,
+                                 origin.x, origin.y, gw, gh, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                }
+            } else if (target.use_child_workerw && target.progman) {
+                /* Keep ChildWorkerW strictly below SHELLDLL_DefView without touching DefView */
+                if (target.z_after && GetWindow(target.progman, GW_CHILD) != target.z_after) {
+                    SetWindowPos(target.child_worker, HWND_BOTTOM, 0, 0, 0, 0,
+                                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+            } else if (target.progman) {
+                HWND cur_worker = FindWindowExW(target.progman, NULL, L"WorkerW", NULL);
+                if (cur_worker && get_last_child_window(target.progman) != cur_worker) {
+                    SetWindowPos(hwnd, target.z_after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    SetWindowPos(cur_worker, HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
             }
         }
 

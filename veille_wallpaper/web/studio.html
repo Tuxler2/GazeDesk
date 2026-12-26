@@ -193,7 +193,11 @@
   .mode-section { display: none; flex-direction: column; gap: 12px; }
   .mode-section.active { display: flex; }
 
-  /* 6 Cat Breed Cards */
+  .breed-group-lbl {
+    font: 700 10px/1 inherit; text-transform: uppercase; letter-spacing: 0.08em;
+    color: var(--muted); margin-top: 2px; display: flex; align-items: center; gap: 6px;
+  }
+  .breed-group-lbl::after { content: ""; flex: 1; height: 1px; background: var(--border); }
   .breed-grid {
     display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
   }
@@ -377,6 +381,48 @@
     pointer-events: none; z-index: 99;
   }
   .toast.show { opacity: 1; transform: translateY(0); }
+
+  .ver-chip {
+    font: 600 10.5px/1 "Cascadia Mono", Consolas, monospace;
+    padding: 4px 8px; border-radius: 999px;
+    background: var(--card-inner); border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .btn.update-pill {
+    display: none; background: rgba(56, 189, 248, 0.16);
+    border-color: #38bdf8; color: #e0f2fe;
+  }
+  .btn.update-pill.show { display: inline-flex; }
+  .btn.update-pill:hover { background: rgba(56, 189, 248, 0.28); color: #fff; }
+  .update-box {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px; border-radius: 9px;
+    background: var(--card-inner); border: 1px solid var(--border);
+  }
+  .update-status { font-size: 12px; color: #d8d2e8; line-height: 1.4; }
+  .update-notes {
+    display: none; font-size: 11px; color: var(--muted);
+    background: #0d0c14; border: 1px solid var(--border);
+    border-radius: 7px; padding: 7px 9px; max-height: 84px; overflow: auto;
+    white-space: pre-wrap;
+  }
+  .update-notes.show { display: block; }
+  .update-overlay {
+    position: fixed; inset: 0; background: rgba(8, 7, 13, 0.90);
+    display: none; align-items: center; justify-content: center; z-index: 200;
+  }
+  .update-overlay.show { display: flex; }
+  .update-modal {
+    background: var(--card); border: 1px solid var(--border-hover);
+    border-radius: 14px; padding: 24px 28px; width: 340px; text-align: center;
+    display: flex; flex-direction: column; align-items: center; gap: 12px;
+  }
+  .spinner {
+    width: 30px; height: 30px; border-radius: 50%;
+    border: 3px solid var(--border-hover); border-top-color: #38bdf8;
+    animation: spin 0.85s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
 </style>
 </head>
 <body>
@@ -385,9 +431,11 @@
     <div class="brand">
       <div class="brand-icon"></div>
       <h1>GazeDesk</h1>
+      <span class="ver-chip" id="app-ver">v2.1.0</span>
       <span class="status-pill" id="wp-status"><span class="dot"></span><span id="wp-status-text">Checking...</span></span>
     </div>
     <div class="actions">
+      <button class="btn sm update-pill" id="btn-top-update" type="button">Update</button>
       <span class="dirty-tag" id="dirty-tag">Unsaved changes</span>
       <button class="btn apply" id="btn-apply" type="button">Apply &amp; Enable</button>
       <button class="btn stop" id="btn-stop" type="button">Stop</button>
@@ -434,10 +482,13 @@
           <div class="mode-section" id="section-cat">
             <div class="card">
               <div class="card-head">
-                <h2>Cat Breed</h2>
-                <span class="badge cat">6 Designs</span>
+                <h2>Cat Collection</h2>
+                <span class="badge cat">12 Designs</span>
               </div>
-              <div class="breed-grid" id="cat-breeds"></div>
+              <div class="breed-group-lbl">Cozy &amp; Alive</div>
+              <div class="breed-grid" id="cat-breeds-cozy"></div>
+              <div class="breed-group-lbl" style="margin-top:4px">Classic / Fierce</div>
+              <div class="breed-grid" id="cat-breeds-classic"></div>
             </div>
             <div class="card">
               <div class="card-head">
@@ -598,6 +649,21 @@
             </div>
           </div>
 
+          <div class="card">
+            <div class="card-head">
+              <h2>App Updates</h2>
+              <span class="badge" id="upd-badge">v2.1.0</span>
+            </div>
+            <div class="update-box">
+              <div class="update-status" id="upd-status">Installed version: <b>v2.1.0</b></div>
+              <div class="update-notes" id="upd-notes"></div>
+              <div style="display:flex;gap:7px">
+                <button class="btn sm" id="btn-check-update" type="button" style="flex:1">Check for Updates</button>
+                <button class="btn sm apply" id="btn-install-update" type="button" style="flex:1;display:none">Update &amp; Restart</button>
+              </div>
+            </div>
+          </div>
+
           <button class="btn" id="btn-reset" type="button" style="width:100%">Reset All Settings</button>
         </div>
       </div>
@@ -625,6 +691,13 @@
 </div>
 
 <div class="toast" id="toast"></div>
+<div class="update-overlay" id="update-overlay">
+  <div class="update-modal">
+    <div class="spinner"></div>
+    <b id="update-overlay-title" style="font-size:15px;color:#fff">Downloading Update...</b>
+    <span id="update-overlay-sub" style="font-size:12px;color:var(--muted)">GazeDesk will close and restart automatically with the new version.</span>
+  </div>
+</div>
 
 <script>
 const EYE_SWATCH = {
@@ -641,12 +714,20 @@ const NORMAL_EYES = ["carmine","tawny","prism","hazel","verdigris","vesper","cin
 const CAT_COLORS  = ["cat","tawny","carmine","prism","hazel","verdigris","vesper","cinder","nacre","glacier","solstice"];
 
 const CAT_BREEDS = [
-  { id: "tabby",   name: "Classic Tabby",   sub: "M-mark & stripes",  svg: '<path d="M4 11V4l5 4h6l5-4v7c0 5-3.6 9-8 9s-8-4-8-9z"/><path d="M9 12l1.5 1-1.5 1m6-2l-1.5 1 1.5 1"/>' },
-  { id: "lynx",    name: "Wild Lynx",       sub: "Ear tufts & ruffs", svg: '<path d="M3 13l2-10 4.5 5h5L19 3l2 10-2 3 2 2-5 1-4 2-4-2-5-1 2-2-2-3z"/><path d="M5 3l-.5-2M19 3l.5-2"/>' },
-  { id: "siamese", name: "Royal Siamese",   sub: "Dark mask & ears",  svg: '<path d="M2 8l1-5 6 5h6l6-5 1 5-4 6-6 7-6-7-4-6z"/><ellipse cx="12" cy="14" rx="4" ry="3"/>' },
-  { id: "kawaii",  name: "Fluffy Kitten",   sub: "Big sparkly eyes",  svg: '<path d="M5 10c0-3 1-5 3-5l3 2h2l3-2c2 0 3 2 3 5 1 5-2 10-7 10S4 15 5 10z"/><circle cx="9.5" cy="12.5" r="2"/><circle cx="14.5" cy="12.5" r="2"/>' },
-  { id: "cyber",   name: "Cyber Mecha",     sub: "Neon armor HUD",    svg: '<polygon points="4,10 5,3 10,7 14,7 19,3 20,10 16,20 12,21 8,20"/><path d="M8 12h3m2 0h3M10 9l2 2 2-2"/>' },
-  { id: "panther", name: "Shadow Panther",  sub: "Velvet predator",   svg: '<path d="M4 11c0-4 2-6 4-5l2 1h4l2-1c2-1 4 1 4 5 0 6-3 10-8 10s-8-4-8-10z"/><path d="M8 12l2.5 1M16 12l-2.5 1"/>' }
+  /* Cozy & Alive Series */
+  { id: "tabby",           group: "cozy",    name: "Cozy Tabby",     sub: "Warm & friendly",   svg: '<path d="M4 11V4l5 4h6l5-4v7c0 5-3.6 9-8 9s-8-4-8-9z"/><path d="M9 12l1.5 1-1.5 1m6-2l-1.5 1 1.5 1"/>' },
+  { id: "lynx",            group: "cozy",    name: "Snow Lynx",      sub: "Ear tufts & ruffs", svg: '<path d="M3 13l2-10 4.5 5h5L19 3l2 10-2 3 2 2-5 1-4 2-4-2-5-1 2-2-2-3z"/><path d="M5 3l-.5-2M19 3l.5-2"/>' },
+  { id: "siamese",         group: "cozy",    name: "Velvet Siamese", sub: "Cream & soft mask", svg: '<path d="M2 8l1-5 6 5h6l6-5 1 5-4 6-6 7-6-7-4-6z"/><ellipse cx="12" cy="14" rx="4" ry="3"/>' },
+  { id: "kawaii",          group: "cozy",    name: "Mocha Kitten",   sub: "Big starry eyes",   svg: '<path d="M5 10c0-3 1-5 3-5l3 2h2l3-2c2 0 3 2 3 5 1 5-2 10-7 10S4 15 5 10z"/><circle cx="9.5" cy="12.5" r="2"/><circle cx="14.5" cy="12.5" r="2"/>' },
+  { id: "cyber",           group: "cozy",    name: "Holo-Cat",       sub: "Neon companion",    svg: '<polygon points="4,10 5,3 10,7 14,7 19,3 20,10 16,20 12,21 8,20"/><path d="M8 12h3m2 0h3M10 9l2 2 2-2"/>' },
+  { id: "panther",         group: "cozy",    name: "Midnight Cat",   sub: "Moonlit black cat", svg: '<path d="M4 11c0-4 2-6 4-5l2 1h4l2-1c2-1 4 1 4 5 0 6-3 10-8 10s-8-4-8-10z"/><path d="M8 12l2.5 1M16 12l-2.5 1"/>' },
+  /* Classic / Fierce Series */
+  { id: "classic_tabby",   group: "classic", name: "Fierce Tabby",   sub: "Classic wild look", svg: '<path d="M4 10V3l5 4h6l5-4v7l-2 6-6 5-6-5-2-6z"/><path d="M8 11l3 1.5M16 11l-3 1.5"/>' },
+  { id: "classic_lynx",    group: "classic", name: "Wild Lynx",      sub: "Sharp cheek ruffs", svg: '<path d="M3 13l2-10 4.5 5h5L19 3l2 10-2 3 2 2-5 1-4 2-4-2-5-1 2-2-2-3z"/><path d="M8 11l3 1M16 11l-3 1"/>' },
+  { id: "classic_siamese", group: "classic", name: "Royal Siamese",  sub: "Angular Oriental",  svg: '<path d="M2 8l1-5 6 5h6l6-5 1 5-4 6-6 7-6-7-4-6z"/><path d="M9 12l2 1M15 12l-2 1"/>' },
+  { id: "classic_kawaii",  group: "classic", name: "Fluffy Kitten",  sub: "Classic plush",     svg: '<path d="M5 10c0-3 1-5 3-5l3 2h2l3-2c2 0 3 2 3 5 1 5-2 10-7 10S4 15 5 10z"/><circle cx="9.5" cy="12" r="1.8"/><circle cx="14.5" cy="12" r="1.8"/>' },
+  { id: "classic_cyber",   group: "classic", name: "Cyber Mecha",    sub: "Armored visor HUD", svg: '<polygon points="3,10 5,3 10,7 14,7 19,3 21,10 16,20 12,21 8,20"/><path d="M7 11h4v2H7zM13 11h4v2h-4z"/>' },
+  { id: "classic_panther", group: "classic", name: "Shadow Panther", sub: "Fierce big-cat",    svg: '<path d="M4 10c0-4 2-6 4-5l2 1h4l2-1c2-1 4 1 4 5l-1 6-7 5-7-5-1-6z"/><path d="M7.5 11.5l3 1.2M16.5 11.5l-3 1.2"/>' }
 ];
 const BREED_LABEL = Object.fromEntries(CAT_BREEDS.map(b => [b.id, b.name]));
 
@@ -953,7 +1034,7 @@ function syncUI() {
   document.getElementById("section-cat").classList.toggle("active", isCatMode);
 
   const curStyle = draft.cat_style || "tabby";
-  document.querySelectorAll("#cat-breeds .breed-card").forEach(b => {
+  document.querySelectorAll(".breed-card").forEach(b => {
     b.classList.toggle("active", b.dataset.breed === curStyle);
   });
   document.querySelectorAll("#normal-eyes .eye-btn").forEach(b => {
@@ -1041,6 +1122,89 @@ function renderStatus(st) {
   if (typeof st.autostart === "boolean") {
     document.getElementById("autostart").checked = st.autostart;
   }
+  if (st.version) {
+    document.getElementById("app-ver").textContent = "v" + st.version;
+    document.getElementById("upd-badge").textContent = "v" + st.version;
+  }
+}
+
+let latestUpdateInfo = null;
+
+async function checkForUpdates(silent = false) {
+  const statusEl = document.getElementById("upd-status");
+  const notesEl = document.getElementById("upd-notes");
+  const installBtn = document.getElementById("btn-install-update");
+  const topBtn = document.getElementById("btn-top-update");
+  const checkBtn = document.getElementById("btn-check-update");
+  if (!silent) {
+    checkBtn.disabled = true;
+    checkBtn.textContent = "Checking...";
+    statusEl.innerHTML = "Checking GitHub Releases...";
+  }
+  try {
+    const res = await fetch("/api/update/check");
+    const data = await res.json();
+    latestUpdateInfo = data;
+    if (!data.ok) {
+      if (!silent) statusEl.innerHTML = `Could not check updates: <b>${data.error || "offline"}</b>`;
+      return;
+    }
+    if (data.update_available) {
+      statusEl.innerHTML = `New version <b style="color:#38bdf8">v${data.latest_version}</b> available! (Installed: v${data.current_version})`;
+      if (data.notes) { notesEl.textContent = data.notes; notesEl.classList.add("show"); }
+      installBtn.style.display = "inline-flex";
+      installBtn.textContent = `Update to v${data.latest_version}`;
+      topBtn.textContent = `Update v${data.latest_version}`;
+      topBtn.classList.add("show");
+      if (!silent) toast(`Update v${data.latest_version} is available!`);
+    } else {
+      statusEl.innerHTML = `You are up to date! (<b>v${data.current_version}</b>)`;
+      notesEl.classList.remove("show");
+      installBtn.style.display = data.download_url ? "inline-flex" : "none";
+      installBtn.textContent = "Reinstall Latest";
+      topBtn.classList.remove("show");
+      if (!silent) toast(`Already on latest version v${data.current_version}.`);
+    }
+  } catch (e) {
+    if (!silent) statusEl.innerHTML = "Update check failed (network error).";
+  } finally {
+    if (!silent) {
+      checkBtn.disabled = false;
+      checkBtn.textContent = "Check for Updates";
+    }
+  }
+}
+
+async function installUpdateNow() {
+  const ov = document.getElementById("update-overlay");
+  const ovTitle = document.getElementById("update-overlay-title");
+  const ovSub = document.getElementById("update-overlay-sub");
+  const ver = (latestUpdateInfo && latestUpdateInfo.latest_version) || "latest";
+  ovTitle.textContent = `Downloading v${ver}...`;
+  ovSub.textContent = "Please wait — GazeDesk will close and relaunch automatically.";
+  ov.classList.add("show");
+  try {
+    const res = await fetch("/api/update/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        download_url: (latestUpdateInfo && latestUpdateInfo.download_url) || "",
+        version: ver
+      })
+    });
+    const data = await res.json();
+    if (data.ok) {
+      ovTitle.textContent = `Updating to v${data.version || ver}...`;
+      ovSub.textContent = "Restarting GazeDesk and your live wallpaper now!";
+      setTimeout(() => { try { window.close(); } catch {} }, 1200);
+    } else {
+      ov.classList.remove("show");
+      toast("Update failed: " + (data.error || "unknown error"));
+    }
+  } catch {
+    ov.classList.remove("show");
+    toast("Update download failed.");
+  }
 }
 
 async function applyWallpaper(silent = false) {
@@ -1126,8 +1290,9 @@ async function init() {
     };
   });
 
-  /* 6 Cat Breed Cards */
-  const breedsEl = document.getElementById("cat-breeds");
+  /* 12 Cat Breed Cards (6 Cozy & Alive + 6 Classic / Fierce) */
+  const cozyEl = document.getElementById("cat-breeds-cozy");
+  const classicEl = document.getElementById("cat-breeds-classic");
   for (const br of CAT_BREEDS) {
     const b = document.createElement("button");
     b.type = "button";
@@ -1135,7 +1300,7 @@ async function init() {
     b.dataset.breed = br.id;
     b.innerHTML = `<span class="breed-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">${br.svg}</svg></span><span class="breed-meta"><span class="breed-name">${br.name}</span><span class="breed-sub">${br.sub}</span></span>`;
     b.onclick = () => updateDraft({ mode: "cat", cat_style: br.id }, true);
-    breedsEl.append(b);
+    (br.group === "classic" ? classicEl : cozyEl).append(b);
   }
 
   const normalEl = document.getElementById("normal-eyes");
@@ -1221,6 +1386,9 @@ async function init() {
 
   document.getElementById("btn-apply").onclick = () => applyWallpaper(false);
   document.getElementById("btn-stop").onclick = stopWallpaper;
+  document.getElementById("btn-check-update").onclick = () => checkForUpdates(false);
+  document.getElementById("btn-install-update").onclick = installUpdateNow;
+  document.getElementById("btn-top-update").onclick = installUpdateNow;
   document.getElementById("autostart").onchange = async e => {
     const res = await fetch("/api/autostart", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ enabled: e.target.checked }) });
     if (res.ok) toast((await res.json()).autostart ? "Start on login enabled." : "Start on login disabled.");
@@ -1248,6 +1416,7 @@ async function init() {
   await checkExistingBgImage();
   syncUI();
   pushPreviewNow();
+  checkForUpdates(true);
   setInterval(async () => {
     try { renderStatus(await fetch("/api/status").then(r => r.json())); } catch {}
   }, 3000);

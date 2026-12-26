@@ -10,7 +10,7 @@ main{z-index:2}</style></head><body><div id="bg-photo"></div><div id="bg-dim"></
 <script>
 'use strict';
 const EYE_NAMES=["carmine","tawny","prism","hazel","verdigris","vesper","cinder","nacre","glacier","solstice","cat"];
-const CAT_STYLES=["tabby","lynx","siamese","kawaii","cyber","panther"];
+const CAT_STYLES=["tabby","lynx","siamese","kawaii","cyber","panther","classic_tabby","classic_lynx","classic_siamese","classic_kawaii","classic_cyber","classic_panther"];
 const urlParams=new URLSearchParams(location.search);
 let variant=Math.max(0,Math.min(10,Number(urlParams.get("eye") ?? window.frameElement?.dataset.eye ?? 0)||0));
 let feline=variant===1, mechanical=variant===2, human=variant===3, isCat=variant===10;
@@ -158,9 +158,9 @@ for(let j=0;j<atlasSize;j++)for(let i=0;i<atlasSize;i++){
 }
 }
 rebuildAtlas();
-for(let i=0;i<cols;i++){const X=(i+.5)*1300/cols;upperMargin[i]=curve(X,1);bottom[i]=curve(X,2)}
+for(let i=0;i<cols;i++){const X=(i+.5)*1300/cols,Xk=651+(X-651)*1.20;upperMargin[i]=385+(curve(Xk,1)-385)/1.20;bottom[i]=385+(curve(Xk,2)-385)/1.20}
 for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
- const X=(i+.5)*1300/cols,Y=(j+.5)*795/rows,nx=(X-651)/740,ny=(Y-385)/740;
+ const X=(i+.5)*1300/cols,Y=(j+.5)*795/rows,nx=(X-651)/617,ny=(Y-385)/617;
  grid.push({nx,ny,nz:Math.sqrt(Math.max(.003,1-nx*nx-ny*ny)),Y,grain:hash(i,j),idx:j*cols+i})
 }
 let yaw=0,pitch=0,vy=0,vp=0,targetX=0,targetY=0,pupil=.195,pupilSpeed=0,endDilation=-1,blinkStart=-2000,blinkFrom=0,nextBlink=performance.now()+3500,last=performance.now(),lastInput=-10000,shock=-10000;
@@ -326,8 +326,7 @@ function catSdTri(px,py,ax,ay,bx,by,cx,cy){
  const sg=Math.min(s*(v0x*e0y-v0y*e0x),s*(v1x*e1y-v1y*e1x),s*(v2x*e2y-v2y*e2x));
  return -Math.sqrt(d)*(sg>=0?1:-1);
 }
-function renderCatFaceFrame(t){
- const st=catStyle;
+function renderCatFaceClassic(t,st){
  const useRegions=Boolean(variant||(customPalette&&customPalette.enabled));
  const shut=clamp(1-(1-blinkAmount(t))*(1-secret.lid));
  const squint=effects.squint?.38:0;
@@ -549,6 +548,230 @@ function renderCatFaceFrame(t){
  g.putImageData(frame,0,0);
  canvas.style.transform='translate('+(-lightX*4).toFixed(2)+'px,'+(-lightY*3).toFixed(2)+'px)';
 }
+function renderCatFaceFrame(t){
+ const st=catStyle;
+ if(st>=6&&st<12){renderCatFaceClassic(t,st-6);return}
+ const useRegions=Boolean(variant||(customPalette&&customPalette.enabled));
+ const shut=clamp(1-(1-blinkAmount(t))*(1-secret.lid));
+ const squint=effects.squint?.36:0;
+ const breath=.008*Math.sin(t*.0017);
+ const twRPhase=(t*.00029)%1,twLPhase=(t*.00021+.47)%1;
+ const earTwR=twRPhase<.065?Math.sin(Math.PI*(twRPhase/.065))*.024:0;
+ const earTwL=twLPhase<.055?Math.sin(Math.PI*(twLPhase/.055))*.018:0;
+ const roll=yaw*.135+.014*Math.sin(t*.00095),rcos=Math.cos(roll),rsin=Math.sin(roll);
+ const hxOff=yaw*.125,hyOff=pitch*.095+breath*.65,gazeX=yaw*.052,gazeY=pitch*.038;
+ const pOpen=clamp((pupil-.175)/.145);
+ const slitW=(st===3||st===5)?mix(.050,.072,pOpen):(st===4?mix(.026,.054,pOpen):mix(.028,.058,pOpen));
+ const slitH=(st===3||st===5)?mix(.062,.076,pOpen):(st===4?mix(.054,.064,pOpen):mix(.056,.066,pOpen));
+ const slitPw=(st===3||st===5)?1.92:(st===4?mix(1.25,1.85,pOpen):mix(1.15,1.85,pOpen));
+ const ringAge=(t-studio.ring)/1180,ringSin=(ringAge>0&&ringAge<1)?Math.sin(Math.PI*ringAge):0;
+ const sweepAge=(t-effects.sweep)/1300,sweepSin=(sweepAge>=0&&sweepAge<1)?Math.sin(Math.PI*sweepAge)*.45:0;
+ const haloPulse=effects.halo?(.16+.08*Math.sin(t*.0022)):0;
+ const orbX=effects.orbit?.040*Math.cos(t*.0020):0,orbY=effects.orbit?.030*Math.sin(t*.0020):0;
+ const lampX=studio.light*targetX*.35,lampY=studio.light*targetY*.25;
+ const alphaMask=bgImageEnabled;
+ const bustW=st===1?.44:(st===2?.31:(st===3?.38:.36));
+ for(let j=0;j<rows;j++){
+  const v=(j+.5)/rows,rawPy=v-.50;
+  const bustFade=1-smooth((rawPy-.30)/.20);
+  for(let i=0;i<cols;i++){
+   const u=(i+.5)/cols,rawPx=(u-.50)*1.646,grain=grid[j*cols+i].grain;
+   const bx=rawPx-hxOff*.32,by=rawPy-.34-breath*.8;
+   const dBust=(Math.hypot(bx/bustW,(by-.14)/.30)-1)*.28;
+   const rx0=rawPx,ry0=rawPy-.02;
+   const px=rx0*rcos+ry0*rsin,py=-rx0*rsin+ry0*rcos+.02;
+   const exP=px-hxOff*.55,eyP=py-hyOff*.55,hxP=px-hxOff*.90,hyP=py-hyOff*.90;
+   const ixP=px-hxOff*1.18,iyP=py-hyOff*1.18,sxP=px-hxOff*1.48,syP=py-hyOff*1.42;
+   const axE=Math.abs(exP),axH=Math.abs(hxP),axS=Math.abs(sxP);
+   const tw=exP>0?earTwR:earTwL;
+   let dEar,dInEar,dHead,dTuft=1;
+   if(st===1){
+    dEar=catSdTri(axE,eyP,.125,-.215,.340,-.105,.320+tw,-.400+tw*.6)-.022;
+    dInEar=catSdTri(axE,eyP,.165,-.212,.305,-.135,.298+tw,-.345+tw*.6)-.012;
+    dTuft=catSdTri(axE,eyP,.298+tw,-.395+tw*.6,.342+tw,-.395+tw*.6,.335+tw*1.3,-.468+tw*.8)-.006;
+    const dCran=(Math.hypot(hxP/.325,(hyP+.030)/.245)-1)*.26;
+    const dRuff=(Math.hypot((axH-.190)/.255,(hyP-.095)/.155)-1)*.20;
+    const dChin=(Math.hypot(sxP/.185,(syP-.155)/.165)-1)*.18;
+    dHead=catSmin(catSmin(catSmin(dCran,dRuff,.085),dChin,.075),catSmin(dEar,dTuft,.022),.038);
+   }else if(st===2){
+    dEar=catSdTri(axE,eyP,.115,-.205,.365,-.075,.395+tw,-.395+tw*.6)-.024;
+    dInEar=catSdTri(axE,eyP,.155,-.200,.330,-.110,.358+tw,-.340+tw*.6)-.014;
+    const dCran=(Math.hypot(hxP/.295,(hyP+.040)/.245)-1)*.25;
+    const dCheek=(Math.hypot((axH-.110)/.220,(hyP-.045)/.185)-1)*.21;
+    const dChin=(Math.hypot(sxP/.145,(syP-.155)/.170)-1)*.17;
+    dHead=catSmin(catSmin(catSmin(dCran,dCheek,.075),dChin,.075),dEar,.036);
+   }else if(st===3){
+    dEar=catSdTri(axE,eyP,.140,-.215,.335,-.100,.285+tw,-.325+tw*.5)-.036;
+    dInEar=catSdTri(axE,eyP,.175,-.210,.300,-.132,.272+tw,-.288+tw*.5)-.018;
+    const dCran=(Math.hypot(hxP/.355,(hyP+.015)/.265)-1)*.28;
+    const dCheek=(Math.hypot((axH-.155)/.265,(hyP-.075)/.195)-1)*.22;
+    const dChin=(Math.hypot(sxP/.200,(syP-.135)/.160)-1)*.18;
+    dHead=catSmin(catSmin(catSmin(dCran,dCheek,.105),dChin,.085),dEar,.046);
+   }else if(st===4){
+    dEar=catSdTri(axE,eyP,.125,-.210,.355,-.095,.340+tw,-.390+tw*.5)-.020;
+    dInEar=catSdTri(axE,eyP,.170,-.205,.315,-.125,.318+tw,-.335+tw*.5)-.010;
+    const dCran=(Math.hypot(hxP/.335,(hyP+.030)/.245)-1)*.26;
+    const dCheek=(Math.hypot((axH-.140)/.245,(hyP-.060)/.180)-1)*.21;
+    const dChin=(Math.hypot(sxP/.170,(syP-.145)/.155)-1)*.17;
+    dHead=catSmin(catSmin(catSmin(dCran,dCheek,.075),dChin,.070),dEar,.032);
+   }else if(st===5){
+    dEar=catSdTri(axE,eyP,.120,-.210,.345,-.095,.315+tw,-.395+tw*.6)-.028;
+    dInEar=catSdTri(axE,eyP,.165,-.205,.305,-.130,.295+tw,-.338+tw*.6)-.014;
+    const dCran=(Math.hypot(hxP/.340,(hyP+.020)/.255)-1)*.27;
+    const dCheek=(Math.hypot((axH-.145)/.255,(hyP-.070)/.190)-1)*.22;
+    const dChin=(Math.hypot(sxP/.185,(syP-.140)/.160)-1)*.18;
+    dHead=catSmin(catSmin(catSmin(dCran,dCheek,.095),dChin,.080),dEar,.042);
+   }else{
+    dEar=catSdTri(axE,eyP,.128,-.215,.340,-.102,.312+tw,-.375+tw*.6)-.026;
+    dInEar=catSdTri(axE,eyP,.168,-.212,.305,-.135,.292+tw,-.325+tw*.6)-.014;
+    const dCran=(Math.hypot(hxP/.335,(hyP+.025)/.250)-1)*.27;
+    const dCheek=(Math.hypot((axH-.142)/.260,(hyP-.072)/.190)-1)*.22;
+    const dChin=(Math.hypot(sxP/.182,(syP-.150)/.168)-1)*.18;
+    dHead=catSmin(catSmin(catSmin(dCran,dCheek,.090),dChin,.075),dEar,.040);
+   }
+   const dTotal=catSmin(dHead,dBust,.055);
+   const ang=Math.atan2(hyP,hxP),furN=noise(Math.cos(ang)*20+hxP*10,Math.sin(ang)*20+hyP*10);
+   const tuftAmp=st===4?.005:((st===1||st===3)?.024:.016);
+   const furTuft=(furN-.5)*tuftAmp;
+   const headCov=smooth(-(dHead+furTuft)/.028);
+   const bustCov=smooth(-(dTotal+furTuft)/.032)*(rawPy>.24?bustFade:1);
+   const bodyCov=Math.max(headCov,bustCov);
+   let l=0,h=.25,alphaCov=bodyCov,region=0;
+   if(bodyCov>.005){
+    const nzH=Math.sqrt(clamp(1-(hxP*hxP*2.2+hyP*hyP*2.8)));
+    const furSilk=.5+.5*Math.sin(ang*34+furN*3.8+Math.hypot(hxP,hyP)*22);
+    const lightD=Math.exp(-(Math.pow(hxP+.08-lampX,2)+Math.pow(hyP+.16-lampY,2))*3.2);
+    const rimGlow=Math.exp(-Math.pow((dTotal+.016)/.030,2))*(st===5?.52:(st===4?.44:.26));
+    const neckSh=(headCov<.85&&rawPy>.18)?(1-.35*Math.exp(-Math.pow((dHead-.02)/.045,2))):1;
+    const chestBib=rawPy>.22?Math.exp(-(Math.pow(bx/.15,2)+Math.pow((rawPy-.36)/.13,2))):0;
+    let stripe=0,baseL=0;
+    if(st===1){
+     const spN=noise(hxP*14+2.1,hyP*14-1.3);
+     stripe=smooth((spN-.64)/.16)*.42;
+     if(dTuft<.010&&eyP<-.36)stripe=.72;
+     const rHl=smooth((axH-.20)/.14)*smooth((.24-Math.abs(hyP-.10))/.12)*.20;
+     baseL=(.34+.36*nzH+.14*furSilk+.08*grain+rHl)*(.82+.22*lightD)*(1-.48*stripe);
+    }else if(st===2){
+     const mD=Math.hypot(sxP/.205,(syP-.045)/.165);
+     const fM=1-smooth((mD-.55)/.58),eM=(dEar<.025&&eyP<-.14)?smooth((-eyP-.14)/.18):0;
+     stripe=clamp(fM*.64+eM*.62);
+     baseL=(.48+.32*nzH+.10*furSilk+.06*grain)*(.84+.20*lightD)*(1-.54*stripe);
+    }else if(st===3){
+     const blush=Math.exp(-(Math.pow((axS-.205)/.068,2)+Math.pow((syP-.088)/.040,2)));
+     baseL=clamp((.40+.36*nzH+.12*furSilk+.06*grain)*(.85+.20*lightD)+.20*blush);
+    }else if(st===4){
+     const scan=.95+.05*Math.sin(j*1.8+t*.004);
+     const cGl=(axH>.19&&axH<.33)?Math.exp(-Math.pow((hyP-(.07+(axH-.19)*.25))/.011,2)):0;
+     const bGl=(hyP<-.14&&hyP>-.23)?Math.exp(-Math.pow((axH-(-hyP-.14)*.65)/.012,2)):0;
+     const colGl=(rawPy>.26&&rawPy<.34&&Math.abs(bx)<.18)?Math.exp(-Math.pow((rawPy-.295-bx*bx*.9)/.011,2)):0;
+     const gl=clamp(cGl*.85+bGl+colGl);
+     baseL=(.28+.36*nzH+.06*grain)*scan*(.84+.22*lightD);
+     if(gl>.15){baseL=clamp(baseL+gl*.62);if(gl>.42&&useRegions)region=1}
+    }else if(st===5){
+     baseL=(.14+.24*nzH+.10*furSilk+.05*grain)*(.80+.26*lightD);stripe=.52;
+    }else{
+     if(hyP<-.10&&axH<.21){
+      const m1=Math.exp(-Math.pow(axH/.022,2)),m2=Math.exp(-Math.pow((axH-(.068+(-hyP-.10)*.14))/.024,2)),m3=Math.exp(-Math.pow((axH-(.138+(-hyP-.10)*.20))/.026,2));
+      stripe=clamp((m1*.72+m2*.76+m3*.64)*smooth((-hyP-.10)/.05)*smooth((.25+hyP)/.06));
+     }
+     if(axH>.19&&hyP>-.02&&hyP<.19){
+      const cs1=Math.exp(-Math.pow((hyP-(.035+(axH-.19)*.14))/.022,2)),cs2=Math.exp(-Math.pow((hyP-(.115+(axH-.19)*.16))/.022,2));
+      stripe=Math.max(stripe,clamp((cs1*.70+cs2*.62)*smooth((axH-.19)/.06)));
+     }
+     baseL=(.32+.36*nzH+.14*furSilk+.08*grain)*(.82+.22*lightD)*(1-.48*stripe);
+    }
+    const padG=(st===2||st===4)?.08:(st===5?.10:.24);
+    const mPad=Math.exp(-(Math.pow((axS-.055)/.072,2)+Math.pow((syP-.150)/.054,2)));
+    const chinHl=Math.exp(-(Math.pow(sxP/.085,2)+Math.pow((syP-.215)/.048,2)));
+    baseL=clamp((baseL+padG*mPad+(padG*.55)*chinHl+(st===5?.08:.22)*chestBib)*neckSh+rimGlow);
+    h=clamp(.22+.48*stripe+.14*(1-furSilk)-.22*mPad-.25*rimGlow);
+    if(dEar<.018&&eyP<-.10&&dInEar<0){
+     const inCov=smooth(-dInEar/.022),fluff=.5+.5*Math.sin(axE*62+eyP*30+furN*3);
+     const inL=st===4?(.58+.28*Math.exp(-Math.pow((axE-.25)/.05,2))):((st===5?.26:.42)+.24*fluff);
+     baseL=mix(baseL,inL,inCov*.80);h=mix(h,st===4?.10:.25,inCov);if(inCov>.35&&useRegions)region=st===4?1:2;
+    }
+    l=baseL*bodyCov;
+    if(headCov>.15){
+     const nw=(st===3||st===5)?.030:.038,ny0=st===3?.102:.096,ny1=st===3?.128:.130;
+     const dNose=catSdTri(sxP,syP,-nw,ny0,nw,ny0,0,ny1)-.010;
+     if(dNose<.010){
+      const nCov=smooth((.004-dNose)/.010),nGl=Math.exp(-(Math.pow((sxP+.008)/.018,2)+Math.pow((syP-ny0-.004)/.010,2)));
+      l=mix(l,clamp((st===4?.55:.32)+.52*nGl),nCov);h=mix(h,.35-.25*nGl,nCov);if(nCov>.35&&useRegions)region=st===4?1:2;
+     }
+     if(syP>.126&&syP<.215&&axS<.118){
+      const mw=st===3?.100:.088,phil=syP<.168?Math.exp(-Math.pow(axS/.007,2)):0,tM=clamp(axS/mw);
+      const my=.178-.022*Math.cos(tM*Math.PI*1.35)-.012*tM*tM;
+      l*=1-.68*clamp(phil*.75+Math.exp(-Math.pow((syP-my)/.0075,2))*smooth((mw+.010-axS)/.022)*.85);
+     }
+     const eyeSide=ixP>=0?1:-1,eyeSep=st===3?.155:(st===2?.148:.160),eyeY0=(st===3||st===5)?-.008:-.020;
+     const exL=ixP-eyeSide*eyeSep,eyL=iyP-eyeY0;
+     const tK=(st===3||st===5)?.07:(st===2?.20:(st===1?.18:.13));
+     const tS=tK*eyeSide,tC=Math.sqrt(1-tK*tK),rx=exL*tC+eyL*tS,ry=-exL*tS+eyL*tC;
+     const ew=(st===3||st===5)?.118:.112;
+     const eh=(st===3?.098:(st===5?.090:(st===1?.068:.076)))*(1-.34*squint)*(1+breath*1.2),nxE=rx/ew;
+     if(Math.abs(nxE)<1.18&&Math.abs(ry)<.140){
+      const archX=clamp(1-nxE*nxE),openH=eh*Math.pow(archX,(st===3||st===5)?.56:.66)*(1-shut);
+      const lTop=-openH,lBot=openH*.88-.008*(1-archX);
+      if(Math.abs(nxE)<1&&ry>=lTop&&ry<=lBot&&openH>.002){
+       if(useRegions)region=1;
+       const gx=rx-gazeX,gy=ry-gazeY,ir=Math.hypot(gx,gy),ia=Math.atan2(gy,gx);
+       const iFine=noise(Math.cos(ia)*32+ir*14,Math.sin(ia)*32+ir*14);
+       const spokes=.5+.5*Math.sin(34*ia+1.6*Math.sin(ia*7)+ir*22);
+       const vEP=(ry-lTop)/(lBot-lTop+.001);
+       const uCast=.48+.52*smooth(vEP/.42);
+       const lCaust=Math.exp(-Math.pow((vEP-.78)/.24,2))*Math.exp(-Math.pow(gx/.075,2))*(.38+.18*studio.dark);
+       const limbal=smooth((ir-(st===3?.086:.074))/.022);
+       l=clamp(((.38+.26*iFine+.20*spokes+.06*grain)*uCast+lCaust)*(1-.52*limbal));
+       h=clamp(.16+.44*(1-iFine)+.28*limbal-.36*lCaust);
+       if(st===4)l=clamp(l+Math.exp(-Math.abs(ir-.052)*130)*.42);
+       if(haloPulse>0)l=clamp(l+haloPulse*Math.exp(-Math.abs(ir-.062)*85));
+       if(ringSin>0){const rc=1-Math.abs(ir-ringAge*.11-.008)/.010;if(rc>0)l=clamp(l+.45*rc*ringSin)}
+       if(effects.orbit){const od=Math.hypot(gx-orbX,gy-orbY);l=clamp(l+.80*Math.exp(-od*od*4500))}
+       const pD=Math.sqrt(Math.pow(Math.abs(gx)/slitW,slitPw)+Math.pow(Math.abs(gy)/slitH,2));
+       if(pD<1.10){const pCov=smooth((pD-.90)/.20);l=mix(.025+(secret.fog>.001?secret.fog*.65:0),l,pCov);h=mix(.14,h,pCov)}
+       const gl=Math.exp(-((gx+.028)*(gx+.028)+(gy+.024)*(gy+.024))*((st===3||st===5)?1450:2400));
+       const gl2=.72*Math.exp(-((gx-.028)*(gx-.028)+(gy-.024)*(gy-.024))*4600);
+       const gl3=(st===3||st===5)?.55*Math.exp(-((gx+.006)*(gx+.006)+(gy-.036)*(gy-.036))*5800):0;
+       l=clamp(l+gl+gl2+gl3);if(gl>.22||gl2>.22||gl3>.22)h*=.10;
+      }else if(ry<lTop){
+       const ex=Math.abs(nxE)>1?((Math.abs(nxE)-1)*ew):0;
+       l*=1-.68*(1-smooth(Math.hypot(ex,lTop-ry)/.013));
+      }else{
+       const ex=Math.abs(nxE)>1?((Math.abs(nxE)-1)*ew):0;
+       l*=1-.30*(1-smooth(Math.hypot(ex,ry-lBot)/.009));
+      }
+     }
+    }
+   }
+   if(axS>.095&&axS<.66&&syP>.06&&syP<.32){
+    const wt=(axS-.095)/.54;
+    for(let w=0;w<3;w++){
+     const wy=.136+w*.020+(-.022+w*.034)*wt+((st===4?.004:.024)+w*(st===4?.004:.012))*wt*wt+.005*Math.sin(t*.0022+w*1.5+(sxP>0?0:2.1))*wt;
+     const wd=Math.abs(syP-wy),mLen=(st===3?.72:.90)-.08*Math.abs(w-1);
+     if(wt<mLen&&wd<.0065){
+      const wh=(1-wd/.0065)*(1-wt/mLen)*smooth(wt/.08),wl=.50+.48*wh;
+      if(wl>l){l=wl;h=.06;if(useRegions)region=st===4?1:2}
+      if(wh>alphaCov)alphaCov=wh;
+     }
+    }
+   }
+   if(sweepSin>0&&bodyCov>.1)l=clamp(l+sweepSin*Math.exp(-Math.abs(hxP+.34*hyP-(sweepAge*1.8-.9))*9));
+   if(effects.etch)l=clamp((l-.23)*1.85+grain*.08);
+   l*=1-.22*studio.dark*(region===1?0:1);l=clamp(l);
+   const ch=clamp(Math.round(l*13+grain*3+(l>.55?2:0)),0,chars.length-1),hi=Math.round(clamp(h)*(hues-1)),li=Math.round(l*(levels-1));
+   const effRegion=useRegions?region:0;const tile=tiles[((effRegion*chars.length+ch)*hues+hi)*levels+li];
+   let dest=j*gh*W+i*gw,src=0;
+   if(alphaMask){
+    const aByte=(Math.round(clamp(alphaCov*1.12)*255)<<24)>>>0;
+    for(let y=0;y<gh;y++,dest+=W){for(let x=0;x<gw;x++)pix[dest+x]=(tile[src++]&0x00FFFFFF)|aByte}
+   }else{
+    for(let y=0;y<gh;y++,dest+=W){for(let x=0;x<gw;x++)pix[dest+x]=tile[src++]}
+   }
+  }
+ }
+ g.putImageData(frame,0,0);
+ canvas.style.transform='translate('+(-lightX*4).toFixed(2)+'px,'+(-lightY*3).toFixed(2)+'px)';
+}
 function draw(t){
  if(wpFps<60 && (t-wpLastDraw)<(1000/wpFps - 1.5)){requestAnimationFrame(draw);return}
  wpLastDraw=t;
@@ -594,16 +817,23 @@ function draw(t){
   A[i]=mix(a+follow+tilt-gap*(openingPulse+breath)*arch,meet,shut);
   B[i]=mix(b+follow*.30+tilt*.46+gap*openingPulse*.36*arch,meet,shut)
  }
- const hx=651+740*Math.sin(lightX)*cp*.62-17,hy=385+740*Math.sin(lightY)*.62-17;
+ const hx=651+617*Math.sin(lightX)*cp*.62-14,hy=385+617*Math.sin(lightY)*.62-14;
  const waveAge=(pulseAge-120)/630,wave=waveAge>0&&waveAge<1?Math.sin(Math.PI*waveAge):0;
  for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
   const cell=grid[j*cols+i],{nx,ny,nz,Y,grain}=cell,a=A[i],b=B[i];let l,h,region=0;
   if(Y<a||Y>b||b-a<1){
    const upper=Y<(a+b)/2,edge=upper?a:b,orig=upper?upperMargin[i]:bottom[i],dist=Math.abs(Y-edge);
+   const cornerW=smooth((bottom[i]-upperMargin[i])/32);
    const shift=(orig-edge)*(upper?smooth(Y/Math.max(1,edge)):smooth((795-Y)/Math.max(1,795-edge)));
-   const sourceY=clamp((Y+shift+(upper?-15:15))/795*rows-.5,0,rows-1),y0=Math.floor(sourceY),fy=sourceY-y0,p0=(y0*cols+i)*2,p1=(Math.min(rows-1,y0+1)*cols+i)*2;
+   const Xpx=(i+.5)*1300/cols,sxSrc=clamp(Math.floor((651+(Xpx-651)*1.20)/1300*cols-.5),0,cols-1);
+   const sourceY=clamp((385+(Y+shift-385)*1.20+(upper?-15:15))/795*rows-.5,0,rows-1),y0=Math.floor(sourceY),fy=sourceY-y0,p0=(y0*cols+sxSrc)*2,p1=(Math.min(rows-1,y0+1)*cols+sxSrc)*2;
    const r=mix(skin[p0],skin[p1],fy),g=mix(skin[p0+1],skin[p1+1],fy);
-   l=clamp((r*.68+g*.32)/147)*( .85+grain*.25);h=clamp((r-g)/Math.max(8,r)*1.95);
+   l=clamp((r*.68+g*.32)/142)*(.86+grain*.24);h=clamp((r-g)/Math.max(8,r)*1.95);
+   const lidGlow=.13*Math.exp(-dist/78)*(.35+.65*cornerW);
+   const crease=(upper&&cornerW>.05)?Math.exp(-Math.pow((dist-38)/11,2))*cornerW:0;
+   const browHl=(upper&&cornerW>.05)?.14*Math.exp(-Math.pow((dist-58)/24,2))*cornerW:0;
+   const lowHl=(!upper&&cornerW>.05)?.11*Math.exp(-Math.pow((dist-22)/22,2))*cornerW:0;
+   l=clamp((l+lidGlow+browHl+lowHl)*(1-.34*crease));
    if(human){l=clamp(.27+.67*l+.13*grain+.07*Math.sin(dist*.17)*Math.exp(-dist/44));h=.31+.55*h}
    if(feline){l=clamp(l+.15*(.5+.5*Math.sin(i*.53+j*.88+3*grain)))}
    if(isCat){
@@ -633,9 +863,9 @@ function draw(t){
       }
      }
     }
-    l*=.32+.68*smooth(dist/14);
+    l*=mix(1,.32+.68*smooth(dist/14),cornerW);
    }else{
-    l*=.24+.76*smooth(dist/19);
+    l*=mix(1,.22+.78*smooth(dist/18),cornerW);
    }
   }else{
    const xx=cy*nx-sy*nz,zz=sy*nx+cy*nz,yy=cp*ny-sp*zz,front=sp*ny+cp*zz,r=Math.hypot(xx,yy);
@@ -664,10 +894,17 @@ function draw(t){
    const age=(t-studio.ring)/1180;
    if(age>0&&age<1){const crest=Math.max(0,1-Math.abs(r-age*.77-.025)/.023);l+=.36*crest*Math.sin(age*Math.PI);h+=crest*.28}
    l*=1-.29*studio.dark;h=Math.min(1,h+studio.dark*.16);
-   const lx=studio.light*targetX*270,ly=studio.light*targetY*210;
-   const dx=(nx*740+651-hx-lx+(isCat?78:0))/21,dy=(Y-hy-ly+(isCat?86:0))/22;
+   const lx=studio.light*targetX*230,ly=studio.light*targetY*180;
+   if(front>0&&r>pupil*1.05&&r<(isCat?.550:.452)*.96){
+    const cDx=(nx*617+651-(1302-hx)+lx*.5)/72,cDy=(Y-(770-hy)+ly*.5)/64;
+    const caust=.26*Math.exp(-.85*(cDx*cDx+cDy*cDy));
+    l=clamp(l+caust);h=clamp(h-caust*.35);
+   }
+   const dx=(nx*617+651-hx-lx+(isCat?65:0))/18,dy=(Y-hy-ly+(isCat?72:0))/19;
    if(studio.light>.005)l+=studio.light*.30*Math.exp(-.053*(dx*dx+dy*dy));
-   l+=.98*Math.exp(-1.65*(dx*dx+dy*dy));if(Math.abs(dx)+Math.abs(dy)<2.2)h*=.12;
+   l+=1.0*Math.exp(-1.60*(dx*dx+dy*dy));
+   const dx2=dx+4.2,dy2=dy+3.4;l+=.55*Math.exp(-2.6*(dx2*dx2+dy2*dy2));
+   if(Math.abs(dx)+Math.abs(dy)<2.2)h*=.12;
    if(effects.orbit){const dx=xx-orbitX,dy=yy-orbitY;l+=.85*Math.exp(-900*(dx*dx+dy*dy))}
    if(effects.halo&&front>0)l+=.48*Math.exp(-Math.abs(r-.444-.007*Math.sin(t*.002))*125);
    if(cometAge>=0&&cometAge<1&&r<.46){
@@ -691,12 +928,14 @@ function draw(t){
   }
   
   if(effects.etch)l=clamp((l-.23)*1.85+grain*.08);
-  l=clamp(l);const ch=clamp(Math.round(l*13+grain*3+(l>.55?2:0)),0,chars.length-1),hi=Math.round(clamp(h)*(hues-1)),li=Math.round(l*(levels-1));
+  const uE=(i+.5)/cols-.50,vE=(j+.5)/rows-.48,rEll=Math.hypot(uE/.50,vE/.49);
+  const insideAp=(Y>=a&&Y<=b&&b-a>=1);
+  const env=insideAp?1:(1-smooth((rEll-.70)/.30));
+  l=clamp(l*env);
+  const ch=clamp(Math.round(l*13+grain*3+(l>.55?2:0)),0,chars.length-1),hi=Math.round(clamp(h)*(hues-1)),li=Math.round(l*(levels-1));
   const effRegion=(variant||(customPalette&&customPalette.enabled))?region:0;const tile=tiles[((effRegion*chars.length+ch)*hues+hi)*levels+li];let dest=j*gh*W+i*gw,src=0;
   if(bgImageEnabled){
-   const uE=(i+.5)/cols-.50,vE=(j+.5)/rows-.485,rEll=Math.hypot(uE/.42,vE/.36);
-   const aM=(Y>=a&&Y<=b&&b-a>=1)?1:(1-smooth((rEll-.52)/.48));
-   const aByte=(Math.round(clamp(aM)*255)<<24)>>>0;
+   const aByte=(Math.round(clamp(insideAp?1:env)*255)<<24)>>>0;
    for(let y=0;y<gh;y++,dest+=W){for(let x=0;x<gw;x++)pix[dest+x]=(tile[src++]&0x00FFFFFF)|aByte}
   }else{
    for(let y=0;y<gh;y++,dest+=W){for(let x=0;x<gw;x++)pix[dest+x]=tile[src++]}

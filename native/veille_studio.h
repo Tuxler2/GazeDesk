@@ -567,13 +567,420 @@ static void studio_format_status_json(char *out, size_t cap) {
 #endif
     if (running) {
         snprintf(out, cap,
-            "{\"running\":true,\"pid\":%ld,\"engine\":\"native\",\"platform\":\"%s\",\"autostart\":%s}",
-            pid, plat, autostart ? "true" : "false");
+            "{\"running\":true,\"pid\":%ld,\"engine\":\"native\",\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\"}",
+            pid, plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO);
     } else {
         snprintf(out, cap,
-            "{\"running\":false,\"pid\":null,\"engine\":null,\"platform\":\"%s\",\"autostart\":%s}",
-            plat, autostart ? "true" : "false");
+            "{\"running\":false,\"pid\":null,\"engine\":null,\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\"}",
+            plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO);
     }
+}
+
+/* ==================== NATIVE SELF-UPDATER (GITHUB RELEASES) ==================== */
+
+static int ve_compare_semver(const char *a, const char *b) {
+    int a1 = 0, a2 = 0, a3 = 0, b1 = 0, b2 = 0, b3 = 0;
+    if (a && (*a == 'v' || *a == 'V')) a++;
+    if (b && (*b == 'v' || *b == 'V')) b++;
+    if (a) sscanf(a, "%d.%d.%d", &a1, &a2, &a3);
+    if (b) sscanf(b, "%d.%d.%d", &b1, &b2, &b3);
+    if (a1 != b1) return a1 > b1 ? 1 : -1;
+    if (a2 != b2) return a2 > b2 ? 1 : -1;
+    if (a3 != b3) return a3 > b3 ? 1 : -1;
+    return 0;
+}
+
+static bool ve_url_is_trusted_release(const char *url) {
+    if (!url) return false;
+    char prefix1[160];
+    snprintf(prefix1, sizeof(prefix1), "https://github.com/%s/", GAZEDESK_GITHUB_REPO);
+    if (strncmp(url, prefix1, strlen(prefix1)) == 0) return true;
+    if (strncmp(url, "https://objects.githubusercontent.com/", 38) == 0) return true;
+    if (strncmp(url, "https://release-assets.githubusercontent.com/", 45) == 0) return true;
+    return false;
+}
+
+static void ve_json_escape(const char *src, char *dst, size_t cap) {
+    size_t w = 0;
+    if (!dst || cap == 0) return;
+    if (!src) { dst[0] = '\0'; return; }
+    for (size_t i = 0; src[i] && w + 6 < cap; i++) {
+        unsigned char c = (unsigned char)src[i];
+        if (c == '"' || c == '\\') { dst[w++] = '\\'; dst[w++] = (char)c; }
+        else if (c == '\n') { dst[w++] = '\\'; dst[w++] = 'n'; }
+        else if (c == '\r') { continue; }
+        else if (c == '\t') { dst[w++] = ' '; }
+        else if (c < 32) { continue; }
+        else { dst[w++] = (char)c; }
+    }
+    dst[w] = '\0';
+}
+
+#ifdef _WIN32
+static bool studio_https_fetch(const char *url, char **out_mem, size_t *out_len, const char *dst_file, char *err_buf, size_t err_cap) {
+    if (out_mem) *out_mem = NULL;
+    if (out_len) *out_len = 0;
+    wchar_t *wurl = ve_utf8_to_wide(url);
+    if (!wurl) { snprintf(err_buf, err_cap, "Invalid URL"); return false; }
+
+    URL_COMPONENTSW uc;
+    memset(&uc, 0, sizeof(uc));
+    uc.dwStructSize = sizeof(uc);
+    wchar_t host[256] = {0}, path[2048] = {0};
+    uc.lpszHostName = host; uc.dwHostNameLength = 256;
+    uc.lpszUrlPath = path; uc.dwUrlPathLength = 2048;
+    if (!WinHttpCrackUrl(wurl, 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) {
+        free(wurl);
+        snprintf(err_buf, err_cap, "HTTPS URL parse failed");
+        return false;
+    }
+    free(wurl);
+
+    HINTERNET hSess = WinHttpOpen(L"GazeDesk-Updater/2.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
+    if (!hSess) { snprintf(err_buf, err_cap, "WinHttpOpen failed (%lu)", GetLastError()); return false; }
+    WinHttpSetTimeouts(hSess, 10000, 10000, 15000, 60000);
+    DWORD redir = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
+    WinHttpSetOption(hSess, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
+
+    HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTPS_PORT, 0);
+    if (!hConn) {
+        snprintf(err_buf, err_cap, "Connect failed (%lu)", GetLastError());
+        WinHttpCloseHandle(hSess);
+        return false;
+    }
+    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", path[0] ? path : L"/", NULL,
+                                        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    if (!hReq) {
+        snprintf(err_buf, err_cap, "Request open failed (%lu)", GetLastError());
+        WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
+        return false;
+    }
+    WinHttpAddRequestHeaders(hReq, L"Accept: application/vnd.github+json\r\n", (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD);
+
+    bool ok = false;
+    if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+        WinHttpReceiveResponse(hReq, NULL)) {
+        DWORD status = 0, st_sz = sizeof(status);
+        WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &st_sz, WINHTTP_NO_HEADER_INDEX);
+        if (status == 200) {
+            FILE *fp = NULL;
+            char *buf = NULL;
+            size_t cap = 65536, used = 0;
+            size_t limit = dst_file ? (64u * 1024u * 1024u) : (512u * 1024u);
+            if (dst_file) {
+                fp = ve_fopen(dst_file, "wb");
+                if (!fp) snprintf(err_buf, err_cap, "Cannot write staging file");
+            } else {
+                buf = (char *)malloc(cap);
+            }
+            if (fp || buf) {
+                ok = true;
+                BYTE chunk[16384];
+                DWORD got = 0;
+                while (WinHttpReadData(hReq, chunk, sizeof(chunk), &got) && got > 0) {
+                    if (used + got > limit) { ok = false; snprintf(err_buf, err_cap, "Download too large"); break; }
+                    if (fp) {
+                        if (fwrite(chunk, 1, got, fp) != got) { ok = false; snprintf(err_buf, err_cap, "Disk write error"); break; }
+                    } else {
+                        if (used + got + 1 >= cap) {
+                            while (used + got + 1 >= cap) cap *= 2;
+                            char *nb = (char *)realloc(buf, cap);
+                            if (!nb) { ok = false; break; }
+                            buf = nb;
+                        }
+                        memcpy(buf + used, chunk, got);
+                    }
+                    used += got;
+                }
+                if (fp) {
+                    fclose(fp);
+                    if (!ok) ve_unlink(dst_file);
+                } else {
+                    if (ok) { buf[used] = '\0'; *out_mem = buf; if (out_len) *out_len = used; }
+                    else free(buf);
+                }
+            }
+        } else {
+            snprintf(err_buf, err_cap, "GitHub HTTP %lu", (unsigned long)status);
+        }
+    } else {
+        snprintf(err_buf, err_cap, "Network error (%lu)", GetLastError());
+    }
+    WinHttpCloseHandle(hReq);
+    WinHttpCloseHandle(hConn);
+    WinHttpCloseHandle(hSess);
+    return ok;
+}
+#else
+static bool studio_https_fetch(const char *url, char **out_mem, size_t *out_len, const char *dst_file, char *err_buf, size_t err_cap) {
+    if (out_mem) *out_mem = NULL;
+    if (out_len) *out_len = 0;
+    if (dst_file) {
+        pid_t pid = fork();
+        if (pid < 0) { snprintf(err_buf, err_cap, "fork failed"); return false; }
+        if (pid == 0) {
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
+            char *argv[] = {
+                (char *)"curl", (char *)"-fsSL", (char *)"--connect-timeout", (char *)"10",
+                (char *)"--max-time", (char *)"90", (char *)"-A", (char *)"GazeDesk-Updater/2.1",
+                (char *)"-o", (char *)dst_file, (char *)url, NULL
+            };
+            execvp("curl", argv);
+            _exit(127);
+        }
+        int st = 0;
+        waitpid(pid, &st, 0);
+        if (WIFEXITED(st) && WEXITSTATUS(st) == 0) return true;
+        ve_unlink(dst_file);
+        snprintf(err_buf, err_cap, "Download failed (curl exit %d)", WIFEXITED(st) ? WEXITSTATUS(st) : -1);
+        return false;
+    } else {
+        int fds[2];
+        if (pipe(fds) != 0) { snprintf(err_buf, err_cap, "pipe failed"); return false; }
+        pid_t pid = fork();
+        if (pid < 0) { close(fds[0]); close(fds[1]); snprintf(err_buf, err_cap, "fork failed"); return false; }
+        if (pid == 0) {
+            close(fds[0]);
+            dup2(fds[1], 1);
+            close(fds[1]);
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) { dup2(dn, 0); dup2(dn, 2); if (dn > 2) close(dn); }
+            char *argv[] = {
+                (char *)"curl", (char *)"-fsSL", (char *)"--connect-timeout", (char *)"10",
+                (char *)"--max-time", (char *)"20", (char *)"-A", (char *)"GazeDesk-Updater/2.1",
+                (char *)"-H", (char *)"Accept: application/vnd.github+json",
+                (char *)url, NULL
+            };
+            execvp("curl", argv);
+            _exit(127);
+        }
+        close(fds[1]);
+        size_t cap = 65536, used = 0;
+        char *buf = (char *)malloc(cap);
+        bool ok = buf != NULL;
+        ssize_t n;
+        char chunk[4096];
+        while (ok && (n = read(fds[0], chunk, sizeof(chunk))) > 0) {
+            if (used + (size_t)n >= 512u * 1024u) { ok = false; break; }
+            if (used + (size_t)n + 1 >= cap) {
+                cap *= 2;
+                char *nb = (char *)realloc(buf, cap);
+                if (!nb) { ok = false; break; }
+                buf = nb;
+            }
+            memcpy(buf + used, chunk, (size_t)n);
+            used += (size_t)n;
+        }
+        close(fds[0]);
+        int st = 0;
+        waitpid(pid, &st, 0);
+        if (ok && WIFEXITED(st) && WEXITSTATUS(st) == 0 && used > 2) {
+            buf[used] = '\0';
+            *out_mem = buf;
+            if (out_len) *out_len = used;
+            return true;
+        }
+        free(buf);
+        snprintf(err_buf, err_cap, "GitHub check failed (offline or no release yet)");
+        return false;
+    }
+}
+#endif
+
+static bool ve_ends_with_ci(const char *s, const char *suffix) {
+    size_t sl = strlen(s), su = strlen(suffix);
+    if (sl < su) return false;
+    const char *p = s + (sl - su);
+    for (size_t i = 0; i < su; i++) {
+        if (tolower((unsigned char)p[i]) != tolower((unsigned char)suffix[i])) return false;
+    }
+    return true;
+}
+
+typedef struct {
+    bool ok;
+    bool update_available;
+    char latest_version[48];
+    char download_url[512];
+    char release_url[512];
+    char notes[512];
+    char error[160];
+} UpdateCheckResult;
+
+static void studio_check_github_update(UpdateCheckResult *res) {
+    memset(res, 0, sizeof(*res));
+    char api_url[256];
+    snprintf(api_url, sizeof(api_url), "https://api.github.com/repos/%s/releases/latest", GAZEDESK_GITHUB_REPO);
+
+    char *json = NULL;
+    size_t jlen = 0;
+    if (!studio_https_fetch(api_url, &json, &jlen, NULL, res->error, sizeof(res->error))) {
+        return;
+    }
+
+    char tag[64] = {0};
+    json_str(json, "tag_name", tag, sizeof(tag));
+    const char *ver = (tag[0] == 'v' || tag[0] == 'V') ? tag + 1 : tag;
+    snprintf(res->latest_version, sizeof(res->latest_version), "%s", ver[0] ? ver : GAZEDESK_VERSION);
+    json_str(json, "html_url", res->release_url, sizeof(res->release_url));
+    json_str(json, "body", res->notes, sizeof(res->notes));
+
+    /* Find matching platform asset download URL in release assets */
+#ifdef _WIN32
+    const char *want_suffix = "GazeDesk.exe";
+#else
+    const char *want_suffix = "GazeDesk-x86_64.AppImage";
+#endif
+    const char *scan = json;
+    while ((scan = strstr(scan, "\"browser_download_url\"")) != NULL) {
+        const char *val = find_json_key(scan, "browser_download_url");
+        if (val && *val == '"') {
+            val++;
+            char candidate[512];
+            size_t n = 0;
+            while (*val && *val != '"' && n + 1 < sizeof(candidate)) candidate[n++] = *val++;
+            candidate[n] = '\0';
+            if (ve_ends_with_ci(candidate, want_suffix)) {
+                snprintf(res->download_url, sizeof(res->download_url), "%s", candidate);
+                break;
+            }
+        }
+        scan += 22;
+    }
+
+    free(json);
+    res->ok = true;
+    res->update_available = (ve_compare_semver(res->latest_version, GAZEDESK_VERSION) > 0) && (res->download_url[0] != '\0');
+}
+
+typedef struct {
+    char exe_path[1024];
+    char new_path[1100];
+    bool was_running;
+} UpdateApplyJob;
+
+#ifdef _WIN32
+static DWORD WINAPI studio_apply_update_thread(LPVOID arg) {
+    UpdateApplyJob *job = (UpdateApplyJob *)arg;
+    sleep_ms(400.0);
+    studio_stop_wallpaper();
+    sleep_ms(250.0);
+
+    char rdir[1024], bat[1100];
+    studio_get_runtime_dir(rdir, sizeof(rdir));
+    snprintf(bat, sizeof(bat), "%s\\apply_update.cmd", rdir);
+
+    FILE *f = ve_fopen(bat, "wb");
+    if (f) {
+        fprintf(f,
+            "@echo off\r\n"
+            "chcp 65001 >nul\r\n"
+            "setlocal\r\n"
+            "set \"TARGET=%s\"\r\n"
+            "set \"NEWFILE=%s\"\r\n"
+            "timeout /t 1 /nobreak >nul\r\n"
+            "for /L %%%%i in (1,1,25) do (\r\n"
+            "  move /Y \"%%NEWFILE%%\" \"%%TARGET%%\" >nul 2>&1\r\n"
+            "  if not exist \"%%NEWFILE%%\" goto launched\r\n"
+            "  ping 127.0.0.1 -n 2 >nul\r\n"
+            ")\r\n"
+            ":launched\r\n"
+            "%s"
+            "start \"\" \"%%TARGET%%\"\r\n"
+            "del \"%%~f0\" >nul 2>&1\r\n",
+            job->exe_path, job->new_path,
+            job->was_running ? "start \"\" \"%TARGET%\" --wallpaper\r\n" : "");
+        fclose(f);
+
+        char cmd[1300];
+        snprintf(cmd, sizeof(cmd), "cmd.exe /c \"\"%s\"\"", bat);
+        wchar_t *wcmd = ve_utf8_to_wide(cmd);
+        if (wcmd) {
+            STARTUPINFOW si;
+            PROCESS_INFORMATION pi;
+            memset(&si, 0, sizeof(si));
+            memset(&pi, 0, sizeof(pi));
+            si.cb = sizeof(si);
+            si.dwFlags = STARTF_USESHOWWINDOW;
+            si.wShowWindow = SW_HIDE;
+            if (CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, NULL, NULL, &si, &pi)) {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+            free(wcmd);
+        }
+    }
+    free(job);
+    ExitProcess(0);
+    return 0;
+}
+#else
+static void *studio_apply_update_thread(void *arg) {
+    UpdateApplyJob *job = (UpdateApplyJob *)arg;
+    sleep_ms(400.0);
+    studio_stop_wallpaper();
+    sleep_ms(200.0);
+
+    chmod(job->new_path, 0755);
+    if (rename(job->new_path, job->exe_path) == 0) {
+        if (job->was_running) {
+            pid_t p1 = fork();
+            if (p1 == 0) {
+                setsid();
+                if (g_studio_listen_sock >= 0) close(g_studio_listen_sock);
+                int dn = open("/dev/null", O_RDWR);
+                if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
+                char *argv[] = { job->exe_path, (char *)"--wallpaper", NULL };
+                execv(job->exe_path, argv);
+                _exit(127);
+            }
+            sleep_ms(250.0);
+        }
+        pid_t p2 = fork();
+        if (p2 == 0) {
+            setsid();
+            if (g_studio_listen_sock >= 0) close(g_studio_listen_sock);
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
+            char *argv[] = { job->exe_path, NULL };
+            execv(job->exe_path, argv);
+            _exit(127);
+        }
+    }
+    free(job);
+    _exit(0);
+    return NULL;
+}
+#endif
+
+static bool studio_verify_staged_binary(const char *path, char *err_buf, size_t err_cap) {
+    FILE *f = ve_fopen(path, "rb");
+    if (!f) { snprintf(err_buf, err_cap, "Staged file missing"); return false; }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    rewind(f);
+    unsigned char hdr[4] = {0};
+    size_t rd = fread(hdr, 1, 4, f);
+    fclose(f);
+    if (sz < 150000 || rd < 4) {
+        snprintf(err_buf, err_cap, "Downloaded file too small (%ld bytes)", sz);
+        return false;
+    }
+#ifdef _WIN32
+    if (hdr[0] != 'M' || hdr[1] != 'Z') {
+        snprintf(err_buf, err_cap, "Invalid Windows executable header");
+        return false;
+    }
+#else
+    if (!(hdr[0] == 0x7f && hdr[1] == 'E' && hdr[2] == 'L' && hdr[3] == 'F')) {
+        snprintf(err_buf, err_cap, "Invalid Linux AppImage/ELF header");
+        return false;
+    }
+#endif
+    return true;
 }
 
 /* ==================== EMBEDDED LOOPBACK HTTP SERVER ==================== */
@@ -698,11 +1105,28 @@ static void handle_http_client(ve_sock_t sock) {
                 ve_http_send(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"read failed\"}", 23);
             }
         } else if (strcmp(raw_path, "/api/status") == 0) {
-            char st[256];
+            char st[512];
             studio_lock();
             studio_format_status_json(st, sizeof(st));
             studio_unlock();
             ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", st, strlen(st));
+        } else if (strcmp(raw_path, "/api/update/check") == 0) {
+            UpdateCheckResult ur;
+            studio_check_github_update(&ur);
+            char e_dl[640], e_rel[640], e_notes[768], e_err[256], resp[2600];
+            ve_json_escape(ur.download_url, e_dl, sizeof(e_dl));
+            ve_json_escape(ur.release_url, e_rel, sizeof(e_rel));
+            ve_json_escape(ur.notes, e_notes, sizeof(e_notes));
+            ve_json_escape(ur.error, e_err, sizeof(e_err));
+            int rn = snprintf(resp, sizeof(resp),
+                "{\"ok\":%s,\"current_version\":\"%s\",\"latest_version\":\"%s\","
+                "\"update_available\":%s,\"download_url\":\"%s\",\"release_url\":\"%s\","
+                "\"notes\":\"%s\",\"error\":\"%s\",\"repo\":\"%s\"}",
+                ur.ok ? "true" : "false", GAZEDESK_VERSION,
+                ur.latest_version[0] ? ur.latest_version : GAZEDESK_VERSION,
+                ur.update_available ? "true" : "false",
+                e_dl, e_rel, e_notes, e_err, GAZEDESK_GITHUB_REPO);
+            ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", resp, (size_t)rn);
         } else if (strcmp(raw_path, "/api/bg-image") == 0) {
             char jp[1024];
             studio_lock();
@@ -770,7 +1194,7 @@ static void handle_http_client(ve_sock_t sock) {
                 } else {
                     studio_spawn_wallpaper();
                 }
-                char st[256];
+                char st[512];
                 studio_format_status_json(st, sizeof(st));
                 studio_unlock();
 
@@ -783,7 +1207,7 @@ static void handle_http_client(ve_sock_t sock) {
                 }
             }
         } else if (strcmp(raw_path, "/api/stop") == 0) {
-            char st[256];
+            char st[512];
             studio_lock();
             studio_stop_wallpaper();
             studio_format_status_json(st, sizeof(st));
@@ -843,6 +1267,58 @@ static void handle_http_client(ve_sock_t sock) {
             char resp[64];
             int rn = snprintf(resp, sizeof(resp), "{\"autostart\":%s}", actual ? "true" : "false");
             ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
+        } else if (strcmp(raw_path, "/api/update/install") == 0) {
+            char dl_url[512] = {0}, target_ver[48] = {0}, err_msg[192] = {0};
+            if (body_str) {
+                json_str(body_str, "download_url", dl_url, sizeof(dl_url));
+                json_str(body_str, "version", target_ver, sizeof(target_ver));
+            }
+            if (!dl_url[0]) {
+                UpdateCheckResult ur;
+                studio_check_github_update(&ur);
+                if (!ur.ok || !ur.download_url[0]) {
+                    char e_err[256], resp[384];
+                    ve_json_escape(ur.error[0] ? ur.error : "No release binary found", e_err, sizeof(e_err));
+                    int rn = snprintf(resp, sizeof(resp), "{\"ok\":false,\"error\":\"%s\"}", e_err);
+                    ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
+                    free(body_str); free(req); ve_close_sock(sock); return;
+                }
+                snprintf(dl_url, sizeof(dl_url), "%s", ur.download_url);
+                snprintf(target_ver, sizeof(target_ver), "%s", ur.latest_version);
+            }
+            if (!ve_url_is_trusted_release(dl_url)) {
+                const char *err = "{\"ok\":false,\"error\":\"Untrusted update URL\"}";
+                ve_http_send(sock, 400, "Bad Request", "application/json", err, strlen(err));
+            } else {
+                UpdateApplyJob *job = (UpdateApplyJob *)calloc(1, sizeof(UpdateApplyJob));
+                studio_get_self_exe(job->exe_path, sizeof(job->exe_path));
+                snprintf(job->new_path, sizeof(job->new_path), "%s.new", job->exe_path);
+                job->was_running = (studio_get_daemon_pid() > 0);
+
+                bool dl_ok = studio_https_fetch(dl_url, NULL, NULL, job->new_path, err_msg, sizeof(err_msg));
+                if (dl_ok) dl_ok = studio_verify_staged_binary(job->new_path, err_msg, sizeof(err_msg));
+                if (!dl_ok) {
+                    ve_unlink(job->new_path);
+                    free(job);
+                    char e_err[256], resp[384];
+                    ve_json_escape(err_msg[0] ? err_msg : "Download failed", e_err, sizeof(e_err));
+                    int rn = snprintf(resp, sizeof(resp), "{\"ok\":false,\"error\":\"%s\"}", e_err);
+                    ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
+                } else {
+                    char resp[192];
+                    int rn = snprintf(resp, sizeof(resp),
+                        "{\"ok\":true,\"restarting\":true,\"version\":\"%s\"}",
+                        target_ver[0] ? target_ver : "latest");
+                    ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
+#ifdef _WIN32
+                    HANDLE th = CreateThread(NULL, 0, studio_apply_update_thread, job, 0, NULL);
+                    if (th) CloseHandle(th);
+#else
+                    pthread_t th;
+                    if (pthread_create(&th, NULL, studio_apply_update_thread, job) == 0) pthread_detach(th);
+#endif
+                }
+            }
         } else {
             const char *nf = "{\"error\":\"not found\"}";
             ve_http_send(sock, 404, "Not Found", "application/json", nf, strlen(nf));

@@ -32,6 +32,12 @@ CAT_STYLES: tuple[str, ...] = (
     "kawaii",
     "cyber",
     "panther",
+    "classic_tabby",
+    "classic_lynx",
+    "classic_siamese",
+    "classic_kawaii",
+    "classic_cyber",
+    "classic_panther",
 )
 
 VALID_BG_BLENDS: tuple[str, ...] = ("overlay", "screen")

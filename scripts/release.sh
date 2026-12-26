@@ -21,7 +21,7 @@ echo "=== 1. Bumping version to ${VER} ==="
 sed -i -E "s/#define GAZEDESK_VERSION \"[^\"]+\"/#define GAZEDESK_VERSION \"${VER}\"/" native/gazedesk_engine.c
 sed -i -E "s/id=\"app-ver\">v[^<]+</id=\"app-ver\">v${VER}</" gazedesk/web/studio.html
 sed -i -E "s/id=\"upd-badge\">v[^<]+</id=\"upd-badge\">v${VER}</" gazedesk/web/studio.html
-sed -i -E "s/Installed version: <b>v[^<]+<\/b>/Installed version: <b>v${VER}<\/b>/" gazedesk/web/studio.html
+sed -i -E "s/id=\"upd-status\">Installed v[^<]+</id=\"upd-status\">Installed v${VER}</" gazedesk/web/studio.html
 
 echo "=== 2. Building Windows .exe & Linux AppImage ==="
 bash scripts/build-releases.sh

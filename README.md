@@ -1,96 +1,102 @@
 <div align="center">
 
-<img src="assets/gazedesk.png" alt="GazeDesk icon" width="84" />
+<img src="assets/gazedesk.png" alt="GazeDesk" width="88" />
 
 # GazeDesk
 
-**A lightweight, music-reactive ASCII cat companion live wallpaper for Windows 11 & Linux.**
+**A lightweight, music-reactive animated cat companion that lives on your desktop wallpaper.**
 
-[![Latest Release](https://img.shields.io/github/v/release/Tuxler2/GazeDesk?style=flat-square&color=38bdf8)](https://github.com/Tuxler2/GazeDesk/releases/latest)
-[![Platform](https://img.shields.io/badge/platform-Windows%2011%20%7C%20Linux-a855f7?style=flat-square)](#download)
-[![Engine](https://img.shields.io/badge/engine-Native%20C11-22c55e?style=flat-square)](#how-it-works)
+[![Release](https://img.shields.io/github/v/release/Tuxler2/GazeDesk?style=flat-square&color=38bdf8)](https://github.com/Tuxler2/GazeDesk/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Tuxler2/GazeDesk/total?style=flat-square&color=22c55e)](https://github.com/Tuxler2/GazeDesk/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux-a855f7?style=flat-square)](#installation)
+[![Engine](https://img.shields.io/badge/engine-native%20C11-64748b?style=flat-square)](#architecture)
 [![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
 
-*Follows your cursor across the screen, head-bobs & vibes live to whatever music is playing on your laptop, purrs with happy `^ ^` eyes when clicked, floats over any custom wallpaper photo, and updates itself with one click.*
+[Download](https://github.com/Tuxler2/GazeDesk/releases/latest) · [Features](#features) · [Installation](#installation) · [Architecture](#architecture) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+
+<img src="assets/preview-studio.png" alt="GazeDesk Studio" width="100%" />
 
 </div>
 
 ---
 
-## 12-Cat Collection (`Cozy & Alive` + `Classic / Fierce`)
+## Overview
 
-<p align="center">
-  <img src="assets/preview-cats.png" alt="GazeDesk 12 Cat Collection" width="100%" />
-</p>
-
----
-
-## Download
-
-Grab the latest standalone binary from [**GitHub Releases**](https://github.com/Tuxler2/GazeDesk/releases/latest) — single file, zero install or Python required:
-
-| Platform | Download | Notes |
-| --- | --- | --- |
-| **Windows 10 / 11 (x64)** | [**`GazeDesk.exe`**](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk.exe) | Double-click to open Studio · DirectComposition behind desktop icons · WASAPI live music capture |
-| **Linux (x86_64)** | [**`GazeDesk-x86_64.AppImage`**](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk-x86_64.AppImage) | `chmod +x GazeDesk-x86_64.AppImage && ./GazeDesk-x86_64.AppImage` · PipeWire/PulseAudio live music capture |
-
-> **Built-In Auto-Updates & Changelog Pop-up:** Whenever a new release is published, GazeDesk pops up a mini dialog showing **What's New** with a one-click **Update & Restart** button — downloads, swaps, and restarts both Studio and your live wallpaper automatically.
-
----
+GazeDesk renders a living ASCII-art cat as your desktop wallpaper. It follows your cursor, reacts to whatever audio your system is playing, and can float over any photo you choose. It ships as a single native executable with no installer, runtime or dependencies, and keeps itself up to date.
 
 ## Features
 
-- **Live Music Vibe (Real System Audio)** — Captures audio directly from your laptop (Spotify, YouTube, Discord, games) using native Windows **WASAPI Loopback** / Linux **PipeWire-PulseAudio** (`~0.1%` CPU). Your cat head-bobs on every kick drum, tilts left-right with the groove, bounces its ears, and pulses a beat-synced neon aura.
-- **12 Interactive Cat Designs** — 6 *Cozy & Alive* breeds (Cozy Tabby, Snow Lynx, Velvet Siamese, Mocha Kitten, Holo-Cat, Midnight Cat) + 6 *Classic / Fierce* breeds (Fierce Tabby, Wild Lynx, Royal Siamese, Fluffy Kitten, Cyber Mecha, Shadow Panther) with 11 color themes.
-- **Alive Companion Animations** — Click to **Pet / Purr** (happy `^ ^` smiling eyes + warm purr wiggle), curious idle head-tilts, natural blinking, independent ear twitches, and swaying whiskers.
-- **Custom Photo Backdrop + Auto Color Adapt** — Drop any wallpaper photo into the **Photo** tab to float your cat on top (`Float on Top` or `Hologram Glow`) and automatically adapt your cat's coat & eyes to match the photo.
-- **Zero-Overhead Native C11 Engine** — Runs at `~1–4%` CPU and `~12 MB` RAM, pauses automatically when playing fullscreen games/videos, and exits the Studio UI completely when closed.
+| | |
+| --- | --- |
+| **Music reactivity** | Captures system audio (WASAPI loopback on Windows, PulseAudio/PipeWire on Linux). The cat head-bobs on bass, sways with the groove and pulses a beat-synced aura. |
+| **12 cat breeds** | Six *Cozy & Alive* and six *Classic / Fierce* designs, each with 11 colour themes and optional custom palettes. |
+| **Companion behaviour** | Cursor tracking, blinking, idle head-tilts, ear twitches, and purring on click. |
+| **Photo backdrop** | Import any image; the cat floats over it (or blends as a hologram) and can auto-adapt its palette to the photo. |
+| **Studio** | Built-in editor with live preview, real-time audio spectrum, per-effect toggles and keyboard shortcuts. |
+| **Low footprint** | Roughly 1–4 % CPU and ~12 MB RAM; pauses automatically when a fullscreen app is running. |
+| **Self-updating** | Checks GitHub Releases, shows the changelog, and updates and restarts in one click. |
 
----
+<p align="center"><img src="assets/preview-vibe.png" alt="Vibe panel" width="80%" /></p>
 
-## Publishing a New Update
+## Installation
 
-Whenever you want to push a new update to yourself and your friend:
+| Platform | Download | Run |
+| --- | --- | --- |
+| Windows 10 / 11 (x64) | [`GazeDesk.exe`](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk.exe) | Double-click to open Studio |
+| Linux (x86_64) | [`GazeDesk-x86_64.AppImage`](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk-x86_64.AppImage) | `chmod +x GazeDesk-x86_64.AppImage && ./GazeDesk-x86_64.AppImage` |
 
-```bash
-bash scripts/release.sh 0.4.0 $'- New feature 1\n- New feature 2'
+Open Studio, pick a cat, then press **Apply Changes**. Enable **Start on Login** under *Setup* to launch automatically.
+
+### Command line
+
+```text
+GazeDesk                 Open Studio
+GazeDesk --wallpaper     Run the wallpaper engine directly
+GazeDesk --stop          Stop the running wallpaper
+GazeDesk --status        Print JSON status and version
+GazeDesk --benchmark     Measure native render performance
 ```
 
-This bumps the version, rebuilds both `GazeDesk.exe` and `GazeDesk-x86_64.AppImage`, pushes to GitHub, and publishes the Release so the **Update Available** pop-up with your changelog appears automatically inside GazeDesk.
+## Keyboard shortcuts (Studio)
 
----
+| Key | Action |
+| --- | --- |
+| `1`–`4` | Switch section |
+| `P` / `B` / `Space` | Purr / test beat / blink |
+| `Ctrl+S` | Apply changes |
+| Double-click a slider | Reset to default |
 
-## Building from Source
+## Architecture
 
-Requirements: `gcc`, `python3`, and `zig` (for cross-compiling `GazeDesk.exe` from Linux).
+- **Engine** — [`native/gazedesk_engine.c`](native/gazedesk_engine.c): procedural glyph renderer in C11.
+  - *Windows*: Direct3D 11 + DirectComposition behind the desktop icon layer.
+  - *Linux (X11)*: MIT-SHM window lowered beneath all other windows.
+- **Audio** — [`native/gazedesk_audio.h`](native/gazedesk_audio.h): dependency-free bass / beat / groove analyser.
+- **Studio & updater** — [`native/gazedesk_studio.h`](native/gazedesk_studio.h) and [`gazedesk/web/`](gazedesk/web): embedded loopback HTTP server serving an HTML/CSS/JS interface, plus a GitHub Releases updater.
+- **Assets** are generated into C headers by [`native/generate_assets.py`](native/generate_assets.py), so the result is one self-contained binary.
+
+## Building from source
+
+Requirements: `gcc`, `python3` (with Pillow), `zig` (cross-compiles the Windows build), `appimagetool`.
 
 ```bash
 git clone https://github.com/Tuxler2/GazeDesk.git
 cd GazeDesk
-bash scripts/build-releases.sh
+bash scripts/build-releases.sh     # outputs to dist/
 ```
 
-Outputs are placed in `dist/GazeDesk.exe` and `dist/GazeDesk-x86_64.AppImage`.
+## Releasing
 
-### CLI Flags (Both Platforms)
-```text
-GazeDesk                 Open GazeDesk Studio UI
-GazeDesk --wallpaper     Run wallpaper engine directly
-GazeDesk --stop          Stop running wallpaper
-GazeDesk --status        Print JSON status & version
-GazeDesk --benchmark     Measure native render FPS
+Maintainers publish with a single command; it bumps the version, rebuilds both binaries, pushes and creates the GitHub Release:
+
+```bash
+bash scripts/release.sh 0.4.0 $'- Feature one\n- Fix two'
 ```
 
----
+## Contributing
 
-## How It Works
-
-- **Engine**: [`native/gazedesk_engine.c`](native/gazedesk_engine.c) — procedural ASCII/glyph tile renderer with pre-baked color filters.
-  - **Windows 11 (24H2 / 25H2)**: Direct3D 11 + DirectComposition (`CreateSwapChainForComposition`) attached inside `Progman`'s native `WorkerW` layer so desktop icons stay 100% visible and clickable.
-  - **Linux (X11)**: Zero-copy MIT-SHM desktop window lowered beneath all windows (`dwm`, `i3`, `bspwm`, XFCE, KDE, Openbox).
-- **Audio Engine**: [`native/gazedesk_audio.h`](native/gazedesk_audio.h) — zero-dependency real-time bass/beat/groove analyzer (`WASAPI Loopback` on Windows, `parec` monitor on Linux).
-- **Studio & Updater**: [`native/gazedesk_studio.h`](native/gazedesk_studio.h) + [`gazedesk/web/studio.html`](gazedesk/web/studio.html) — embedded loopback HTTP server, native WebView/app-mode window, and GitHub Releases self-updater.
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+Released under the [MIT License](LICENSE).

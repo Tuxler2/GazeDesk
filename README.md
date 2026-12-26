@@ -53,7 +53,7 @@ Grab the latest standalone binary from [**GitHub Releases**](https://github.com/
 Whenever you want to push a new update to yourself and your friend:
 
 ```bash
-bash scripts/release.sh 2.3.0 $'- New feature 1\n- New feature 2'
+bash scripts/release.sh 0.4.0 $'- New feature 1\n- New feature 2'
 ```
 
 This bumps the version, rebuilds both `GazeDesk.exe` and `GazeDesk-x86_64.AppImage`, pushes to GitHub, and publishes the Release so the **Update Available** pop-up with your changelog appears automatically inside GazeDesk.

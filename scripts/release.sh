@@ -2,13 +2,13 @@
 set -euo pipefail
 
 # One-command GazeDesk publisher:
-#   bash scripts/release.sh 2.2.0 "What's new in this update"
+#   bash scripts/release.sh 0.4.0 "What's new in this update"
 # Bumps GAZEDESK_VERSION, rebuilds Windows .exe + Linux AppImage, commits, pushes, and publishes
 # a GitHub Release so every GazeDesk user can click "Update & Restart" inside the app!
 
 if [ $# -lt 1 ]; then
   echo "Usage: bash scripts/release.sh <version> [release notes]"
-  echo "Example: bash scripts/release.sh 2.2.0 \"Added new cat breeds and fixes\""
+  echo "Example: bash scripts/release.sh 0.4.0 \"Added new cat breeds and fixes\""
   exit 1
 fi
 

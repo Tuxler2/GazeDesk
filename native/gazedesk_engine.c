@@ -65,7 +65,7 @@
 
 #define NUM_EYES 11
 #define NUM_CAT_STYLES 12
-#define GAZEDESK_VERSION "0.3.0"
+#define GAZEDESK_VERSION "0.3.1"
 #define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
 
 static const char *EYE_NAMES[NUM_EYES] = {

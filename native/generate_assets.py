@@ -135,8 +135,8 @@ def generate_windows_icon_and_rc() -> None:
     rc = """1 ICON "../assets/gazedesk.ico"
 
 1 VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION @VC@
+PRODUCTVERSION @VC@
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -146,11 +146,11 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "GazeDesk"
       VALUE "FileDescription", "GazeDesk Interactive Desktop Wallpaper"
-      VALUE "FileVersion", "1.2.0.0"
+      VALUE "FileVersion", "@V@.0"
       VALUE "InternalName", "GazeDesk"
       VALUE "OriginalFilename", "GazeDesk.exe"
       VALUE "ProductName", "GazeDesk"
-      VALUE "ProductVersion", "1.2.0"
+      VALUE "ProductVersion", "@V@"
     END
   END
   BLOCK "VarFileInfo"
@@ -159,6 +159,9 @@ BEGIN
   END
 END
 """
+    _v = re.search(r'#define GAZEDESK_VERSION "([0-9.]+)"', (Path(__file__).resolve().parent / "gazedesk_engine.c").read_text()).group(1)
+    _vp = (_v.split(".") + ["0", "0", "0"])[:3]
+    rc = rc.replace("@VC@", ",".join(_vp) + ",0").replace("@V@", ".".join(_vp))
     OUT_WIN_RC.write_text(rc, encoding="utf-8")
     print(f"Generated {OUT_WIN_RC}")
 

@@ -1,62 +1,80 @@
 #!/usr/bin/env python3
-"""Generate native C headers (glyphs/skin + embedded Studio/Eye web assets) and Windows .ico/.rc."""
+"""Generate embedded C11 asset headers (ASCII glyphs, UI font atlas, icon, default config) and Windows .ico/.rc."""
 
-import base64
-import json
 import re
-import sys
 from pathlib import Path
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT))
-
-from gazedesk.config import CAT_STYLES, DEFAULT_CONFIG, EYE_NAMES, PRESETS  # noqa: E402
-
-WEB_DIR = ROOT / "gazedesk" / "web"
-EYE_HTML = WEB_DIR / "eye.html"
-STUDIO_HTML = WEB_DIR / "studio.html"
+DEFAULT_CFG = ROOT / "config.default.json"
 PNG_ICON = ROOT / "assets" / "gazedesk.png"
 ICO_ICON = ROOT / "assets" / "gazedesk.ico"
-OUT_ASSETS_H = Path(__file__).resolve().parent / "gazedesk_assets.h"
-OUT_WEB_H = Path(__file__).resolve().parent / "gazedesk_web_assets.h"
-OUT_FONT_H = Path(__file__).resolve().parent / "gazedesk_font.h"
-OUT_WIN_RC = Path(__file__).resolve().parent / "gazedesk_win.rc"
+
+NATIVE_DIR = Path(__file__).resolve().parent
+OUT_ASSETS_H = NATIVE_DIR / "gazedesk_assets.h"
+OUT_WEB_H = NATIVE_DIR / "gazedesk_web_assets.h"
+OUT_FONT_H = NATIVE_DIR / "gazedesk_font.h"
+OUT_WIN_RC = NATIVE_DIR / "gazedesk_win.rc"
 
 CHARS = " .,:;-+=ilxvZaA#@MW"
 GW, GH = 6, 7
 
 
-def extract_skin() -> bytes:
-    src = EYE_HTML.read_text(encoding="utf-8")
-    m = re.search(r'const skin=Uint8Array\.from\(atob\([\'"]([A-Za-z0-9+/=]+)[\'"]\)', src)
-    if not m:
-        return bytes(192 * 100 * 2)
-    return base64.b64decode(m.group(1))
+def _find_font(candidates: list[str]) -> str:
+    for p in candidates:
+        if Path(p).is_file():
+            return p
+    raise FileNotFoundError(f"No font found among: {candidates}")
 
 
-def render_glyph_masks() -> list[list[int]]:
-    import cairo
+def _mono_font_path() -> str:
+    return _find_font([
+        str(Path.home() / ".local/share/fonts/fonts/ttf/JetBrainsMono-SemiBold.ttf"),
+        str(Path.home() / ".local/share/fonts/JetBrainsMonoNerdFont-Bold.ttf"),
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
+        "/usr/share/fonts/TTF/liberation/LiberationMono-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+    ])
 
-    masks: list[list[int]] = []
-    for ch in CHARS:
-        surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, GW, GH)
-        ctx = cairo.Context(surf)
-        ctx.set_operator(cairo.OPERATOR_CLEAR)
-        ctx.paint()
-        ctx.set_operator(cairo.OPERATOR_OVER)
-        ctx.select_font_face("monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-        ctx.set_font_size(8.0)
-        ext = ctx.text_extents(ch)
-        x = (GW - ext.width) / 2.0 - ext.x_bearing
-        y = 6.0
-        ctx.set_source_rgba(1.0, 1.0, 1.0, 1.0)
-        ctx.move_to(x, y)
-        ctx.show_text(ch)
-        surf.flush()
-        buf = bytes(surf.get_data())
-        alpha = [buf[i * 4 + 3] for i in range(GW * GH)]
-        masks.append(alpha)
-    return masks
+
+def render_ascii_glyph_masks() -> list[list[int]]:
+    try:
+        import cairo
+
+        masks: list[list[int]] = []
+        for ch in CHARS:
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, GW, GH)
+            ctx = cairo.Context(surf)
+            ctx.set_operator(cairo.OPERATOR_CLEAR)
+            ctx.paint()
+            ctx.set_operator(cairo.OPERATOR_OVER)
+            ctx.select_font_face("monospace", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            ctx.set_font_size(8.0)
+            ext = ctx.text_extents(ch)
+            x = (GW - ext.width) / 2.0 - ext.x_bearing
+            y = 6.0
+            ctx.set_source_rgba(1.0, 1.0, 1.0, 1.0)
+            ctx.move_to(x, y)
+            ctx.show_text(ch)
+            surf.flush()
+            buf = bytes(surf.get_data())
+            masks.append([buf[i * 4 + 3] for i in range(GW * GH)])
+        return masks
+    except ImportError:
+        fnt = ImageFont.truetype(_mono_font_path(), 8)
+        masks = []
+        for ch in CHARS:
+            im = Image.new("L", (GW, GH), 0)
+            draw = ImageDraw.Draw(im)
+            bb = fnt.getbbox(ch)
+            w = (bb[2] - bb[0]) if bb else 0
+            x = (GW - w) / 2.0 - (bb[0] if bb else 0)
+            draw.text((x, -1), ch, fill=255, font=fnt)
+            masks.append(list(im.tobytes()))
+        return masks
 
 
 def _format_c_array(name: str, data: bytes) -> list[str]:
@@ -72,8 +90,7 @@ def _format_c_array(name: str, data: bytes) -> list[str]:
 
 
 def generate_engine_assets() -> None:
-    skin = extract_skin()
-    masks = render_glyph_masks()
+    masks = render_ascii_glyph_masks()
     lines = [
         "#ifndef GAZEDESK_ASSETS_H",
         "#define GAZEDESK_ASSETS_H",
@@ -82,7 +99,7 @@ def generate_engine_assets() -> None:
         f"#define VE_NUM_CHARS {len(CHARS)}",
         f"#define VE_GW {GW}",
         f"#define VE_GH {GH}",
-        f"#define VE_SKIN_LEN {len(skin)}",
+        "#define VE_SKIN_LEN 38400",
         "",
         "static const uint8_t VE_CHAR_MASKS[VE_NUM_CHARS][VE_GW * VE_GH] = {",
     ]
@@ -91,24 +108,18 @@ def generate_engine_assets() -> None:
         lines.append(f"    /* {repr(CHARS[idx])} */ {{ {vals} }},")
     lines.append("};")
     lines.append("")
-    lines.append("static const uint8_t VE_SKIN[VE_SKIN_LEN] = {")
-    for i in range(0, len(skin), 24):
-        chunk = ",".join(str(b) for b in skin[i : i + 24])
-        lines.append(f"    {chunk},")
-    lines.append("};")
+    lines.append("static const uint8_t VE_SKIN[VE_SKIN_LEN] = { 0 };")
     lines.append("")
     lines.append("#endif /* GAZEDESK_ASSETS_H */")
     OUT_ASSETS_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {OUT_ASSETS_H} ({OUT_ASSETS_H.stat().st_size} bytes)")
 
 
-def generate_web_assets() -> None:
-    default_cfg_bytes = (json.dumps(DEFAULT_CONFIG, indent=2) + "\n").encode("utf-8")
+def generate_embedded_assets() -> None:
+    default_cfg_bytes = DEFAULT_CFG.read_bytes()
     png_bytes = PNG_ICON.read_bytes() if PNG_ICON.is_file() else b""
     icon_argb: list[int] = []
     if PNG_ICON.is_file():
-        from PIL import Image
-
         im32 = Image.open(PNG_ICON).convert("RGBA").resize((32, 32), Image.Resampling.LANCZOS)
         raw32 = im32.tobytes()
         for i in range(0, len(raw32), 4):
@@ -137,34 +148,24 @@ def generate_web_assets() -> None:
     print(f"Generated {OUT_WEB_H} ({OUT_WEB_H.stat().st_size} bytes)")
 
 
-def _find_font(candidates: list[str]) -> str:
-    for p in candidates:
-        if Path(p).is_file():
-            return p
-    raise FileNotFoundError(f"No font found among: {candidates}")
-
-
 def generate_ui_fonts() -> None:
-    from PIL import ImageFont
-
     reg_font = _find_font([
         str(Path.home() / ".local/share/fonts/Inter-Regular-Static.ttf"),
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
         "/usr/share/fonts/TTF/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/TTF/DejaVuSans.ttf",
     ])
     bold_font = _find_font([
         str(Path.home() / ".local/share/fonts/Inter-Bold-Static.ttf"),
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
         "/usr/share/fonts/TTF/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
     ])
-    mono_font = _find_font([
-        str(Path.home() / ".local/share/fonts/fonts/ttf/JetBrainsMono-SemiBold.ttf"),
-        str(Path.home() / ".local/share/fonts/JetBrainsMonoNerdFont-Bold.ttf"),
-        "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
-        reg_font,
-    ])
+    mono_font = _mono_font_path()
 
-    # ASCII 32..126 (95 glyphs) + 4 clean UI extras: · (0xB7), × (0xD7), — (0x2014), ° (0xB0)
+    # ASCII 32..126 + UI symbols: · (0xB7), × (0xD7), — (0x2014), ° (0xB0)
     chars = [chr(c) for c in range(32, 127)] + ["\u00b7", "\u00d7", "\u2014", "\u00b0"]
     specs = [
         ("XS", reg_font, 11),
@@ -191,9 +192,7 @@ def generate_ui_fonts() -> None:
             off = len(atlas_bytes)
             if gw > 0 and gh > 0:
                 atlas_bytes.extend(bytes(mask))
-            glyph_table_lines.append(
-                f"    {{ {off}u, {gw}, {gh}, {ox}, {oy}, {adv} }},"
-            )
+            glyph_table_lines.append(f"    {{ {off}u, {gw}, {gh}, {ox}, {oy}, {adv} }},")
         glyph_table_lines.append("};")
         font_meta_lines.append(
             f"    {{ UI_GLYPHS_{name}, {sz}, {ascent}, {line_h} }}, /* UI_FONT_{name} = {fidx} */"
@@ -230,8 +229,6 @@ def generate_ui_fonts() -> None:
 
 def generate_windows_icon_and_rc() -> None:
     if PNG_ICON.is_file():
-        from PIL import Image
-
         im = Image.open(PNG_ICON).convert("RGBA")
         im.save(ICO_ICON, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
         print(f"Generated {ICO_ICON} ({ICO_ICON.stat().st_size} bytes)")
@@ -249,7 +246,7 @@ BEGIN
     BLOCK "040904B0"
     BEGIN
       VALUE "CompanyName", "GazeDesk"
-      VALUE "FileDescription", "GazeDesk Interactive Desktop Wallpaper"
+      VALUE "FileDescription", "GazeDesk Native Interactive Desktop Wallpaper"
       VALUE "FileVersion", "@V@.0"
       VALUE "InternalName", "GazeDesk"
       VALUE "OriginalFilename", "GazeDesk.exe"
@@ -263,7 +260,7 @@ BEGIN
   END
 END
 """
-    _v = re.search(r'#define GAZEDESK_VERSION "([0-9.]+)"', (Path(__file__).resolve().parent / "gazedesk_engine.c").read_text()).group(1)
+    _v = re.search(r'#define GAZEDESK_VERSION "([0-9.]+)"', (NATIVE_DIR / "gazedesk_engine.c").read_text()).group(1)
     _vp = (_v.split(".") + ["0", "0", "0"])[:3]
     rc = rc.replace("@VC@", ",".join(_vp) + ",0").replace("@V@", ".".join(_vp))
     OUT_WIN_RC.write_text(rc, encoding="utf-8")
@@ -272,7 +269,7 @@ END
 
 def main() -> None:
     generate_engine_assets()
-    generate_web_assets()
+    generate_embedded_assets()
     generate_ui_fonts()
     generate_windows_icon_and_rc()
 

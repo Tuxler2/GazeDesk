@@ -4,25 +4,21 @@ param(
 
 $ErrorActionPreference = "Stop"
 $RepoDir = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-$BinDir = Join-Path $env:LOCALAPPDATA "gazedesk\bin"
-New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+$InstallDir = Join-Path $env:LOCALAPPDATA "GazeDesk"
+$TargetExe = Join-Path $InstallDir "GazeDesk.exe"
+New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 
-# Optional: compile native Windows WorkerW C engine if MinGW gcc is available
-$Gcc = Get-Command gcc -ErrorAction SilentlyContinue
-if ($Gcc) {
-    Write-Host "Building native Windows C wallpaper engine..."
-    & gcc -O3 -mwindows "$RepoDir\native\gazedesk_engine.c" -o "$RepoDir\native\gazedesk-engine.exe" -lgdi32 -luser32 -lm
+$LocalExe = Join-Path $RepoDir "dist\GazeDesk.exe"
+if (Test-Path $LocalExe) {
+    Copy-Item -Force $LocalExe $TargetExe
+} else {
+    Write-Host "Downloading latest GazeDesk.exe from GitHub Releases..."
+    $Rel = Invoke-RestMethod -Uri "https://api.github.com/repos/Tuxler2/GazeDesk/releases/latest" -Headers @{ "User-Agent" = "GazeDesk-Installer" }
+    $Asset = $Rel.assets | Where-Object { $_.name -eq "GazeDesk.exe" } | Select-Object -First 1
+    if (-not $Asset) { throw "No GazeDesk.exe asset found in latest GitHub Release." }
+    Invoke-WebRequest -Uri $Asset.browser_download_url -OutFile $TargetExe
 }
 
-# Create silent GUI launcher VBS (opens GazeDesk Studio with zero terminal window)
-$VbsFile = Join-Path $BinDir "GazeDesk.vbs"
-@"
-Set sh = CreateObject("WScript.Shell")
-sh.Environment("Process")("PYTHONPATH") = "$RepoDir"
-sh.Run "pythonw -m gazedesk", 0, False
-"@ | Set-Content -Encoding ASCII $VbsFile
-
-# Create Start Menu & Desktop shortcuts so Windows users just double-click!
 $WshShell = New-Object -ComObject WScript.Shell
 foreach ($Dir in @(
     [Environment]::GetFolderPath("Desktop"),
@@ -30,31 +26,15 @@ foreach ($Dir in @(
 )) {
     New-Item -ItemType Directory -Force -Path $Dir | Out-Null
     $Link = $WshShell.CreateShortcut((Join-Path $Dir "GazeDesk.lnk"))
-    $Link.TargetPath = "wscript.exe"
-    $Link.Arguments = "`"$VbsFile`""
-    $Link.WorkingDirectory = $RepoDir
+    $Link.TargetPath = $TargetExe
+    $Link.WorkingDirectory = $InstallDir
     $Link.Save()
 }
 
-# Also install CLI command for power users
-$CmdFile = Join-Path $BinDir "gazedesk.cmd"
-@"
-@echo off
-setlocal
-set "PYTHONPATH=$RepoDir;%PYTHONPATH%"
-python -m gazedesk %*
-"@ | Set-Content -Encoding ASCII $CmdFile
-
 if ($Autostart) {
-    $Startup = [Environment]::GetFolderPath("Startup")
-    $AutoVbs = Join-Path $Startup "GazeDesk.vbs"
-    @"
-Set sh = CreateObject("WScript.Shell")
-sh.Environment("Process")("PYTHONPATH") = "$RepoDir"
-sh.Run "pythonw -m gazedesk start", 0, False
-"@ | Set-Content -Encoding ASCII $AutoVbs
-    Write-Host "Enabled Start on Login: $AutoVbs"
+    Set-ItemProperty -Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "GazeDesk" -Value "`"$TargetExe`" --wallpaper"
+    Write-Host "Enabled Launch on Login."
 }
 
-Write-Host "Installed GazeDesk Studio!"
-Write-Host "Double-click 'GazeDesk' on your Desktop or Start Menu to open the GUI."
+Write-Host "Installed GazeDesk to: $TargetExe"
+Write-Host "Double-click 'GazeDesk' on your Desktop or Start Menu to open."

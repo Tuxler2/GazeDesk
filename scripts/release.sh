@@ -2,26 +2,23 @@
 set -euo pipefail
 
 # One-command GazeDesk publisher:
-#   bash scripts/release.sh 0.4.0 "What's new in this update"
-# Bumps GAZEDESK_VERSION, rebuilds Windows .exe + Linux AppImage, commits, pushes, and publishes
-# a GitHub Release so every GazeDesk user can click "Update & Restart" inside the app!
+#   bash scripts/release.sh 0.5.0 "What's new in this release"
+# Bumps GAZEDESK_VERSION, rebuilds Windows .exe + Linux AppImage, commits, pushes,
+# and publishes a GitHub Release so every GazeDesk user gets the in-app auto-update!
 
 if [ $# -lt 1 ]; then
   echo "Usage: bash scripts/release.sh <version> [release notes]"
-  echo "Example: bash scripts/release.sh 0.4.0 \"Added new cat breeds and fixes\""
+  echo "Example: bash scripts/release.sh 0.5.0 \"100% native C11 Studio rewrite\""
   exit 1
 fi
 
 VER="${1#v}"
-NOTES="${2:-GazeDesk v${VER} update}"
+NOTES="${2:-GazeDesk v${VER} release}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${REPO_DIR}"
 
-echo "=== 1. Bumping version to ${VER} ==="
+echo "=== 1. Setting version to ${VER} ==="
 sed -i -E "s/#define GAZEDESK_VERSION \"[^\"]+\"/#define GAZEDESK_VERSION \"${VER}\"/" native/gazedesk_engine.c
-sed -i -E "s/id=\"app-ver\">v[^<]+</id=\"app-ver\">v${VER}</" gazedesk/web/studio.html
-sed -i -E "s/id=\"upd-badge\">v[^<]+</id=\"upd-badge\">v${VER}</" gazedesk/web/studio.html
-sed -i -E "s/id=\"upd-status\">Installed v[^<]+</id=\"upd-status\">Installed v${VER}</" gazedesk/web/studio.html
 
 echo "=== 2. Building Windows .exe & Linux AppImage ==="
 bash scripts/build-releases.sh

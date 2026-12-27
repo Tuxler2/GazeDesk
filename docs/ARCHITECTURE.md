@@ -1,162 +1,124 @@
 # GazeDesk Architecture & Technical Reference
 
-This document is written for developers, contributors, forkers, and reverse-engineers who want to understand, modify, or build on top of GazeDesk.
+This document explains GazeDesk's internals for contributors, forkers, and developers extending the native C11 engine.
+For binary and JSON file schemas (`config.json`, `.vgch`, `VEBG`), see [docs/FORMATS.md](FORMATS.md).
 
 ---
 
 ## 1. High-Level Architecture
 
-GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Windows, `GazeDesk-x86_64.AppImage` / `gazedesk-engine` on Linux) containing three tightly integrated subsystems:
+GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Windows, `GazeDesk-x86_64.AppImage` / `gazedesk-engine` on Linux) containing both the live desktop wallpaper daemon and the native Studio UI — with zero browser engine, zero HTML, and zero external runtime libraries.
 
 ```text
-┌─────────────────────────────────────────────────────────────────────────┐
-│                       Single Native C11 Binary                          │
-│                                                                         │
-│  ┌─────────────────────────┐    ┌────────────────────────────────────┐  │
-│  │  Wallpaper Daemon       │    │  Studio GUI Launcher               │  │
-│  │  (--wallpaper)          │    │  (default / --studio)              │  │
-│  │                         │    │                                    │  │
-│  │ • Procedural SDF Engine │    │ • Loopback HTTP/SSE Server         │  │
-│  │ • Tile-Blit ASCII Atlas │◄──►│   (127.0.0.1:<ephemeral>)          │  │
-│  │ • Win11 D3D11 + DComp   │    │ • Embedded studio.html / eye.html  │  │
-│  │ • Linux X11 MIT-SHM     │    │ • GPU Chromium/Edge --app window   │  │
-│  │ • Fullscreen Auto-Pause │    │ • GitHub Releases Self-Updater     │  │
-│  └───────────▲─────────────┘    └────────────────▲───────────────────┘  │
-│              │                                   │                      │
-│              └─────────────┬─────────────────────┘                      │
-│                            │                                            │
-│               ┌────────────▼─────────────┐                              │
-│               │  System Audio Analyzer   │                              │
-│               │  (native/gazedesk_audio.h)                              │
-│               │ • Win: WASAPI Loopback   │                              │
-│               │ • Linux: pactl + parec   │                              │
-│               │ • 3-Band Crossover + BPM │                              │
-│               └──────────────────────────┘                              │
-└─────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────┐
+│                        Single Native C11 Binary                            │
+│                                                                            │
+│  ┌────────────────────────────────┐   ┌─────────────────────────────────┐  │
+│  │  Wallpaper Daemon (--wallpaper)│   │  Native Studio GUI (default)    │  │
+│  │                                │   │                                 │  │
+│  │ • Procedural SDF/ASCII Engine  │   │ • Immediate-Mode 2D UI Toolkit  │  │
+│  │ • Precomputed Glyph Tile Atlas │◄──┤   (gazedesk_ui.h)               │  │
+│  │ • Win11 D3D11 + DirectComp     │IPC│ • 1:1 Live Stage Preview        │  │
+│  │ • Linux X11 MIT-SHM Desktop    │   │ • 3-Mode Character Forge        │  │
+│  │ • Fullscreen Auto-Pause        │   │ • Native File Picker + DnD      │  │
+│  │                                │   │ • In-App GitHub Self-Updater    │  │
+│  └───────────────▲────────────────┘   └────────────────▲────────────────┘  │
+│                  │                                     │                   │
+│                  └──────────────────┬──────────────────┘                   │
+│                                     │                                      │
+│                     ┌───────────────▼───────────────┐                      │
+│                     │  System Audio DSP Thread      │                      │
+│                     │  (native/gazedesk_audio.h)    │                      │
+│                     │ • Win: WASAPI Loopback        │                      │
+│                     │ • Linux: pactl + parec/pw-rec │                      │
+│                     │ • 3-Band Crossover + BPM Lock │                      │
+│                     └───────────────────────────────┘                      │
+└────────────────────────────────────────────────────────────────────────────┘
 ```
 
+### Module Layout (`native/`)
+
+| File | Responsibility |
+| --- | --- |
+| `gazedesk_engine.c` | Core SDF & `.vgch` ASCII renderer, tile atlas, animation state machine (`idle_anim`, `vibe_style`, `personality`), backdrop compositor, Windows D3D11/DComp + Linux X11 wallpaper loops, CLI entry point. |
+| `gazedesk_studio.h` | Native Studio application (`Gallery`, `Behavior`, `Backdrop`, `Settings`), 1:1 desktop-aspect interactive stage, Move & Size overlay, Win32 DIB / Linux X11 double-buffered window hosts, and `--qa-shots` headless verification harness. |
+| `gazedesk_ui.h` | Self-contained 32-bit ARGB software rasterizer: alpha-blended rounded panels, pills, toggles, sliders, anti-aliased bitmap font rendering, clip stack, and cursor states. |
+| `gazedesk_forge.h` | 3-mode Character Forge modal: procedural SDF **Build** (`Shape`/`Head`/`Face`/`Colors`), non-cat-assuming **From Image** converter with Living Motion FX, and mirror-symmetry **Paint** canvas with live ASCII preview. |
+| `gazedesk_filepicker.h` | Cross-platform image picker: native `GetOpenFileNameW` on Windows; built-in native C thumbnail directory browser on Linux. |
+| `gazedesk_platform.h` | Config/character directory management, atomic config writes, race-free daemon reload/stop signaling, OS autostart registration, and WinHTTP/`curl` GitHub Releases self-updater. |
+| `gazedesk_audio.h` | Lock-free background audio analyzer (WASAPI loopback on Windows, PulseAudio/PipeWire monitor on Linux) outputting Bass/Mid/Treble energy, beat impulse, locked BPM, mood, and Now Playing metadata. |
+| `generate_assets.py` | Build-time script generating `gazedesk_assets.h`, `gazedesk_font.h`, `gazedesk_web_assets.h` (default config + window icon), and `assets/gazedesk.ico`. |
+
 ---
 
-## 2. Rendering Pipeline (`native/gazedesk_engine.c` & `gazedesk/web/eye.html`)
-
-Both the native C11 desktop engine and the browser Studio preview (`eye.html`, running inside an `OffscreenCanvas` Web Worker) share the **same mathematical rendering model**:
+## 2. Rendering Pipeline (`native/gazedesk_engine.c`)
 
 1. **Glyph Tile Atlas (`rebuild_tiles`)**:
-   - Precomputes a lookup table indexed by `(region, glyph_idx, hue_idx, lum_idx)`.
-   - Native resolution: `192 × 100` character grid × `6 × 7` px glyph tiles = `1152 × 700` internal framebuffer (`eye_buf`).
-   - Studio preview resolution: `128 × 68` grid × `5 × 6` px tiles inside a dedicated Web Worker with adaptive idle scheduling so the UI thread never blocks.
-2. **Signed Distance Field (SDF) Companion Geometry**:
-   - Built-in cats (6 *Cozy & Alive* + 6 *Classic / Fierce*) are evaluated analytically per cell using smooth-minimum (`smin`) SDF primitives for ears, cheeks, whiskers, smiling eyelids, iris caustics, and beat-reactive rim aura.
-   - Custom characters evaluate bilinearly sampled `.vgch` cells overlaid with the same live tracking/blinking eye shader, optional animated whiskers, and neon beat rim glow.
-3. **Backdrop Compositing (`blit_to_screen`)**:
-   - Pre-renders either a custom wallpaper photo (`bg_image.raw`, with `cover`/`contain`/`center` fit, optional 2-pass separable box blur `0..12 px`, and dim factor) OR one of 6 built-in ambient scenes (`solid`, `vignette`, `aurora`, `grid`, `stars`, `ember`) into a cached screen-resolution `bg_scaled` buffer.
-   - Composites the ASCII companion over `bg_scaled` using per-cell alpha (`cell_alpha`) in either `overlay` (opaque cutout) or `screen` (additive hologram glow) mode.
-   - Typical native frame time on a 2018 laptop i5-8350U at 1080p: **~5.2 ms/frame (~190 FPS capability)**.
+   - Precomputes a packed RGB tile table indexed by `(region, glyph_idx, hue_idx, lum_idx)` whenever the palette or color adjustments change.
+   - Internal grid: `192 × 100` cells × `6 × 7` px glyph tiles = `1152 × 700` RGBA companion framebuffer (`eye_buf`).
+2. **Unified Renderer (Studio = Desktop 1:1)**:
+   - Studio embeds the exact same `Engine` struct directly in memory — there is zero duplication between preview and desktop wallpaper rendering.
+   - Built-in cats (6 *Soft* + 6 *Sharp*) evaluate analytic smooth-minimum (`smin`) SDF primitives for head silhouette, ears, cheeks, whiskers, smiling eyelids, caustics, and beat rim glow.
+   - Custom `.vgch` characters bilinearly sample the stored cell grid and layer optional live mouse-tracking eyes, animated whiskers, beat rim glow, 3D mouse parallax (`flags & 0x04`), energy scan waves (`flags & 0x08`), and orbiting aura sparks (`flags & 0x10`).
+3. **Animation State Machine**:
+   - Combines 6 **Default Standing Animations** (`breathing`, `floating`, `bounce`, `sleep`, `scan`, `purr`), 5 **Personalities** (`cozy`, `playful`, `sleepy`, `hunter`, `zen`), 5 **Music Dance Styles** (`headbob`, `groove`, `rave`, `lofi`, `aura`), and interactive click/periodic reactions (`purr`, `wink`, `bounce`, `alert`, `nap`, `blink`, `ripple`, `beam`).
+4. **Backdrop Compositing (`blit_to_screen`)**:
+   - Caches either a custom `VEBG` image (with `cover`/`contain`/`center` framing, optional 2-pass separable box blur `0..12 px`, and dim factor) or one of 6 built-in ambient scenes (`solid`, `vignette`, `aurora`, `grid`, `stars`, `ember`) in `bg_scaled`.
+   - Composites `eye_buf` over `bg_scaled` via per-cell alpha in `overlay` (crisp cutout) or `screen` (additive hologram) mode.
+   - Typical 1080p render time: **~4–6 ms/frame** on CPU.
 
 ---
 
-## 3. Desktop Wallpaper Attachment Internals
+## 3. Desktop Wallpaper Attachment & Studio Windowing
 
 ### Windows 10 / Windows 11 (including 24H2 & 25H2)
 
-Windows 11 24H2/25H2 changed the desktop hierarchy so `SHELLDLL_DefView` and `WorkerW` are both direct children of `Progman` (which has `WS_EX_NOREDIRECTIONBITMAP`). Legacy GDI/BitBlt or `DXGI_SWAP_EFFECT_DISCARD` child windows fail to display behind desktop icons on 24H2+.
+Windows 11 24H2/25H2 restructured the desktop window tree so `SHELLDLL_DefView` and `WorkerW` are both direct children of `Progman` (which carries `WS_EX_NOREDIRECTIONBITMAP`). Legacy GDI `BitBlt` or `DXGI_SWAP_EFFECT_DISCARD` child windows fail to display behind desktop icons on 24H2+.
 
-GazeDesk solves this cleanly with **Direct3D 11 + DirectComposition (`IDCompositionDevice`)**:
+GazeDesk uses **Direct3D 11 + DirectComposition (`IDCompositionDevice`)**:
 1. Sends `0x052C` (`wParam=0xD, lParam=0x1`) to `Progman` via `SendMessageTimeoutW`.
-2. Creates a borderless child window with `WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`.
-3. Parents the window to `Progman` and positions it strictly behind `SHELLDLL_DefView` (`SetWindowPos(hwnd, defview, ...)`) while keeping `WorkerW` at the bottom — so desktop icons remain visible, clickable, and never disappear on focus changes.
-4. Creates a `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL` composition swap chain (`CreateSwapChainForComposition`) bound to an `IDCompositionVisual` on the window's `IDCompositionTarget`.
-5. Uploads each rendered frame to a dynamic D3D11 staging texture and presents with `Present(1, 0)`.
+2. Creates a click-through child window with `WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`.
+3. Parents the window to the child `WorkerW` (or behind `SHELLDLL_DefView` under `Progman`) so desktop icons remain visible, interactive, and unaffected by focus changes.
+4. Creates a `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL` swap chain via `CreateSwapChainForComposition` bound to an `IDCompositionVisual` on the window's `IDCompositionTarget`.
+5. Uploads rendered frames to a dynamic D3D11 texture and presents via `Present(1, 0)`.
+
+Studio on Windows uses a native Win32 window with dark titlebar (`DWMWA_USE_IMMERSIVE_DARK_MODE`), 32-bit top-down DIB presentation, `DragAcceptFiles` drag-and-drop, and native `GetOpenFileNameW` file picking.
 
 ### Linux (X11)
 
-1. Opens an override-redirect / desktop-typed window (`_NET_WM_WINDOW_TYPE_DESKTOP` + `_NET_WM_STATE_BELOW` + `_NET_WM_STATE_STICKY`) sized to the target display.
-2. Uses **MIT-SHM** (`XShmCreateImage` / `XShmPutImage`) for zero-copy shared-memory blitting when available, with standard `XPutImage` fallback.
-3. Polls cursor coordinates via `XQueryPointer` and checks active fullscreen windows via `_NET_WM_STATE_FULLSCREEN` to auto-pause at 0% CPU during games or fullscreen video.
+- **Wallpaper Daemon**: Creates a desktop-layer window (`_NET_WM_WINDOW_TYPE_DESKTOP`, `_NET_WM_STATE_BELOW`, `_NET_WM_STATE_STICKY`) and blits via **MIT-SHM** (`XShmPutImage`) with `XPutImage` fallback. Polls cursor via `XQueryPointer` and checks `_NET_WM_STATE_FULLSCREEN` to auto-pause at 0% CPU during fullscreen apps.
+- **Native Studio Window**: Uses **true double-buffered MIT-SHM** — frames rasterize into a private heap `back_fb`, synchronize with `XSync(dpy, False)` before `memcpy` into the shared-memory image, and set `background_pixmap = None` to completely eliminate flicker or black flashes. Sets `_NET_WM_ICON` from the embedded 32×32 ARGB icon.
 
 ---
 
-## 4. System Audio Intelligence Engine (`native/gazedesk_audio.h`)
+## 4. Instant Auto-Sync & Daemon IPC
 
-- **Windows**: Runs a dedicated thread using `IMMDeviceEnumerator` + `IAudioClient` (`AUDCLNT_STREAMFLAGS_LOOPBACK`) supporting IEEE float, 16-bit PCM, and 32-bit PCM. Periodically checks `IMMDevice_GetId` during silence so plugging in headphones or switching outputs hot-switches seamlessly. Best-effort track detection scans media player window titles (Spotify, YouTube, VLC, Apple Music, SoundCloud, MusicBee, foobar2000).
-- **Linux**: Resolves the active default sink monitor via `pactl get-default-sink` (`<sink>.monitor`) with fallback to scanning `RUNNING` monitor sources and `pw-record` for pure PipeWire installs. Hot-reconnects if the default sink changes. Detects playing media via `playerctl` or `pactl list sink-inputs`.
+Whenever a setting, character, or backdrop changes in Studio:
+1. Studio atomically writes `config.json` (`.tmp` + rename).
+2. Studio signals the running daemon directly — no restart required:
+   - **Windows**: Per-PID named Win32 events (`Local\GazeDeskReload_<pid>` and `Local\GazeDeskStop_<pid>`) eliminate race conditions where a stale global stop event could kill a freshly spawned daemon.
+   - **Linux**: Sends `SIGUSR1` to the daemon PID (from `daemon.json`), triggering immediate reload on the next frame; `SIGTERM` stops cleanly.
+
+---
+
+## 5. System Audio Intelligence (`native/gazedesk_audio.h`)
+
+- **Windows**: Dedicated thread using `IMMDeviceEnumerator` + `IAudioClient` (`AUDCLNT_STREAMFLAGS_LOOPBACK`) supporting IEEE float, 16-bit PCM, and 32-bit PCM. Monitors default device ID changes during silence for automatic headphone/speaker hot-switching. Reads active media titles from running player windows.
+- **Linux**: Resolves the active default sink monitor via `pactl get-default-sink` (`<sink>.monitor`) with fallback to scanning `RUNNING` monitor sources and `pw-record` on pure PipeWire systems. Reads track metadata via `playerctl` / `pactl list sink-inputs`.
 - **DSP Pipeline**:
-  - 2-pole crossover splits mono audio into **Bass** (`<185 Hz`), **Mid** (`185–2200 Hz`), and **Treble** (`>2200 Hz`).
-  - Smooth Automatic Gain Control (AGC) normalizes quiet lo-fi and loud EDM into `0.0..1.0`.
-  - Positive spectral-flux onset detector triggers punchy `beat` impulses and records inter-beat intervals (IBI) across an 8-beat median buffer to lock **BPM** (`65–185 BPM`) and advance `phase` in time with the song.
-  - Classifies live musical **Mood**: `quiet`, `chill`, `groove`, `hype`, or `drop`.
+  - 2-pole crossover splits mono PCM into **Bass** (`<185 Hz`), **Mid** (`185–2200 Hz`), and **Treble** (`>2200 Hz`).
+  - Adaptive Automatic Gain Control (AGC) normalizes quiet lo-fi and loud EDM into `0.0..1.0`.
+  - Positive spectral-flux onset detector fires `beat` impulses and tracks an 8-beat median inter-beat interval (IBI) to lock **BPM** (`65–185 BPM`) and classify live **Mood** (`quiet`, `chill`, `groove`, `hype`, `drop`).
 
 ---
 
-## 5. Binary File Formats (For Tooling, Importers & Modders)
+## 6. Windows Diagnostics (`tools/win_diag.c`)
 
-### `.vgch` — GazeDesk Custom Character Format
+If you are debugging Windows desktop hierarchy or D3D11/DirectComposition attachment on a new Windows build, compile and run `tools/win_diag.c`:
 
-Stored at `<config_dir>/characters/<id>.vgch` alongside `<config_dir>/characters.json`.
+```bash
+zig cc -target x86_64-windows-gnu -O2 tools/win_diag.c -o dist/GazeDeskDiag.exe \
+  -ld3d11 -ldxgi -luser32 -lgdi32 -ldwmapi
+```
 
-**Header (64 bytes, little-endian):**
-
-| Offset | Size | Type | Field | Description |
-| --- | --- | --- | --- | --- |
-| `0x00` | 4 | `char[4]` | `magic` | ASCII `"VGCH"` (`0x56 0x47 0x43 0x48`) |
-| `0x04` | 2 | `uint16` | `width` | Grid width (default `192`, valid `32..256`) |
-| `0x06` | 2 | `uint16` | `height` | Grid height (default `100`, valid `32..256`) |
-| `0x08` | 1 | `uint8` | `color_mode` | `0` = follow active theme palette, `1` = preserve original RGB |
-| `0x09` | 1 | `uint8` | `eye_count` | Number of living eyes (`0`, `1`, or `2`) |
-| `0x0A` | 1 | `uint8` | `eye_shape` | `0`=Round, `1`=Cat Slit, `2`=Fierce, `3`=Cyber Visor, `4`=Starry |
-| `0x0B` | 1 | `uint8` | `flags` | Bit `0` (`0x01`) = animated whiskers, Bit `1` (`0x02`) = beat rim glow |
-| `0x0C` | 4 | `float32` | `eye0_x` | Eye 0 X coordinate in normalized stage space (`-0.823..+0.823`) |
-| `0x10` | 4 | `float32` | `eye0_y` | Eye 0 Y coordinate (`-0.50..+0.50`) |
-| `0x14` | 4 | `float32` | `eye1_x` | Eye 1 X coordinate |
-| `0x18` | 4 | `float32` | `eye1_y` | Eye 1 Y coordinate |
-| `0x1C` | 4 | `float32` | `eye_w` | Eye half-width (default `0.112`) |
-| `0x20` | 4 | `float32` | `eye_h` | Eye half-height (default `0.082`) |
-| `0x24` | 4 | `float32` | `eye_tilt` | Eye slant in radians (`-0.30..+0.30`) |
-| `0x28` | 24 | `uint8[24]` | `reserved` | Zero-filled for future expansion |
-
-**Cell Payload (`width × height × 6` bytes, row-major starting at `0x40`):**
-
-Each cell is 6 bytes: `[r, g, b, alpha, region, luminance]` (`0..255` each):
-- `r, g, b`: Original RGB color (used when `color_mode == 1`).
-- `alpha`: Opacity / silhouette coverage (`0` = transparent).
-- `region`: Theme tint channel when `color_mode == 0` (`0`=Body/Fur, `1`=Accent/Glow, `2`=Detail/Whiskers).
-- `luminance`: Shading intensity (`0..255`) driving ASCII glyph density.
-
----
-
-### `VEBG` — Raw Wallpaper Backdrop Format
-
-Stored at `<config_dir>/bg_image.raw`:
-- Bytes `0..3`: ASCII `"VEBG"`
-- Bytes `4..7`: `uint32` width (`16..4096`, little-endian)
-- Bytes `8..11`: `uint32` height (`16..4096`, little-endian)
-- Bytes `12..end`: Tightly packed `width × height × 3` RGB24 pixels.
-
----
-
-## 6. Configuration & Data Paths
-
-| OS | Config Directory | Runtime Directory |
-| --- | --- | --- |
-| **Linux** | `$XDG_CONFIG_HOME/gazedesk` (fallback `~/.config/gazedesk`) | `$XDG_CACHE_HOME/gazedesk` (fallback `~/.cache/gazedesk`) |
-| **Windows** | `%APPDATA%\GazeDesk` | `%LOCALAPPDATA%\GazeDesk` |
-
-Files inside `<config_dir>`:
-- `config.json` — live user configuration (auto-reloaded by daemon on mtime change)
-- `characters.json` + `characters/<id>.vgch` — custom character index and binary data
-- `bg_image.raw` + `bg_image.jpg` — native wallpaper backdrop + Studio thumbnail
-
----
-
-## 7. How to Add a New Feature When Forking
-
-1. **Adding a new configuration option**:
-   - Add default value to `config.default.json` and `set_default_config()` / `load_config_file()` in `native/gazedesk_engine.c`.
-   - Mirror the behavior in `gazedesk/web/eye.html` so Studio preview matches desktop 1:1.
-   - Add controls in `gazedesk/web/studio.html`.
-   - Run `python3 native/generate_assets.py` to regenerate embedded headers, then recompile.
-2. **Adding a new trigger action**:
-   - Handle it in `trigger_action()` in `native/gazedesk_engine.c` and the `m.type === 'trigger'` switch in `gazedesk/web/eye.html`.
-   - Expose it in `studio.html`'s action dock or click dropdowns.
-3. **Adding a new Character Forge part**:
-   - Add an SDF case in `crBuildFromParts()` inside `gazedesk/web/studio.html` and a matching chip button — no C changes required since it saves to standard `.vgch`!
+It dumps the full `Progman` / `SHELLDLL_DefView` / `WorkerW` hierarchy and tests multiple D3D11/DirectComposition attachment permutations automatically.

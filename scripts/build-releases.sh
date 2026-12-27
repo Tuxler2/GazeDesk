@@ -10,7 +10,7 @@ RUNTIME_FILE="${BUILD_CACHE}/runtime-x86_64"
 
 mkdir -p "${DIST_DIR}" "${BUILD_CACHE}"
 
-echo "=== 1. Regenerating embedded assets, web UI headers & Windows icon ==="
+echo "=== 1. Regenerating embedded assets, font/glyph headers & Windows icon ==="
 python3 "${REPO_DIR}/native/generate_assets.py"
 
 echo "=== 2. Building local Linux native binary ==="

@@ -7,6 +7,7 @@ __pycache__/
 build/
 dist/
 native/gazedesk-engine
+native/gazedesk-engine-asan
 native/gazedesk-engine.exe
 
 # Temp / OS files

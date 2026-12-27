@@ -149,54 +149,84 @@ def generate_embedded_assets() -> None:
 
 
 def generate_ui_fonts() -> None:
-    reg_font = _find_font([
+    sans_reg = _find_font([
         str(Path.home() / ".local/share/fonts/Inter-Regular-Static.ttf"),
         "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
         "/usr/share/fonts/TTF/liberation/LiberationSans-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
         "/usr/share/fonts/TTF/DejaVuSans.ttf",
     ])
-    bold_font = _find_font([
+    sans_bold = _find_font([
         str(Path.home() / ".local/share/fonts/Inter-Bold-Static.ttf"),
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
         "/usr/share/fonts/TTF/liberation/LiberationSans-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
     ])
-    mono_font = _mono_font_path()
+    mono_reg = _find_font([
+        str(Path.home() / ".local/share/fonts/JetBrainsMonoNLNerdFont-Regular.ttf"),
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/TTF/liberation/LiberationMono-Regular.ttf",
+    ])
+    mono_bold = _mono_font_path()
+    serif_reg = _find_font([
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+        "/usr/share/fonts/TTF/DejaVuSerif.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+        "/usr/share/fonts/TTF/liberation/LiberationSerif-Regular.ttf",
+        sans_reg,
+    ])
+    serif_bold = _find_font([
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSerif-Bold.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf",
+        "/usr/share/fonts/TTF/liberation/LiberationSerif-Bold.ttf",
+        sans_bold,
+    ])
 
     # ASCII 32..126 + UI symbols: · (0xB7), × (0xD7), — (0x2014), ° (0xB0)
     chars = [chr(c) for c in range(32, 127)] + ["\u00b7", "\u00d7", "\u2014", "\u00b0"]
-    specs = [
-        ("XS", reg_font, 11),
-        ("SM", reg_font, 13),
-        ("SB", bold_font, 13),
-        ("MD", bold_font, 15),
-        ("LG", bold_font, 20),
-        ("MONO", mono_font, 11),
+
+    families = [
+        ("SANS", sans_reg, sans_bold),
+        ("MONO", mono_reg, mono_bold),
+        ("SERIF", serif_reg, serif_bold),
+    ]
+    # Bigger, more legible default sizes (Normal) + extra-large accessibility tier (Large)
+    scales = [
+        ("N", [("XS", False, 12), ("SM", False, 14), ("SB", True, 14), ("MD", True, 17), ("LG", True, 23), ("MONO", True, 12)]),
+        ("L", [("XS", False, 14), ("SM", False, 16), ("SB", True, 16), ("MD", True, 19), ("LG", True, 26), ("MONO", True, 14)]),
     ]
 
     atlas_bytes = bytearray()
-    font_meta_lines: list[str] = []
     glyph_table_lines: list[str] = []
+    meta_blocks: list[str] = []
 
-    for fidx, (name, path, sz) in enumerate(specs):
-        fnt = ImageFont.truetype(path, sz)
-        ascent, descent = fnt.getmetrics()
-        line_h = ascent + descent
-        glyph_table_lines.append(f"static const UiGlyph UI_GLYPHS_{name}[{len(chars)}] = {{")
-        for ch in chars:
-            adv = int(round(fnt.getlength(ch)))
-            mask, (ox, oy) = fnt.getmask2(ch, mode="L")
-            gw, gh = mask.size
-            off = len(atlas_bytes)
-            if gw > 0 and gh > 0:
-                atlas_bytes.extend(bytes(mask))
-            glyph_table_lines.append(f"    {{ {off}u, {gw}, {gh}, {ox}, {oy}, {adv} }},")
-        glyph_table_lines.append("};")
-        font_meta_lines.append(
-            f"    {{ UI_GLYPHS_{name}, {sz}, {ascent}, {line_h} }}, /* UI_FONT_{name} = {fidx} */"
-        )
+    for fname, freg, fbold in families:
+        scale_blocks: list[str] = []
+        for sname, specs in scales:
+            role_entries: list[str] = []
+            for rname, is_bold, sz in specs:
+                fpath = mono_bold if rname == "MONO" else (fbold if is_bold else freg)
+                fnt = ImageFont.truetype(fpath, sz)
+                ascent, descent = fnt.getmetrics()
+                line_h = ascent + descent
+                sym = f"UI_G_{fname}_{sname}_{rname}"
+                glyph_table_lines.append(f"static const UiGlyph {sym}[{len(chars)}] = {{")
+                for ch in chars:
+                    adv = int(round(fnt.getlength(ch)))
+                    mask, (ox, oy) = fnt.getmask2(ch, mode="L")
+                    gw, gh = mask.size
+                    off = len(atlas_bytes)
+                    if gw > 0 and gh > 0:
+                        atlas_bytes.extend(bytes(mask))
+                    glyph_table_lines.append(f"    {{ {off}u, {gw}, {gh}, {ox}, {oy}, {adv} }},")
+                glyph_table_lines.append("};")
+                role_entries.append(f"        {{ {sym}, {sz}, {ascent}, {line_h} }},")
+            scale_blocks.append("    {\n" + "\n".join(role_entries) + "\n    },")
+        meta_blocks.append("  {\n" + "\n".join(scale_blocks) + "\n  },")
 
     lines = [
         "#ifndef GAZEDESK_FONT_H",
@@ -204,6 +234,7 @@ def generate_ui_fonts() -> None:
         "#include <stdint.h>",
         "",
         "enum { UI_FONT_XS = 0, UI_FONT_SM = 1, UI_FONT_SB = 2, UI_FONT_MD = 3, UI_FONT_LG = 4, UI_FONT_MONO = 5, UI_FONT_COUNT = 6 };",
+        "enum { UI_FAM_SANS = 0, UI_FAM_MONO = 1, UI_FAM_SERIF = 2, UI_FAM_COUNT = 3 };",
         f"#define UI_FONT_NUM_GLYPHS {len(chars)}",
         "",
         "typedef struct { uint32_t off; uint8_t w, h; int8_t ox, oy; uint8_t adv; } UiGlyph;",
@@ -218,9 +249,10 @@ def generate_ui_fonts() -> None:
     lines.append("")
     lines += glyph_table_lines
     lines.append("")
-    lines.append("static const UiFont UI_FONTS[UI_FONT_COUNT] = {")
-    lines += font_meta_lines
+    lines.append("static const UiFont UI_FONTS_ALL[UI_FAM_COUNT][2][UI_FONT_COUNT] = {")
+    lines += meta_blocks
     lines.append("};")
+    lines.append("#define UI_FONTS UI_FONTS_ALL[0][0]")
     lines.append("")
     lines.append("#endif /* GAZEDESK_FONT_H */")
     OUT_FONT_H.write_text("\n".join(lines) + "\n", encoding="utf-8")

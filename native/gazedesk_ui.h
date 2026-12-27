@@ -103,7 +103,33 @@ typedef struct {
     int active_id;
     int hot_id;
     int cursor;
+
+    /* Live customizable UI appearance & accessibility theme */
+    int font_family;     /* 0=Sans, 1=Mono, 2=Serif */
+    int font_large;      /* 0=Normal (bigger default), 1=Large */
+    int ui_size;         /* 0=Compact, 1=Normal (bigger default), 2=Large */
+    int ui_accent_idx;   /* 0=Lime, 1=Sky, 2=Violet, 3=Amber, 4=Rose, 5=Ice */
+    bool high_contrast;  /* Stronger visible borders & section cuts */
 } UiCtx;
+
+static const uint32_t UI_ACCENT_MAIN[6] = { 0x8FE64Cu, 0x38BDF8u, 0xA855F7u, 0xF59E0Bu, 0xF472B6u, 0xE2E8F0u };
+static const uint32_t UI_ACCENT_HOV[6]  = { 0xA4F266u, 0x5CCCFBu, 0xC084FCu, 0xFBBF24u, 0xF9A8D4u, 0xFFFFFFu };
+static const uint32_t UI_ACCENT_BG_T[6] = { 0x162410u, 0x0E2230u, 0x201330u, 0x2A1F0Bu, 0x2A1422u, 0x202530u };
+static const uint32_t UI_ACCENT_LN_T[6] = { 0x3F6A23u, 0x235B7Au, 0x5A3188u, 0x7A5311u, 0x7C2D55u, 0x64748Bu };
+
+static inline uint32_t ui_col_accent(const UiCtx *u)      { int i = (u->ui_accent_idx >= 0 && u->ui_accent_idx < 6) ? u->ui_accent_idx : 0; return UI_ACCENT_MAIN[i]; }
+static inline uint32_t ui_col_accent_hi(const UiCtx *u)   { int i = (u->ui_accent_idx >= 0 && u->ui_accent_idx < 6) ? u->ui_accent_idx : 0; return UI_ACCENT_HOV[i]; }
+static inline uint32_t ui_col_accent_bg(const UiCtx *u)   { int i = (u->ui_accent_idx >= 0 && u->ui_accent_idx < 6) ? u->ui_accent_idx : 0; return UI_ACCENT_BG_T[i]; }
+static inline uint32_t ui_col_accent_line(const UiCtx *u) { int i = (u->ui_accent_idx >= 0 && u->ui_accent_idx < 6) ? u->ui_accent_idx : 0; return UI_ACCENT_LN_T[i]; }
+static inline uint32_t ui_col_line(const UiCtx *u)        { return u->high_contrast ? 0x3C4760u : UCOL_LINE; }
+static inline uint32_t ui_col_line_strong(const UiCtx *u) { return u->high_contrast ? 0x566485u : UCOL_LINE_STRONG; }
+
+static inline const UiFont *ui_get_font(const UiCtx *u, int font_id) {
+    int fam = (u && u->font_family >= 0 && u->font_family < UI_FAM_COUNT) ? u->font_family : 0;
+    int sc  = (u && u->font_large) ? 1 : 0;
+    int fid = (font_id >= 0 && font_id < UI_FONT_COUNT) ? font_id : 0;
+    return &UI_FONTS_ALL[fam][sc][fid];
+}
 
 static inline uint32_t ui_px_opaque(uint32_t rgb) {
     return 0xFF000000u | (rgb & 0xFFFFFFu);
@@ -451,9 +477,9 @@ static inline int ui_next_glyph_idx(const char **pp) {
     return 0;
 }
 
-static int ui_text_w(int font_id, const char *s) {
+static int ui_text_w_ctx(const UiCtx *u, int font_id, const char *s) {
     if (!s || font_id < 0 || font_id >= UI_FONT_COUNT) return 0;
-    const UiFont *f = &UI_FONTS[font_id];
+    const UiFont *f = ui_get_font(u, font_id);
     int w = 0;
     const char *p = s;
     while (*p) {
@@ -463,9 +489,13 @@ static int ui_text_w(int font_id, const char *s) {
     return w;
 }
 
+static int ui_text_w(int font_id, const char *s) {
+    return ui_text_w_ctx(NULL, font_id, s);
+}
+
 static void ui_text(UiCtx *u, int font_id, int x, int y, const char *s, uint32_t rgb, uint8_t alpha) {
     if (!s || !s[0] || alpha == 0 || font_id < 0 || font_id >= UI_FONT_COUNT) return;
-    const UiFont *f = &UI_FONTS[font_id];
+    const UiFont *f = ui_get_font(u, font_id);
     int pen_x = x;
     const char *p = s;
     while (*p) {
@@ -501,8 +531,8 @@ static void ui_text(UiCtx *u, int font_id, int x, int y, const char *s, uint32_t
 /* Draw text centered inside rect (x,y,w,h) */
 static void ui_text_center(UiCtx *u, int font_id, int x, int y, int w, int h, const char *s, uint32_t rgb, uint8_t alpha) {
     if (!s || !s[0]) return;
-    const UiFont *f = &UI_FONTS[font_id];
-    int tw = ui_text_w(font_id, s);
+    const UiFont *f = ui_get_font(u, font_id);
+    int tw = ui_text_w_ctx(u, font_id, s);
     int tx = x + (w - tw) / 2;
     int ty = y + (h - f->line_h) / 2;
     ui_text(u, font_id, tx, ty, s, rgb, alpha);
@@ -511,15 +541,15 @@ static void ui_text_center(UiCtx *u, int font_id, int x, int y, int w, int h, co
 /* Draw single-line text clipped cleanly with "..." if wider than max_w */
 static void ui_text_ellip(UiCtx *u, int font_id, int x, int y, int max_w, const char *s, uint32_t rgb, uint8_t alpha) {
     if (!s || !s[0] || max_w <= 8) return;
-    if (ui_text_w(font_id, s) <= max_w) {
+    if (ui_text_w_ctx(u, font_id, s) <= max_w) {
         ui_text(u, font_id, x, y, s, rgb, alpha);
         return;
     }
-    int ell_w = ui_text_w(font_id, "...");
+    int ell_w = ui_text_w_ctx(u, font_id, "...");
     char buf[256];
     size_t len = 0;
     int cur_w = 0;
-    const UiFont *f = &UI_FONTS[font_id];
+    const UiFont *f = ui_get_font(u, font_id);
     const char *p = s;
     while (*p && len + 5 < sizeof(buf)) {
         const char *prev = p;
@@ -622,12 +652,16 @@ static bool ui_btn(UiCtx *u, int id, int x, int y, int w, int h, const char *lab
     if (hov && u->pressed) u->active_id = id;
     bool clicked = (u->active_id == id && u->released && hov);
 
-    uint32_t bg = UCOL_BG_SURF_HI, brd = UCOL_LINE_STRONG, txt = UCOL_TEXT;
+    uint32_t acc = ui_col_accent(u), acc_hi = ui_col_accent_hi(u);
+    uint32_t acc_bg = ui_col_accent_bg(u), acc_ln = ui_col_accent_line(u);
+    uint32_t ln = ui_col_line(u), ln_s = ui_col_line_strong(u);
+
+    uint32_t bg = UCOL_BG_SURF_HI, brd = ln_s, txt = UCOL_TEXT;
     uint8_t bg_a = 255, brd_a = 255;
     int font_id = UI_FONT_SB;
 
     if (style == UI_BTN_PRIMARY) {
-        bg = hov ? UCOL_ACCENT_HI : UCOL_ACCENT;
+        bg = hov ? acc_hi : acc;
         brd_a = 0;
         txt = UCOL_ACCENT_DARK;
     } else if (style == UI_BTN_DANGER) {
@@ -635,30 +669,30 @@ static bool ui_btn(UiCtx *u, int id, int x, int y, int w, int h, const char *lab
         brd = UCOL_DANGER_LINE;
         txt = UCOL_DANGER;
     } else if (style == UI_BTN_ACCENT_OUTLINE) {
-        bg = active ? UCOL_ACCENT_BG : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF);
-        brd = active ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE);
-        txt = active ? UCOL_ACCENT : UCOL_TEXT;
+        bg = active ? acc_bg : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF);
+        brd = active ? acc : (hov ? ln_s : ln);
+        txt = active ? acc : UCOL_TEXT;
     } else if (style == UI_BTN_GHOST) {
-        bg = active ? UCOL_ACCENT_BG : (hov ? UCOL_BG_SURF_HI : 0);
+        bg = active ? acc_bg : (hov ? UCOL_BG_SURF_HI : 0);
         bg_a = (active || hov) ? 255 : 0;
-        brd = active ? UCOL_ACCENT_LINE : 0;
+        brd = active ? acc_ln : 0;
         brd_a = active ? 255 : 0;
-        txt = active ? UCOL_ACCENT : (hov ? UCOL_TEXT : UCOL_TEXT_SUB);
+        txt = active ? acc : (hov ? UCOL_TEXT : UCOL_TEXT_SUB);
         font_id = active ? UI_FONT_SB : UI_FONT_SM;
     } else {
         bg = active ? UCOL_BG_SURF_ACT : (hov ? 0x222938u : UCOL_BG_SURF_HI);
-        brd = active ? UCOL_ACCENT_LINE : (hov ? 0x424E6Au : UCOL_LINE_STRONG);
-        txt = active ? UCOL_ACCENT : UCOL_TEXT;
+        brd = active ? acc_ln : (hov ? 0x4A5878u : ln_s);
+        txt = active ? acc : UCOL_TEXT;
     }
 
-    ui_round_rect(u, x, y, w, h, 8.0f, bg, bg_a, brd, brd_a);
+    ui_round_rect(u, x, y, w, h, 9.0f, bg, bg_a, brd, brd_a);
     if (label && label[0]) ui_text_center(u, font_id, x, y, w, h, label, txt, 255);
     return clicked;
 }
 
 static bool ui_toggle(UiCtx *u, int id, int x, int y, bool *val) {
-    int w = 38, h = 22;
-    bool hov = ui_in_rect(u, x - 2, y - 2, w + 4, h + 4);
+    int w = 44, h = 24;
+    bool hov = ui_in_rect(u, x - 3, y - 3, w + 6, h + 6);
     if (hov) { u->hot_id = id; u->cursor = UI_CURSOR_HAND; }
     if (hov && u->pressed) u->active_id = id;
     bool changed = false;
@@ -667,17 +701,18 @@ static bool ui_toggle(UiCtx *u, int id, int x, int y, bool *val) {
         changed = true;
     }
     bool on = *val;
-    ui_round_rect(u, x, y, w, h, 11.0f,
-                  on ? UCOL_ACCENT : UCOL_BG_SURF_ACT, 255,
-                  on ? UCOL_ACCENT : UCOL_LINE_STRONG, 255);
-    float kx = on ? (float)(x + w - 11) : (float)(x + 11);
-    ui_circle(u, kx, (float)y + 11.0f, 8.0f, on ? UCOL_ACCENT_DARK : UCOL_TEXT, 255, 0, 0, 0);
+    uint32_t acc = ui_col_accent(u);
+    ui_round_rect(u, x, y, w, h, 12.0f,
+                  on ? acc : UCOL_BG_SURF_ACT, 255,
+                  on ? acc : ui_col_line_strong(u), 255);
+    float kx = on ? (float)(x + w - 12) : (float)(x + 12);
+    ui_circle(u, kx, (float)y + 12.0f, 9.0f, on ? UCOL_ACCENT_DARK : UCOL_TEXT, 255, 0, 0, 0);
     return changed;
 }
 
 static bool ui_slider(UiCtx *u, int id, int x, int y, int w, float *val, float vmin, float vmax) {
-    int h = 20;
-    bool hov = ui_in_rect(u, x - 6, y - 2, w + 12, h + 4);
+    int h = 24;
+    bool hov = ui_in_rect(u, x - 8, y - 3, w + 16, h + 6);
     if (hov) { u->hot_id = id; u->cursor = UI_CURSOR_HAND; }
     if (hov && u->pressed) u->active_id = id;
 
@@ -694,19 +729,22 @@ static bool ui_slider(UiCtx *u, int id, int x, int y, int w, float *val, float v
     if (norm < 0.0f) norm = 0.0f; else if (norm > 1.0f) norm = 1.0f;
     int cy = y + h / 2;
     int fill_w = (int)(norm * (float)w + 0.5f);
+    uint32_t acc = ui_col_accent(u);
 
-    ui_round_rect(u, x, cy - 2, w, 4, 2.0f, UCOL_BG_SURF_ACT, 255, 0, 0);
-    if (fill_w > 2) ui_round_rect(u, x, cy - 2, fill_w, 4, 2.0f, UCOL_ACCENT, 255, 0, 0);
+    /* Bigger, thicker, easier-to-grab slider track (6px) & knob (8.5px)! */
+    ui_round_rect(u, x, cy - 3, w, 6, 3.0f, UCOL_BG_SURF_ACT, 255, ui_col_line(u), u->high_contrast ? 255 : 140);
+    if (fill_w > 3) ui_round_rect(u, x, cy - 3, fill_w, 6, 3.0f, acc, 255, 0, 0);
     float kx = (float)x + norm * (float)w;
     bool active = (u->active_id == id) || hov;
-    ui_circle(u, kx, (float)cy, active ? 7.0f : 6.0f, UCOL_TEXT, 255, UCOL_ACCENT, active ? 255 : 0, 1.8f);
+    ui_circle(u, kx, (float)cy, active ? 9.0f : 7.8f, UCOL_TEXT, 255, acc, active ? 255 : 190, 2.0f);
     return changed;
 }
 
 static bool ui_segmented(UiCtx *u, int base_id, int x, int y, int w, int h,
                          const char **labels, int count, int *selected) {
     if (count <= 0) return false;
-    ui_round_rect(u, x, y, w, h, 9.0f, UCOL_BG_CHROME, 255, UCOL_LINE, 255);
+    uint32_t acc = ui_col_accent(u), acc_bg = ui_col_accent_bg(u), acc_ln = ui_col_accent_line(u);
+    ui_round_rect(u, x, y, w, h, 10.0f, UCOL_BG_CHROME, 255, ui_col_line_strong(u), 255);
     int pad = 3;
     int iw = (w - pad * 2) / count;
     bool changed = false;
@@ -722,12 +760,12 @@ static bool ui_segmented(UiCtx *u, int base_id, int x, int y, int w, int h,
             if (*selected != i) { *selected = i; changed = true; }
         }
         if (act) {
-            ui_round_rect(u, bx, by, bw, bh, 6.5f, UCOL_BG_SURF_ACT, 255, UCOL_LINE_STRONG, 255);
+            ui_round_rect(u, bx, by, bw, bh, 7.5f, acc_bg, 255, acc_ln, 255);
         } else if (hov) {
-            ui_round_rect(u, bx, by, bw, bh, 6.5f, UCOL_BG_SURF, 190, 0, 0);
+            ui_round_rect(u, bx, by, bw, bh, 7.5f, UCOL_BG_SURF, 220, 0, 0);
         }
         ui_text_center(u, act ? UI_FONT_SB : UI_FONT_SM, bx, by, bw, bh,
-                       labels[i], act ? UCOL_TEXT : (hov ? UCOL_TEXT : UCOL_TEXT_SUB), 255);
+                       labels[i], act ? acc : (hov ? UCOL_TEXT : UCOL_TEXT_SUB), 255);
     }
     return changed;
 }

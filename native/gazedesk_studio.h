@@ -401,25 +401,29 @@ static void studio_free(StudioApp *app) {
 /* ==================== TOP CHROME ==================== */
 
 static void studio_draw_top_bar(UiCtx *u, StudioApp *app) {
-    int bar_h = 54;
+    int bar_h = 60;
     ui_fill_rect(u, 0, 0, u->w, bar_h, UCOL_BG_CHROME, 255);
-    ui_fill_rect(u, 0, bar_h, u->w, 1, UCOL_LINE_SOFT, 255);
+    ui_fill_rect(u, 0, bar_h, u->w, 1, ui_col_line(u), 255);
 
-    ui_round_rect(u, 16, 12, 30, 30, 8.0f, UCOL_ACCENT_BG, 255, UCOL_ACCENT_LINE, 255);
-    ui_draw_icon(u, UI_ICON_LOGO, 31.0f, 27.0f, 16.0f, UCOL_ACCENT, 255);
-    ui_text(u, UI_FONT_MD, 56, 17, "GazeDesk", UCOL_TEXT, 255);
+    /* Minimal crisp flat brand mark matching the new GazeDesk icon */
+    ui_round_rect(u, 16, 14, 32, 32, 8.0f, 0x13161Du, 255, ui_col_line_strong(u), 255);
+    ui_round_rect(u, 22, 21, 7, 11, 3.5f, UCOL_TEXT, 255, 0, 0);
+    ui_round_rect(u, 34, 21, 7, 11, 3.5f, UCOL_TEXT, 255, 0, 0);
+    ui_round_rect(u, 27, 36, 10, 3, 1.5f, ui_col_accent(u), 255, 0, 0);
+    ui_text(u, UI_FONT_MD, 58, 20, "GazeDesk", UCOL_TEXT, 255);
 
     char ver[32];
     snprintf(ver, sizeof(ver), "v%s", GAZEDESK_VERSION);
-    ui_text(u, UI_FONT_MONO, 134, 21, ver, UCOL_TEXT_DIM, 255);
+    int gw_t = ui_text_w_ctx(u, UI_FONT_MD, "GazeDesk");
+    ui_text(u, UI_FONT_MONO, 66 + gw_t, 24, ver, UCOL_TEXT_DIM, 255);
 
     const char *tabs[4] = { "Gallery", "Behavior", "Backdrop", "Settings" };
-    int tw = 420;
-    if (u->w < 1120) tw = 356;
+    int tw = (u->ui_size == 2) ? 490 : 450;
+    if (u->w < 1160) tw = 380;
     int tx = (u->w - tw) / 2;
-    if (tx < 196) tx = 196;
+    if (tx < 216) tx = 216;
     int old_tab = app->tab;
-    ui_segmented(u, 100, tx, 10, tw, 34, tabs, 4, &app->tab);
+    ui_segmented(u, 100, tx, 10, tw, 40, tabs, 4, &app->tab);
     if (app->tab != old_tab && app->tab == 2 && !app->scene_thumbs_ready) {
         studio_bake_scene_thumbs(app);
     }
@@ -427,9 +431,9 @@ static void studio_draw_top_bar(UiCtx *u, StudioApp *app) {
     int right_x = u->w - 16;
 
     /* Single Clean Wallpaper ON/OFF Toggle Pill */
-    int pill_w = app->wp_running ? 148 : 154;
+    int pill_w = app->wp_running ? 160 : 166;
     int px = right_x - pill_w;
-    bool hov = ui_in_rect(u, px, 11, pill_w, 32);
+    bool hov = ui_in_rect(u, px, 12, pill_w, 36);
     if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 120; }
     if (u->active_id == 120 && u->released && hov) {
         if (app->wp_running) {
@@ -448,27 +452,27 @@ static void studio_draw_top_bar(UiCtx *u, StudioApp *app) {
         }
     }
     if (app->wp_running) {
-        ui_round_rect(u, px, 11, pill_w, 32, 9.0f, hov ? 0x13301Eu : UCOL_LIVE_BG, 255, UCOL_LIVE_LINE, 255);
-        ui_circle(u, (float)(px + 16), 27.0f, 4.2f, UCOL_LIVE, 255, 0, 0, 0);
-        ui_text(u, UI_FONT_SB, px + 28, 19, "Wallpaper ON", UCOL_LIVE, 255);
+        ui_round_rect(u, px, 12, pill_w, 36, 9.0f, hov ? 0x13301Eu : UCOL_LIVE_BG, 255, UCOL_LIVE_LINE, 255);
+        ui_circle(u, (float)(px + 18), 30.0f, 4.5f, UCOL_LIVE, 255, 0, 0, 0);
+        ui_text_center(u, UI_FONT_SB, px + 26, 12, pill_w - 30, 36, "Wallpaper ON", UCOL_LIVE, 255);
     } else {
-        ui_round_rect(u, px, 11, pill_w, 32, 9.0f, hov ? UCOL_BG_SURF_ACT : UCOL_BG_SURF, 255, UCOL_LINE_STRONG, 255);
-        ui_circle(u, (float)(px + 16), 27.0f, 4.0f, UCOL_TEXT_DIM, 255, 0, 0, 0);
-        ui_text(u, UI_FONT_SB, px + 28, 19, "Wallpaper OFF", UCOL_TEXT_SUB, 255);
+        ui_round_rect(u, px, 12, pill_w, 36, 9.0f, hov ? UCOL_BG_SURF_ACT : UCOL_BG_SURF, 255, ui_col_line_strong(u), 255);
+        ui_circle(u, (float)(px + 18), 30.0f, 4.2f, UCOL_TEXT_DIM, 255, 0, 0, 0);
+        ui_text_center(u, UI_FONT_SB, px + 26, 12, pill_w - 30, 36, "Wallpaper OFF", UCOL_TEXT_SUB, 255);
     }
     right_x = px - 8;
 
     /* Manual Sync button only appears if user explicitly turned off Auto-Apply in Settings */
     if (!app->auto_apply && app->pending_manual_sync) {
-        if (ui_btn(u, 118, right_x - 88, 11, 88, 32, "Sync Now", UI_BTN_PRIMARY, false)) {
+        if (ui_btn(u, 118, right_x - 94, 12, 94, 36, "Sync Now", UI_BTN_PRIMARY, false)) {
             studio_commit_to_desktop(app);
             studio_toast(app, "Synced to desktop", 1600.0);
         }
-        right_x -= 96;
+        right_x -= 102;
     }
 
-    if (app->upd_res.ok && app->upd_res.update_available && app->tab != 3 && right_x - 102 > tx + tw + 8) {
-        if (ui_btn(u, 115, right_x - 98, 13, 98, 28, "Update Ready", UI_BTN_ACCENT_OUTLINE, true)) {
+    if (app->upd_res.ok && app->upd_res.update_available && app->tab != 3 && right_x - 108 > tx + tw + 8) {
+        if (ui_btn(u, 115, right_x - 104, 14, 104, 32, "Update Ready", UI_BTN_ACCENT_OUTLINE, true)) {
             app->tab = 3;
             app->upd_popup_dismissed = false;
         }
@@ -715,14 +719,17 @@ static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, 
 
 static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, int w, double t) {
     int cy = y;
-    ui_text(u, UI_FONT_LG, x, cy, "Gallery", UCOL_TEXT, 255);
-    cy += 25;
-    ui_text(u, UI_FONT_XS, x, cy, "Pick any look — changes sync live to your desktop.", UCOL_TEXT_SUB, 255);
-    cy += 22;
+    int btn_h = (u->ui_size == 0) ? 36 : ((u->ui_size == 2) ? 46 : 40);
+    int bar_h_seg = (u->ui_size == 0) ? 34 : ((u->ui_size == 2) ? 44 : 40);
 
-    /* Clean, spacious full-width action row (zero crowding with title!) */
+    ui_text(u, UI_FONT_LG, x, cy, "Gallery", UCOL_TEXT, 255);
+    cy += 30;
+    ui_text(u, UI_FONT_SM, x, cy, "45 companions across 3 collections — auto-sync live.", UCOL_TEXT_SUB, 255);
+    cy += 26;
+
+    /* Big, spacious full-width action row */
     int abw = (w - 10) / 2;
-    if (ui_btn(u, 300, x, cy, abw, 34, "+ New", UI_BTN_PRIMARY, false)) {
+    if (ui_btn(u, 300, x, cy, abw, btn_h, "+ New", UI_BTN_PRIMARY, false)) {
         app->forge.edit_id[0] = '\0';
         app->forge.mode = 0;
         app->forge.build_tab = 0;
@@ -731,7 +738,7 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
         app->forge.open = true;
         app->forge.dirty = true;
     }
-    if (ui_btn(u, 301, x + abw + 10, cy, abw, 34, "Edit Selected", UI_BTN_SECONDARY, false)) {
+    if (ui_btn(u, 301, x + abw + 10, cy, abw, btn_h, "Edit Selected", UI_BTN_SECONDARY, false)) {
         if (app->cfg.cat_style < 0 && app->cfg.custom_char_id[0]) {
             if (!forge_open_existing_vgch(&app->forge, app->cfg.custom_char_id)) {
                 forge_open_builtin_style(&app->forge, 0, app->cfg.variant);
@@ -740,22 +747,24 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
             forge_open_builtin_style(&app->forge, app->cfg.cat_style, app->cfg.variant);
         }
     }
-    cy += 44;
+    cy += btn_h + 12;
 
-    const char *flts[5] = { "All", "Cats", "Mecha", "Mythic", "Custom" };
-    if (ui_segmented(u, 310, x, cy, w, 30, flts, 5, &app->char_filter)) {
+    /* BIGGER, CLEARER, MORE ACCESSIBLE COLLECTION BAR (5 spacious tabs) */
+    const char *flts[5] = { "All", "Creatures", "Mecha", "Cosmic", "Custom" };
+    if (ui_segmented(u, 310, x, cy, w, bar_h_seg, flts, 5, &app->char_filter)) {
         app->scroll_y[0] = 0.0f;
     }
-    cy += 38;
+    cy += bar_h_seg + 12;
 
-    /* Color Theme Swatch Rail (always visible right above the ASCII gallery) */
-    ui_round_rect(u, x, cy, w, 40, 10.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+    /* Bigger Color Theme Swatch Rail */
+    int pal_h = (u->ui_size == 2) ? 50 : 46;
+    ui_round_rect(u, x, cy, w, pal_h, 11.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
     for (int i = 0; i < NUM_EYES; i++) {
         int vi = STUDIO_THEME_ORDER[i];
-        float sx = (float)x + 18.0f + (float)i * ((float)(w - 36) / (float)(NUM_EYES - 1));
-        float sy = (float)cy + 20.0f;
+        float sx = (float)x + 20.0f + (float)i * ((float)(w - 40) / (float)(NUM_EYES - 1));
+        float sy = (float)cy + (float)pal_h * 0.5f;
         bool sel = (!app->cfg.custom_palette && app->cfg.variant == vi);
-        bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 11.5f;
+        bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 13.0f;
         if (hov) {
             u->cursor = UI_CURSOR_HAND;
             if (u->pressed) u->active_id = 530 + i;
@@ -766,10 +775,10 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
                 studio_mark_dirty(app, true);
             }
         }
-        ui_circle(u, sx, sy, sel ? 10.0f : (hov ? 9.0f : 8.0f), STUDIO_THEME_SWATCH[vi], 255,
-                  UCOL_TEXT, sel ? 255 : 0, 2.0f);
+        ui_circle(u, sx, sy, sel ? 11.5f : (hov ? 10.5f : 9.2f), STUDIO_THEME_SWATCH[vi], 255,
+                  UCOL_TEXT, sel ? 255 : 0, 2.2f);
     }
-    cy += 50;
+    cy += pal_h + 14;
 
     if (app->thumbs_variant != app->cfg.variant || app->thumbs_custom_pal != app->cfg.custom_palette) {
         app->thumbs_variant = app->cfg.variant;
@@ -778,39 +787,46 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
     }
     int baked_this_frame = 0;
 
-    /* Three built-in collections (Cats 0..9, Mecha 10..19, Mythic 20..29) + Custom */
-    typedef struct { const char *title; int start; int count; int filt_idx; } GalleryGroup;
+    /* Three 15-character collections: Creatures (0..14), Mecha (15..29), Cosmic (30..44) + Custom */
+    typedef struct { const char *title; const char *sub; int start; int count; int filt_idx; } GalleryGroup;
     GalleryGroup groups[4] = {
-        { "CATS",   0,  10, 1 },
-        { "MECHA",  10, 10, 2 },
-        { "MYTHIC", 20, 10, 3 },
-        { "CUSTOM", NUM_CAT_STYLES, app->custom_count, 4 }
+        { "CREATURES", "Cats & Wild Beasts",      0,  15, 1 },
+        { "MECHA",     "Robots, Drones & Tech",   15, 15, 2 },
+        { "COSMIC",    "Celestial & Arcane",      30, 15, 3 },
+        { "CUSTOM",    "Your Creations",          NUM_CAT_STYLES, app->custom_count, 4 }
     };
 
     if (app->char_filter == 4 && app->custom_count == 0) {
-        ui_round_rect(u, x, cy, w, 118, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
-        ui_text_center(u, UI_FONT_SB, x, cy + 20, w, 20, "No custom characters yet", UCOL_TEXT, 255);
-        ui_text_center(u, UI_FONT_XS, x, cy + 44, w, 18, "Build, turn any image alive, or paint.", UCOL_TEXT_SUB, 255);
-        if (ui_btn(u, 319, x + (w - 150) / 2, cy + 72, 150, 32, "+ Open Forge", UI_BTN_PRIMARY, false)) {
+        ui_round_rect(u, x, cy, w, 132, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        ui_text_center(u, UI_FONT_MD, x, cy + 20, w, 24, "No custom characters yet", UCOL_TEXT, 255);
+        ui_text_center(u, UI_FONT_SM, x, cy + 48, w, 20, "Build, turn any image alive, or paint.", UCOL_TEXT_SUB, 255);
+        if (ui_btn(u, 319, x + (w - 170) / 2, cy + 80, 170, 38, "+ Open Forge", UI_BTN_PRIMARY, false)) {
             app->forge.edit_id[0] = '\0'; app->forge.open = true; app->forge.dirty = true;
         }
-        cy += 132;
+        cy += 146;
     } else {
         int gap = 10;
         int cw = (w - gap) / 2;
         int ch = (int)lrintf((float)cw * (float)THUMB_H / (float)THUMB_W);
+        uint32_t acc = ui_col_accent(u);
 
         for (int g = 0; g < 4; g++) {
             if (app->char_filter != 0 && app->char_filter != groups[g].filt_idx) continue;
             if (groups[g].count <= 0) continue;
 
-            /* Section divider header in 'All' view so the 3 collections read immediately */
-            if (app->char_filter == 0) {
-                char hdr_lbl[32];
-                snprintf(hdr_lbl, sizeof(hdr_lbl), "%s (%d)", groups[g].title, groups[g].count);
-                ui_text(u, UI_FONT_XS, x + 2, cy, hdr_lbl, UCOL_TEXT_DIM, 255);
-                cy += 18;
-            }
+            /* BIG, CLEAR, UNMISTAKABLE SECTION CUT BAR between every collection! */
+            int hdr_h = (u->ui_size == 2) ? 40 : 34;
+            ui_round_rect(u, x, cy, w, hdr_h, 9.0f, UCOL_BG_SURF, 255, ui_col_line_strong(u), 255);
+            ui_round_rect(u, x + 5, cy + 6, 4, hdr_h - 12, 2.0f, acc, 255, 0, 0);
+            ui_text(u, UI_FONT_SB, x + 16, cy + (hdr_h - ui_get_font(u, UI_FONT_SB)->line_h) / 2, groups[g].title, UCOL_TEXT, 255);
+            int tw_t = ui_text_w_ctx(u, UI_FONT_SB, groups[g].title);
+            ui_text_ellip(u, UI_FONT_XS, x + 26 + tw_t, cy + (hdr_h - ui_get_font(u, UI_FONT_XS)->line_h) / 2,
+                          w - tw_t - 78, groups[g].sub, UCOL_TEXT_SUB, 255);
+            char cnt_s[16];
+            snprintf(cnt_s, sizeof(cnt_s), "%d", groups[g].count);
+            ui_round_rect(u, x + w - 42, cy + 5, 34, hdr_h - 10, 6.0f, ui_col_accent_bg(u), 255, ui_col_accent_line(u), 255);
+            ui_text_center(u, UI_FONT_MONO, x + w - 42, cy + 5, 34, hdr_h - 10, cnt_s, acc, 255);
+            cy += hdr_h + 10;
 
             for (int k = 0; k < groups[g].count; k++) {
                 int slot = groups[g].start + k;
@@ -818,7 +834,6 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
                 int tx = x + col * (cw + gap);
                 int ty = cy + row * (ch + gap);
 
-                /* Viewport-aware lazy thumbnail baking -> instant pop-in with zero frame drops! */
                 bool visible = (ty + ch >= u->clip.y0 - 40 && ty <= u->clip.y1 + 80);
                 if (!app->thumbs_valid[slot] && visible && baked_this_frame < 3) {
                     studio_bake_one_thumb(app, slot);
@@ -831,8 +846,8 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
                     : (app->cfg.cat_style == slot);
 
                 bool hov = visible && ui_in_rect(u, tx, ty, cw, ch);
-                bool edit_hov = is_custom && hov && ui_in_rect(u, tx + 6, ty + 6, 42, 20);
-                bool del_hov  = is_custom && hov && ui_in_rect(u, tx + cw - 26, ty + 6, 20, 20);
+                bool edit_hov = is_custom && hov && ui_in_rect(u, tx + 6, ty + 6, 48, 24);
+                bool del_hov  = is_custom && hov && ui_in_rect(u, tx + cw - 30, ty + 6, 24, 24);
                 int card_id = 400 + slot;
 
                 if (hov && !del_hov && !edit_hov) {
@@ -853,22 +868,22 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
                 if (!visible) continue;
 
                 ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0x07090Eu, 255,
-                              selected ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
+                              selected ? acc : (hov ? ui_col_line_strong(u) : ui_col_line(u)), 255);
                 if (app->thumbs_valid[slot]) {
                     ui_blit_rounded(u, tx + 2, ty + 2, cw - 4, ch - 4, 9.0f, app->thumbs[slot], THUMB_W, THUMB_H);
                 }
                 if (selected) {
-                    ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0, 0, UCOL_ACCENT, 255);
-                    ui_round_rect(u, tx + 1, ty + 1, cw - 2, ch - 2, 10.0f, 0, 0, UCOL_ACCENT, 130);
+                    ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0, 0, acc, 255);
+                    ui_round_rect(u, tx + 1, ty + 1, cw - 2, ch - 2, 10.0f, 0, 0, acc, 150);
                     if (!hov || !is_custom) {
-                        ui_circle(u, (float)(tx + cw - 12), (float)(ty + 12), 4.0f, UCOL_ACCENT, 255, UCOL_BG_WELL, 255, 1.5f);
+                        ui_circle(u, (float)(tx + cw - 12), (float)(ty + 12), 4.5f, acc, 255, UCOL_BG_WELL, 255, 1.5f);
                     }
                 }
 
                 if (is_custom && hov) {
-                    ui_round_rect(u, tx + 6, ty + 6, 42, 20, 6.0f, edit_hov ? UCOL_ACCENT_BG : UCOL_BG_CHROME, 238,
-                                  edit_hov ? UCOL_ACCENT : UCOL_LINE_STRONG, 255);
-                    ui_text_center(u, UI_FONT_XS, tx + 6, ty + 6, 42, 20, "Edit", edit_hov ? UCOL_ACCENT : UCOL_TEXT, 255);
+                    ui_round_rect(u, tx + 6, ty + 6, 48, 24, 6.0f, edit_hov ? ui_col_accent_bg(u) : UCOL_BG_CHROME, 240,
+                                  edit_hov ? acc : ui_col_line_strong(u), 255);
+                    ui_text_center(u, UI_FONT_XS, tx + 6, ty + 6, 48, 24, "Edit", edit_hov ? acc : UCOL_TEXT, 255);
                     if (edit_hov) {
                         u->cursor = UI_CURSOR_HAND;
                         if (u->pressed) u->active_id = 1400 + slot;
@@ -878,9 +893,9 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
                         }
                     }
 
-                    ui_round_rect(u, tx + cw - 26, ty + 6, 20, 20, 6.0f, del_hov ? UCOL_DANGER_BG : UCOL_BG_CHROME, 238,
-                                  del_hov ? UCOL_DANGER : UCOL_LINE_STRONG, 255);
-                    ui_draw_icon(u, UI_ICON_CLOSE, (float)(tx + cw - 16), (float)(ty + 16), 9.0f,
+                    ui_round_rect(u, tx + cw - 30, ty + 6, 24, 24, 6.0f, del_hov ? UCOL_DANGER_BG : UCOL_BG_CHROME, 240,
+                                  del_hov ? UCOL_DANGER : ui_col_line_strong(u), 255);
+                    ui_draw_icon(u, UI_ICON_CLOSE, (float)(tx + cw - 18), (float)(ty + 18), 10.0f,
                                  del_hov ? UCOL_DANGER : UCOL_TEXT_SUB, 255);
                     if (del_hov) {
                         u->cursor = UI_CURSOR_HAND;
@@ -903,7 +918,7 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
                 }
             }
             int rows = (groups[g].count + 1) / 2;
-            cy += rows * (ch + gap) + 12;
+            cy += rows * (ch + gap) + 18;
         }
     }
 
@@ -1312,9 +1327,9 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
 static int studio_draw_tab_settings(UiCtx *u, StudioApp *app, int x, int y, int w) {
     int cy = y;
     ui_text(u, UI_FONT_LG, x, cy, "Settings", UCOL_TEXT, 255);
-    cy += 26;
-    ui_text(u, UI_FONT_XS, x, cy, "Engine, performance, desktop input, updates & data.", UCOL_TEXT_SUB, 255);
-    cy += 24;
+    cy += 32;
+    ui_text(u, UI_FONT_SM, x, cy, "Engine, UI fonts, desktop input, updates & data.", UCOL_TEXT_SUB, 255);
+    cy += 28;
 
     int ix = x + 14, iw = w - 28;
     int bw = (iw - 8) / 2;
@@ -1357,44 +1372,94 @@ static int studio_draw_tab_settings(UiCtx *u, StudioApp *app, int x, int y, int 
     }
     cy += 148;
 
-    /* 2. Startup, Sync & Performance */
-    ui_text(u, UI_FONT_XS, x, cy, "STARTUP & PERFORMANCE", UCOL_TEXT_DIM, 255);
-    cy += 18;
-    ui_round_rect(u, x, cy, w, 212, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+    /* 2. Interface, Built-in Fonts & Accessibility */
+    ui_text(u, UI_FONT_SB, x, cy, "INTERFACE & FONTS", UCOL_TEXT_SUB, 255);
+    cy += 22;
+    ui_round_rect(u, x, cy, w, 294, 12.0f, UCOL_BG_SURF, 255, ui_col_line_strong(u), 255);
+
+    int uy = cy + 14;
+    ui_text(u, UI_FONT_SM, ix, uy, "Built-in UI Font", UCOL_TEXT, 255);
+    uy += 22;
+    const char *ufonts[3] = { "Sans", "Mono", "Serif" };
+    if (ui_segmented(u, 960, ix, uy, iw, 36, ufonts, 3, &app->cfg.ui_font)) {
+        studio_mark_dirty(app, true);
+    }
+    uy += 46;
+
+    ui_text(u, UI_FONT_SM, ix, uy, "Text Size", UCOL_TEXT, 255);
+    uy += 22;
+    const char *utsz[2] = { "Normal", "Large" };
+    if (ui_segmented(u, 965, ix, uy, iw, 36, utsz, 2, &app->cfg.ui_text_size)) {
+        studio_mark_dirty(app, true);
+    }
+    uy += 46;
+
+    ui_text(u, UI_FONT_SM, ix, uy, "Buttons, Bars & Panel Size", UCOL_TEXT, 255);
+    uy += 22;
+    const char *uscale[3] = { "Compact", "Normal", "Large" };
+    if (ui_segmented(u, 970, ix, uy, iw, 36, uscale, 3, &app->cfg.ui_scale)) {
+        studio_mark_dirty(app, true);
+    }
+    uy += 48;
+
+    ui_text(u, UI_FONT_SM, ix, uy + 4, "UI Accent", UCOL_TEXT, 255);
+    for (int i = 0; i < 6; i++) {
+        float ax_c = (float)(ix + iw - 150 + i * 28);
+        float ay_c = (float)(uy + 12);
+        bool sel = (app->cfg.ui_accent == i);
+        bool hov = hypotf((float)u->mx - ax_c, (float)u->my - ay_c) <= 12.5f;
+        if (hov) {
+            u->cursor = UI_CURSOR_HAND;
+            if (u->pressed) { app->cfg.ui_accent = i; studio_mark_dirty(app, true); }
+        }
+        ui_circle(u, ax_c, ay_c, sel ? 11.0f : (hov ? 10.0f : 8.5f), UI_ACCENT_MAIN[i], 255, UCOL_TEXT, sel ? 255 : 0, 2.2f);
+    }
+    uy += 36;
+
+    ui_fill_rect(u, ix, uy, iw, 1, UCOL_LINE_SOFT, 255);
+    uy += 12;
+    ui_text(u, UI_FONT_SM, ix, uy + 3, "High Contrast Borders", UCOL_TEXT, 255);
+    if (ui_toggle(u, 978, x + w - 58, uy, &app->cfg.ui_high_contrast)) studio_mark_dirty(app, true);
+    cy += 310;
+
+    /* 3. Startup, Sync & Performance */
+    ui_text(u, UI_FONT_SB, x, cy, "STARTUP & PERFORMANCE", UCOL_TEXT_SUB, 255);
+    cy += 22;
+    ui_round_rect(u, x, cy, w, 224, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
 
     ui_text(u, UI_FONT_SM, ix, cy + 12, "Launch on Login", UCOL_TEXT, 255);
-    ui_text(u, UI_FONT_XS, ix, cy + 30, "Start wallpaper automatically on boot", UCOL_TEXT_DIM, 255);
+    ui_text(u, UI_FONT_XS, ix, cy + 31, "Start wallpaper automatically on boot", UCOL_TEXT_DIM, 255);
     bool as = app->autostart;
-    if (ui_toggle(u, 910, x + w - 52, cy + 16, &as)) {
+    if (ui_toggle(u, 910, x + w - 58, cy + 16, &as)) {
         app->autostart = studio_set_autostart(as);
         studio_toast(app, app->autostart ? "Autostart enabled" : "Autostart disabled", 1800.0);
     }
 
-    ui_fill_rect(u, ix, cy + 52, iw, 1, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_SM, ix, cy + 62, "Auto-Pause in Games", UCOL_TEXT, 255);
-    ui_text(u, UI_FONT_XS, ix, cy + 80, "0% CPU when fullscreen apps run", UCOL_TEXT_DIM, 255);
-    if (ui_toggle(u, 911, x + w - 52, cy + 66, &app->cfg.pause_when_fullscreen)) studio_mark_dirty(app, true);
+    ui_fill_rect(u, ix, cy + 54, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_SM, ix, cy + 64, "Auto-Pause in Games", UCOL_TEXT, 255);
+    ui_text(u, UI_FONT_XS, ix, cy + 83, "0% CPU when fullscreen apps run", UCOL_TEXT_DIM, 255);
+    if (ui_toggle(u, 911, x + w - 58, cy + 68, &app->cfg.pause_when_fullscreen)) studio_mark_dirty(app, true);
 
-    ui_fill_rect(u, ix, cy + 102, iw, 1, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_SM, ix, cy + 112, "Auto-Apply Edits Live", UCOL_TEXT, 255);
-    ui_text(u, UI_FONT_XS, ix, cy + 130, "Sync changes instantly without clicking Apply", UCOL_TEXT_DIM, 255);
-    if (ui_toggle(u, 912, x + w - 52, cy + 116, &app->auto_apply)) {
+    ui_fill_rect(u, ix, cy + 106, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_SM, ix, cy + 116, "Auto-Apply Edits Live", UCOL_TEXT, 255);
+    ui_text(u, UI_FONT_XS, ix, cy + 135, "Sync changes instantly without clicking Apply", UCOL_TEXT_DIM, 255);
+    if (ui_toggle(u, 912, x + w - 58, cy + 120, &app->auto_apply)) {
         if (app->auto_apply && app->dirty_cfg) studio_commit_to_desktop(app);
     }
 
-    ui_fill_rect(u, ix, cy + 152, iw, 1, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_XS, ix, cy + 160, "Target Wallpaper Frame Rate", UCOL_TEXT_SUB, 255);
+    ui_fill_rect(u, ix, cy + 158, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_XS, ix, cy + 166, "Target Wallpaper Frame Rate", UCOL_TEXT_SUB, 255);
     const char *fps_lbl[4] = { "20", "30", "45", "60 FPS" };
     const int fps_vals[4] = { 20, 30, 45, 60 };
     int fps_i = 3;
     if (app->cfg.fps <= 22) fps_i = 0;
     else if (app->cfg.fps <= 35) fps_i = 1;
     else if (app->cfg.fps <= 50) fps_i = 2;
-    if (ui_segmented(u, 915, ix, cy + 178, iw, 26, fps_lbl, 4, &fps_i)) {
+    if (ui_segmented(u, 915, ix, cy + 184, iw, 32, fps_lbl, 4, &fps_i)) {
         app->cfg.fps = fps_vals[fps_i];
         studio_mark_dirty(app, true);
     }
-    cy += 226;
+    cy += 238;
 
     /* 3. Desktop Input & Mouse Control */
     ui_text(u, UI_FONT_XS, x, cy, "DESKTOP INPUT & MOUSE", UCOL_TEXT_DIM, 255);
@@ -1505,6 +1570,13 @@ static int studio_draw_tab_settings(UiCtx *u, StudioApp *app, int x, int y, int 
 /* ==================== FULL FRAME RENDERER ==================== */
 
 static void studio_render_frame(UiCtx *u, StudioApp *app, double t) {
+    /* Sync user's live UI Font, Text Size, Scale, Accent & High Contrast preferences */
+    u->font_family   = app->cfg.ui_font;
+    u->font_large    = app->cfg.ui_text_size;
+    u->ui_size       = app->cfg.ui_scale;
+    u->ui_accent_idx = app->cfg.ui_accent;
+    u->high_contrast = app->cfg.ui_high_contrast;
+
     if (t - app->last_status_poll_ms >= 1200.0) {
         app->last_status_poll_ms = t;
         app->wp_pid = studio_get_daemon_pid();
@@ -1530,9 +1602,9 @@ static void studio_render_frame(UiCtx *u, StudioApp *app, double t) {
             studio_request_image_pick(app, 2);
         }
     } else {
-        int bar_h = 55;
-        int panel_w = 376;
-        if (u->w < 1160) panel_w = 344;
+        int bar_h = 60;
+        int panel_w = (u->ui_size == 0) ? 384 : ((u->ui_size == 2) ? 468 : 428);
+        if (u->w < 1180) panel_w = 372;
         int stage_w = u->w - panel_w;
         int body_h = u->h - bar_h;
 
@@ -1603,17 +1675,18 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
     for (int i = 0; i < NUM_CAT_STYLES; i++) studio_bake_one_thumb(app, i);
     studio_bake_scene_thumbs(app);
 
-    const char *names[6] = { "gallery_cats", "gallery_mecha", "gallery_mythic", "forge_build", "forge_mecha", "forge_mythic" };
+    const char *names[6] = { "gallery_all", "gallery_mecha", "gallery_cosmic", "settings_ui", "forge_build", "forge_cosmic" };
     for (int k = 0; k < 6; k++) {
-        app->forge.open = (k >= 3);
+        app->forge.open = (k >= 4);
         app->move_mode = false;
         app->scroll_y[0] = 0.0f;
-        if (k == 0) { app->tab = 0; app->char_filter = 1; app->cfg.cat_style = 0; app->cfg.variant = 10; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
-        else if (k == 1) { app->tab = 0; app->char_filter = 2; app->cfg.cat_style = 11; app->cfg.variant = 2; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
-        else if (k == 2) { app->tab = 0; app->char_filter = 3; app->cfg.cat_style = 21; app->cfg.variant = 5; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
-        else if (k == 3) { forge_apply_preset(&app->forge, 6); app->forge.mode = 0; app->forge.build_tab = 0; app->forge.dirty = true; }
-        else if (k == 4) { forge_apply_preset(&app->forge, 1); app->forge.mode = 0; app->forge.build_tab = 1; app->forge.dirty = true; }
-        else if (k == 5) { forge_open_builtin_style(&app->forge, 22, 6); }
+        app->scroll_y[3] = 0.0f;
+        if (k == 0) { app->tab = 0; app->char_filter = 0; app->cfg.cat_style = 14; app->cfg.variant = 7; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
+        else if (k == 1) { app->tab = 0; app->char_filter = 2; app->cfg.cat_style = 26; app->cfg.variant = 2; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
+        else if (k == 2) { app->tab = 0; app->char_filter = 3; app->cfg.cat_style = 32; app->cfg.variant = 5; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
+        else if (k == 3) { app->tab = 3; app->scroll_y[3] = 90.0f; }
+        else if (k == 4) { forge_apply_preset(&app->forge, 10); app->forge.mode = 0; app->forge.build_tab = 0; app->forge.dirty = true; }
+        else if (k == 5) { forge_apply_preset(&app->forge, 13); app->forge.mode = 0; app->forge.build_tab = 1; app->forge.dirty = true; }
         for (int f = 0; f < 4; f++) {
             ui_begin(&u, fb, w, h);
             u.now_ms = 5000.0 + f * 16.0;
@@ -1632,16 +1705,15 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
             fclose(fp);
         }
     }
-    /* Also dump a 30-character contact sheet (10 Cats + 10 Mecha + 10 Mythic) for visual verification! */
+    /* Full 45-character contact sheet (9 rows x 5 cols: 15 Creatures + 15 Mecha + 15 Cosmic) */
     {
-        int cols = 5, rows = 6, tw = THUMB_W, th = THUMB_H, pad = 6;
+        int cols = 5, rows = 9, tw = THUMB_W, th = THUMB_H, pad = 6;
         int sw = cols * (tw + pad) + pad, sh = rows * (th + pad) + pad;
         uint32_t *sheet = (uint32_t *)calloc((size_t)sw * (size_t)sh, sizeof(uint32_t));
         if (sheet) {
             for (int i = 0; i < sw * sh; i++) sheet[i] = 0xFF0A0D14u;
-            /* Bake with thematic palettes: Cats=cat(10), Mecha=prism(2), Mythic=vesper(5) */
             for (int s = 0; s < NUM_CAT_STYLES; s++) {
-                app->cfg.variant = (s < 10) ? 10 : ((s < 20) ? 2 : 5);
+                app->cfg.variant = (s < 15) ? 10 : ((s < 30) ? 2 : 5);
                 studio_bake_one_thumb(app, s);
                 int ox = pad + (s % cols) * (tw + pad);
                 int oy = pad + (s / cols) * (th + pad);
@@ -1651,7 +1723,7 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
                 }
             }
             char spath[1024];
-            snprintf(spath, sizeof(spath), "%s_all30.ppm", out_prefix);
+            snprintf(spath, sizeof(spath), "%s_all45.ppm", out_prefix);
             FILE *fp = ve_fopen(spath, "wb");
             if (fp) {
                 fprintf(fp, "P6\n%d %d\n255\n", sw, sh);

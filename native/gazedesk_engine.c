@@ -73,7 +73,7 @@
 #define MAX_TILES (MAX_REGIONS * VE_NUM_CHARS * HUES * LEVELS)
 
 #define NUM_EYES 11
-#define NUM_CAT_STYLES 30
+#define NUM_CAT_STYLES 45
 #define GAZEDESK_VERSION "0.5.0"
 #define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
 
@@ -83,15 +83,18 @@ static const char *EYE_NAMES[NUM_EYES] = {
 };
 
 static const char *CAT_STYLE_NAMES[NUM_CAT_STYLES] = {
-    /* 0..9: Cats (10) */
-    "tabby", "lynx", "siamese", "kawaii", "cyber", "panther",
-    "classic_tabby", "classic_lynx", "classic_siamese", "classic_panther",
-    /* 10..19: Mecha (10) */
-    "mecha_unit", "mecha_crt", "mecha_pulse", "mecha_nova", "mecha_aegis",
-    "mecha_kitsune", "mecha_sentinel", "mecha_byte", "mecha_valkyrie", "mecha_phantom",
-    /* 20..29: Mythic (10) */
-    "mythic_kitsune", "mythic_owl", "mythic_dragon", "mythic_wolf", "mythic_ghost",
-    "mythic_bunny", "mythic_bat", "mythic_oni", "mythic_panda", "mythic_moth"
+    /* 0..14: Creatures (15 — 5 Felines + 10 Diverse Beasts) */
+    "tabby", "lynx", "siamese", "kawaii", "panther",
+    "creature_kitsune", "creature_owl", "creature_dragon", "creature_wolf", "creature_bunny",
+    "creature_bat", "creature_panda", "creature_moth", "creature_frog", "creature_axolotl",
+    /* 15..29: Mecha (15 — Genuinely Unique Robots, Helmets, Drones & Machines) */
+    "mecha_crt", "mecha_pulse", "mecha_nova", "mecha_aegis", "mecha_kitsune",
+    "mecha_sentinel", "mecha_byte", "mecha_valkyrie", "mecha_visor", "mecha_arcade",
+    "mecha_trioptic", "mecha_boombox", "mecha_turret", "mecha_diver", "mecha_prism",
+    /* 30..44: Cosmic (15 — Celestial, Elemental & Supernatural Entities) */
+    "cosmic_ghost", "cosmic_oni", "cosmic_saturn", "cosmic_moon", "cosmic_eclipse",
+    "cosmic_seraph", "cosmic_flame", "cosmic_cloud", "cosmic_crystal", "cosmic_void",
+    "cosmic_mask", "cosmic_lantern", "cosmic_wizard", "cosmic_slime", "cosmic_skull"
 };
 
 /* Official GazeDesk RGB inks: [variant][region][pale/deep][r/g/b] */
@@ -145,6 +148,13 @@ typedef struct {
     char right_click_action[24];
     int fps;
     bool pause_when_fullscreen;
+
+    /* Studio UI & font customization */
+    int ui_font;          /* 0=sans, 1=mono, 2=serif */
+    int ui_text_size;     /* 0=normal (bigger default), 1=large */
+    int ui_scale;         /* 0=compact, 1=normal (bigger default), 2=large */
+    int ui_accent;        /* 0=lime, 1=sky, 2=violet, 3=amber, 4=rose, 5=white */
+    bool ui_high_contrast;
 
     /* music vibe & living companion */
     bool music_reactive;
@@ -1141,16 +1151,20 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
 static void render_cat_face_frame(Engine *e, double t) {
     const Config *cfg = &e->cfg;
     int style = cfg->cat_style;
-    if (style >= 20 && style < 30) {
-        render_mythic_frame(e, t, style - 20);
+    if (style >= 30 && style < 45) {
+        render_cosmic_frame(e, t, style - 30);
         return;
     }
-    if (style >= 10 && style < 20) {
-        render_mecha_frame(e, t, style - 10);
+    if (style >= 15 && style < 30) {
+        render_mecha_frame(e, t, style - 15);
         return;
     }
-    if (style >= 6 && style < 10) {
-        render_cat_face_classic(e, t, style == 9 ? 5 : (style - 6));
+    if (style >= 5 && style < 15) {
+        render_creatures_frame(e, t, style - 5);
+        return;
+    }
+    if (style == 4) {
+        render_cat_face_classic(e, t, 5); /* Shadow Panther */
         return;
     }
     bool use_regions = (cfg->variant > 0) || cfg->custom_palette;
@@ -2495,6 +2509,11 @@ static void set_default_config(Config *c) {
     strcpy(c->right_click_action, "none");
     c->fps = 60;
     c->pause_when_fullscreen = true;
+    c->ui_font = 0;
+    c->ui_text_size = 0;
+    c->ui_scale = 1;
+    c->ui_accent = 0;
+    c->ui_high_contrast = false;
     c->music_reactive = true;
     c->music_sensitivity = 1.25f;
     c->music_glow = true;
@@ -2601,8 +2620,25 @@ static bool load_config_file(const char *path, Config *c) {
         for (int i = 0; i < NUM_CAT_STYLES; i++) {
             if (strcmp(cs_str, CAT_STYLE_NAMES[i]) == 0) { n.cat_style = i; break; }
         }
-        if (strcmp(cs_str, "classic_kawaii") == 0) n.cat_style = 3;
-        else if (strcmp(cs_str, "classic_cyber") == 0) n.cat_style = 4;
+        /* Backwards-compatible aliases for earlier style IDs */
+        if (strcmp(cs_str, "classic_tabby") == 0) n.cat_style = 0;
+        else if (strcmp(cs_str, "classic_lynx") == 0) n.cat_style = 1;
+        else if (strcmp(cs_str, "classic_siamese") == 0) n.cat_style = 2;
+        else if (strcmp(cs_str, "classic_kawaii") == 0) n.cat_style = 3;
+        else if (strcmp(cs_str, "classic_panther") == 0) n.cat_style = 4;
+        else if (strcmp(cs_str, "cyber") == 0 || strcmp(cs_str, "classic_cyber") == 0) n.cat_style = 19;
+        else if (strcmp(cs_str, "mecha_unit") == 0) n.cat_style = 15;
+        else if (strcmp(cs_str, "mecha_phantom") == 0) n.cat_style = 23;
+        else if (strcmp(cs_str, "mythic_kitsune") == 0) n.cat_style = 5;
+        else if (strcmp(cs_str, "mythic_owl") == 0) n.cat_style = 6;
+        else if (strcmp(cs_str, "mythic_dragon") == 0) n.cat_style = 7;
+        else if (strcmp(cs_str, "mythic_wolf") == 0) n.cat_style = 8;
+        else if (strcmp(cs_str, "mythic_bunny") == 0) n.cat_style = 9;
+        else if (strcmp(cs_str, "mythic_bat") == 0) n.cat_style = 10;
+        else if (strcmp(cs_str, "mythic_panda") == 0) n.cat_style = 11;
+        else if (strcmp(cs_str, "mythic_moth") == 0) n.cat_style = 12;
+        else if (strcmp(cs_str, "mythic_ghost") == 0) n.cat_style = 30;
+        else if (strcmp(cs_str, "mythic_oni") == 0) n.cat_style = 31;
     }
     n.custom_char_rev = (int)json_float(buf, "custom_char_rev", 0.0f);
 
@@ -2685,6 +2721,27 @@ static bool load_config_file(const char *path, Config *c) {
     json_str(buf, "right_click_action", n.right_click_action, sizeof(n.right_click_action));
     n.fps = (int)clampf(json_float(buf, "fps", 60.0f), 10.0f, 60.0f);
     n.pause_when_fullscreen = json_bool(buf, "pause_when_fullscreen", true);
+    {
+        char uf[24] = {0}, uts[24] = {0}, usc[24] = {0}, uac[24] = {0};
+        json_str(buf, "ui_font", uf, sizeof(uf));
+        if (strcmp(uf, "mono") == 0) n.ui_font = 1;
+        else if (strcmp(uf, "serif") == 0) n.ui_font = 2;
+        else n.ui_font = 0;
+        json_str(buf, "ui_text_size", uts, sizeof(uts));
+        n.ui_text_size = (strcmp(uts, "large") == 0) ? 1 : 0;
+        json_str(buf, "ui_scale", usc, sizeof(usc));
+        if (strcmp(usc, "compact") == 0) n.ui_scale = 0;
+        else if (strcmp(usc, "large") == 0) n.ui_scale = 2;
+        else n.ui_scale = 1;
+        json_str(buf, "ui_accent", uac, sizeof(uac));
+        if (strcmp(uac, "sky") == 0) n.ui_accent = 1;
+        else if (strcmp(uac, "violet") == 0) n.ui_accent = 2;
+        else if (strcmp(uac, "amber") == 0) n.ui_accent = 3;
+        else if (strcmp(uac, "rose") == 0) n.ui_accent = 4;
+        else if (strcmp(uac, "white") == 0) n.ui_accent = 5;
+        else n.ui_accent = 0;
+        n.ui_high_contrast = json_bool(buf, "ui_high_contrast", false);
+    }
 
     const char *ef = find_json_key(buf, "effects");
     if (ef) {
@@ -2739,6 +2796,9 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
     static const char *VIBE_STYLES[5] = { "headbob", "groove", "rave", "lofi", "aura" };
     static const char *PERSONALITIES[5] = { "cozy", "playful", "sleepy", "hunter", "zen" };
     static const char *IDLE_ANIMS[6] = { "breathing", "floating", "bounce", "sleep", "scan", "purr" };
+    static const char *UI_FONTS_STR[3] = { "sans", "mono", "serif" };
+    static const char *UI_SCALES_STR[3] = { "compact", "normal", "large" };
+    static const char *UI_ACCENTS_STR[6] = { "lime", "sky", "violet", "amber", "rose", "white" };
 
     char style_val[80];
     if (c->cat_style < 0 && c->custom_char_id[0]) {
@@ -2753,6 +2813,9 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
     int vs = (c->vibe_style >= 0 && c->vibe_style < 5) ? c->vibe_style : 0;
     int ps = (c->personality >= 0 && c->personality < 5) ? c->personality : 0;
     int ia = (c->idle_anim >= 0 && c->idle_anim < 6) ? c->idle_anim : 0;
+    int uf = (c->ui_font >= 0 && c->ui_font < 3) ? c->ui_font : 0;
+    int us = (c->ui_scale >= 0 && c->ui_scale < 3) ? c->ui_scale : 1;
+    int ua = (c->ui_accent >= 0 && c->ui_accent < 6) ? c->ui_accent : 0;
 
     return snprintf(out, cap,
         "{\n"
@@ -2784,6 +2847,11 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
         "  \"right_click_action\": \"%s\",\n"
         "  \"fps\": %d,\n"
         "  \"pause_when_fullscreen\": %s,\n"
+        "  \"ui_font\": \"%s\",\n"
+        "  \"ui_text_size\": \"%s\",\n"
+        "  \"ui_scale\": \"%s\",\n"
+        "  \"ui_accent\": \"%s\",\n"
+        "  \"ui_high_contrast\": %s,\n"
         "  \"music_reactive\": %s,\n"
         "  \"music_sensitivity\": %.3f,\n"
         "  \"music_glow\": %s,\n"
@@ -2818,6 +2886,8 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
         c->click_action[0] ? c->click_action : "purr",
         c->right_click_action[0] ? c->right_click_action : "none",
         c->fps, c->pause_when_fullscreen ? "true" : "false",
+        UI_FONTS_STR[uf], c->ui_text_size ? "large" : "normal",
+        UI_SCALES_STR[us], UI_ACCENTS_STR[ua], c->ui_high_contrast ? "true" : "false",
         c->music_reactive ? "true" : "false", (double)c->music_sensitivity,
         c->music_glow ? "true" : "false", c->idle_life ? "true" : "false",
         VIBE_STYLES[vs], PERSONALITIES[ps], IDLE_ANIMS[ia],

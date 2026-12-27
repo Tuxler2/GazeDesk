@@ -40,8 +40,8 @@ GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Win
 
 | File | Responsibility |
 | --- | --- |
-| `gazedesk_engine.c` | Core SDF & `.vgch` ASCII renderer, Cats (10), tile atlas, animation state machine (`idle_anim`, `vibe_style`, `personality`), backdrop compositor, Windows D3D11/DComp + Linux X11 wallpaper loops, CLI entry point. |
-| `gazedesk_collections.h` | Dedicated procedural SDF + ASCII renderers for **Mecha** (10 cyber-bots/visors/orbital cores) and **Mythic** (10 creatures/spirits), sharing the Engine gaze, music DSP, and palette pipeline. |
+| `gazedesk_engine.c` | Core SDF & `.vgch` ASCII renderer, Felines (5), tile atlas, animation state machine (`idle_anim`, `vibe_style`, `personality`), backdrop compositor, Windows D3D11/DComp + Linux X11 wallpaper loops, CLI entry point. |
+| `gazedesk_collections.h` | Dedicated procedural SDF + ASCII renderers for **Creatures** (+10 beasts), **Mecha** (15 unique robots/machines), and **Cosmic** (15 celestial/arcane entities), sharing the Engine gaze, music DSP, and palette pipeline. |
 | `gazedesk_studio.h` | Native Studio application (`Gallery`, `Behavior`, `Backdrop`, `Settings`), 1:1 desktop-aspect interactive stage, Move & Size overlay, Win32 DIB / Linux X11 double-buffered window hosts, and `--qa-shots` headless verification harness. |
 | `gazedesk_ui.h` | Self-contained 32-bit ARGB software rasterizer: alpha-blended rounded panels, pills, toggles, sliders, anti-aliased bitmap font rendering, clip stack, and cursor states. |
 | `gazedesk_forge.h` | 3-mode Character Forge modal: procedural SDF **Build** (`Shape`/`Head`/`Face`/`Colors`), non-cat-assuming **From Image** converter with Living Motion FX, and mirror-symmetry **Paint** canvas with live ASCII preview. |
@@ -59,7 +59,7 @@ GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Win
    - Internal grid: `192 × 100` cells × `6 × 7` px glyph tiles = `1152 × 700` RGBA companion framebuffer (`eye_buf`).
 2. **Unified Renderer (Studio = Desktop 1:1)**:
    - Studio embeds the exact same `Engine` struct directly in memory — there is zero duplication between preview and desktop wallpaper rendering.
-   - Built-in companions (**10 Cats**, **10 Mecha**, **10 Mythic** — 30 total) evaluate analytic smooth-minimum (`smin`) SDF primitives for silhouettes, visors, horns, feathers, headphones, orbital rings, smiling eyelids, caustics, and beat rim glow.
+   - Built-in companions (**15 Creatures**, **15 Mecha**, **15 Cosmic** — 45 total) evaluate analytic smooth-minimum (`smin`) SDF primitives for silhouettes, visors, horns, feathers, gills, planetary rings, headphones, orbital rings, smiling eyelids, caustics, and beat rim glow.
    - Custom `.vgch` characters bilinearly sample the stored cell grid and layer optional live mouse-tracking eyes, animated whiskers, beat rim glow, 3D mouse parallax (`flags & 0x04`), energy scan waves (`flags & 0x08`), and orbiting aura sparks (`flags & 0x10`).
 3. **Animation State Machine**:
    - Combines 6 **Default Standing Animations** (`breathing`, `floating`, `bounce`, `sleep`, `scan`, `purr`), 5 **Personalities** (`cozy`, `playful`, `sleepy`, `hunter`, `zen`), 5 **Music Dance Styles** (`headbob`, `groove`, `rave`, `lofi`, `aura`), and interactive click/periodic reactions (`purr`, `wink`, `bounce`, `alert`, `nap`, `blink`, `ripple`, `beam`).

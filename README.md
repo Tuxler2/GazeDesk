@@ -13,7 +13,7 @@
 [![Language](https://img.shields.io/badge/C11-zero%20dependencies-64748b?style=flat-square&labelColor=11131a)](docs/ARCHITECTURE.md)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-3b82f6?style=flat-square&labelColor=11131a)](LICENSE)
 
-[Download](https://github.com/Tuxler2/GazeDesk/releases/latest) · [Collections](#30-built-in-companions-3-collections) · [Features](#features) · [Build from Source](#building-from-source) · [Architecture](docs/ARCHITECTURE.md) · [File Formats](docs/FORMATS.md) · [Changelog](CHANGELOG.md)
+[Download](https://github.com/Tuxler2/GazeDesk/releases/latest) · [Collections](#45-built-in-companions-3-collections) · [Features](#features) · [Build from Source](#building-from-source) · [Architecture](docs/ARCHITECTURE.md) · [File Formats](docs/FORMATS.md) · [Changelog](CHANGELOG.md)
 
 <br />
 
@@ -27,21 +27,22 @@
 
 Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat hundreds of megabytes of RAM. **GazeDesk compiles both the desktop wallpaper engine and the full Studio GUI into a single ~740 KB native C11 executable** — zero browser windows, zero external runtime dependencies.
 
-- **30 Built-in Companions Across 3 Collections**: **10 Cats**, **10 Mecha** (CRT bots, DJ synth-helms, Gundam V-fin armor, orbital AI cores, stealth drones), and **10 Mythic** creatures (Kitsune, Night Owl, Ember Dragon, Frost Wolf, Astral Ghost, Moon Bunny, Shadow Bat, Oni Guardian, Cosmic Panda, Lunar Moth) — plus unlimited custom characters.
+- **45 Built-in Companions Across 3 Collections**: **15 Creatures** (Cats, Kitsune, Owl, Dragon, Wolf, Bunny, Bat, Panda, Moth, Tree Frog, Coral Axolotl), **15 Unique Mecha** (CRT Bot, DJ Synth, Nova AI Core, Gundam V-Fin, Cyber Fox, Cylon Stealth Drone, Byte Cube, Winged Valkyrie, Full-Visor Dome, Arcade Cabinet, Tri-Optic Stealth, Boombox Stereo, Spider Turret, Brass Deep-Sea Mech, Holo-Crystal Matrix), and **15 Cosmic Entities** (Astral Ghost, Oni Mask, Ringed Saturn, Crescent Moon, Solar Eclipse, Ophanim Seraph, Ember Flame, Storm Cloud, Crystal Spire, Void Black Hole, Masquerade Mask, Harvest Lantern, Arcane Wizard Hat, Crowned Slime, Spectral Skull) — plus unlimited custom characters.
+- **Customizable Built-in UI & Fonts**: Switch live between 3 embedded UI font families (*Sans*, *Mono*, *Serif*), *Normal* / *Large* text sizes, *Compact* / *Normal* / *Large* control & bar sizing, 6 UI accent colors, and *High Contrast Borders* right inside *Settings*.
 - **Instant Auto-Sync**: Every click, palette change, standing animation, or stage drag syncs live to your desktop wallpaper automatically.
 - **Music-Reactive & Alive**: Real-time 3-band system audio analysis (Bass / Mid / Treble), beat onset detection, median BPM locking, live equalizer mouths on Mecha screens, and 6 standing idle animations.
-- **3-Mode Character Forge**: Sculpt custom Cats, Mecha & Mythic characters with a crisp full-resolution **Live ASCII** stage, convert **any photo** into an animated ASCII companion with 3D mouse parallax & FX, or paint freely with mirror symmetry.
+- **3-Mode Character Forge**: Sculpt custom Creatures, Mecha & Cosmic characters with a crisp full-resolution **Live ASCII** stage, convert **any photo** into an animated ASCII companion with 3D mouse parallax & FX, or paint freely with mirror symmetry.
 - **Native Performance**: Renders 1080p in ~5–10 ms/frame (~12 MB RAM) and automatically pauses at **0% CPU** whenever fullscreen games or videos are running.
 - **Built-in Updater**: Checks GitHub Releases in-app and updates itself in one click with release notes.
 
 ---
 
-## 30 Built-in Companions (3 Collections)
+## 45 Built-in Companions (3 Collections)
 
 <div align="center">
-  <img src="assets/preview-collections.png" alt="GazeDesk 30 Built-in Companions — 10 Cats, 10 Mecha, 10 Mythic" width="92%" />
+  <img src="assets/preview-collections.png" alt="GazeDesk 45 Built-in Companions — 15 Creatures, 15 Mecha, 15 Cosmic" width="90%" />
   <br />
-  <sub><b>Top 2 rows:</b> Cats (10) &nbsp;·&nbsp; <b>Middle 2 rows:</b> Mecha (10) &nbsp;·&nbsp; <b>Bottom 2 rows:</b> Mythic (10) — every character adapts to all 11 color palettes and custom RGB themes.</sub>
+  <sub><b>Rows 1–3:</b> Creatures (15) &nbsp;·&nbsp; <b>Rows 4–6:</b> Mecha (15) &nbsp;·&nbsp; <b>Rows 7–9:</b> Cosmic (15) — every character adapts to all 11 color palettes and custom RGB themes.</sub>
 </div>
 
 ---
@@ -50,13 +51,13 @@ Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat 
 
 | Section | What You Can Do |
 | --- | --- |
-| **Gallery** | Pure visual ASCII gallery organized into **Cats**, **Mecha**, **Mythic**, and **Custom** sections (`All` view shows sectioned groups), instant palette swatches, and one-click **+ New** / **Edit Selected** into Character Forge. |
+| **Gallery** | Pure visual ASCII gallery organized into **Creatures (15)**, **Mecha (15)**, **Cosmic (15)**, and **Custom** sections with clear section header bars, instant palette swatches, and one-click **+ New** / **Edit Selected** into Character Forge. |
 | **Behavior — Music** | System audio loopback (WASAPI on Windows with automatic device hot-switching; PulseAudio/PipeWire on Linux), live 28-bar spectrum & Now Playing readout, 5 dance styles (*Headbob*, *Sway & Groove*, *Hyper Rave*, *Chill Lo-Fi*, *Soundwave Aura*), beat rim glow, and sparkle bursts. |
 | **Behavior — Animations** | 6 default standing animations (*Breathing*, *Floating*, *Vibe Bounce*, *Cozy Sleep*, *Alert Scan*, *Happy Purr*), 5 personalities (*Cozy*, *Playful*, *Sleepy*, *Hunter*, *Zen*), gaze tracking speed, living auras, periodic auto-animations, and left/right-click desktop reactions. |
-| **Character Forge** | Full-resolution **Live ASCII** center stage (zero blurry upscaling) with **Build** mode (12 Cat/Mecha/Mythic presets, 10 head silhouettes, 10 headgear, 10 accessories, 8 markings, 8 expressions, 3 color rails), **From Image** (*Auto Cutout*, *Ink Sketch*, *Luma Pop*, *Soft Frame* + *3D Mouse Parallax*, *Energy Scan Wave*, *Orbiting Sparks*), and mirror-symmetry **Paint** mode. |
+| **Character Forge** | Full-resolution **Live ASCII** center stage with large accessible controls: **Build** mode (15 Creature/Mecha/Cosmic presets, 12 head silhouettes, 12 headgear styles, 10 accessories, 8 markings, 8 expressions, 3 color rails), **From Image** (*Auto Cutout*, *Ink Sketch*, *Luma Pop*, *Soft Frame* + *3D Mouse Parallax*, *Energy Scan Wave*, *Orbiting Sparks*), and mirror-symmetry **Paint** mode. |
 | **Backdrop** | 6 built-in ambient scenes (*Pure Solid*, *Spotlight*, *Aurora*, *Synth Grid*, *Starfield*, *Warm Ember*) or any custom wallpaper image with *Fill / Fit / Center* framing, 2-pass *Bokeh Blur*, *Darken*, *Overlay / Hologram* blending, and automatic companion palette matching. |
 | **1:1 Stage & Controls** | Exact desktop-aspect stage showing real screen bounds; press **`M`** or click **Move & Size** to drag, corner-resize, or scroll-zoom your companion directly on screen. |
-| **Settings** | Clean application-wide preferences: Wallpaper daemon status, Start on Login, Fullscreen Auto-Pause, FPS cap, in-app Update checker, Config folder quick-open, and reset defaults. |
+| **Settings** | Clean application-wide preferences: Built-in UI Font (*Sans* / *Mono* / *Serif*), Text Size (*Normal* / *Large*), Control & Bar Scale, 6 UI Accents, High Contrast Borders, Wallpaper daemon status, Start on Login, Fullscreen Auto-Pause, FPS cap, in-app Update checker, and Config folder quick-open. |
 
 ---
 
@@ -65,12 +66,12 @@ Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat 
 <table>
   <tr>
     <td width="50%">
-      <img src="assets/preview-mythic.png" alt="Gallery — Mythic Collection" width="100%" /><br />
-      <sub><b>Gallery · Mythic</b> — 10 Mythic &amp; Cosmic companions with pure visual ASCII browsing</sub>
+      <img src="assets/preview-cosmic.png" alt="Gallery — Cosmic Collection" width="100%" /><br />
+      <sub><b>Gallery · Cosmic</b> — 15 Celestial, Elemental &amp; Supernatural companions</sub>
     </td>
     <td width="50%">
       <img src="assets/preview-forge.png" alt="Character Forge — Live ASCII Build Stage" width="100%" /><br />
-      <sub><b>Character Forge · Build</b> — Crisp Live ASCII stage with Cat, Mecha &amp; Mythic modular parts</sub>
+      <sub><b>Character Forge · Build</b> — Crisp Live ASCII stage with Creature, Mecha &amp; Cosmic modular parts</sub>
     </td>
   </tr>
   <tr>
@@ -220,7 +221,7 @@ GazeDesk/
 ├── config.default.json         # Canonical default configuration schema
 ├── native/
 │   ├── gazedesk_engine.c       # Core C11 SDF/ASCII renderer, X11 & Win11 D3D11/DComp wallpaper engine, CLI
-│   ├── gazedesk_collections.h  # Dedicated procedural ASCII renderers for Mecha (10) & Mythic (10)
+│   ├── gazedesk_collections.h  # Procedural ASCII renderers for Creatures (10), Mecha (15) & Cosmic (15)
 │   ├── gazedesk_studio.h       # Native Studio window (Win32 DIB + X11 double-buffered MIT-SHM), tabs & stage
 │   ├── gazedesk_ui.h           # Zero-dependency immediate-mode 2D UI toolkit (AA rounded cards, sliders, fonts)
 │   ├── gazedesk_forge.h        # 3-mode Character Forge (Live ASCII Build stage, Living Image Creator, Paint)

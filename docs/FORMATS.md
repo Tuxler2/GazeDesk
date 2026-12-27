@@ -29,7 +29,7 @@ See [`config.default.json`](../config.default.json) for canonical default values
 | Key | Type | Values / Range | Description |
 | --- | --- | --- | --- |
 | `cat_mode` | `bool` | `true` | Enables companion mode |
-| `cat_style` | `string` | **Cats (10)**: `tabby`, `lynx`, `siamese`, `kawaii`, `cyber`, `panther`, `classic_tabby`, `classic_lynx`, `classic_siamese`, `classic_panther` · **Mecha (10)**: `mecha_unit`, `mecha_crt`, `mecha_pulse`, `mecha_nova`, `mecha_aegis`, `mecha_kitsune`, `mecha_sentinel`, `mecha_byte`, `mecha_valkyrie`, `mecha_phantom` · **Mythic (10)**: `mythic_kitsune`, `mythic_owl`, `mythic_dragon`, `mythic_wolf`, `mythic_ghost`, `mythic_bunny`, `mythic_bat`, `mythic_oni`, `mythic_panda`, `mythic_moth` · or `custom:<id>` | Active companion silhouette |
+| `cat_style` | `string` | **Creatures (15)**: `tabby`, `lynx`, `siamese`, `kawaii`, `panther`, `creature_kitsune`, `creature_owl`, `creature_dragon`, `creature_wolf`, `creature_bunny`, `creature_bat`, `creature_panda`, `creature_moth`, `creature_frog`, `creature_axolotl` · **Mecha (15)**: `mecha_crt`, `mecha_pulse`, `mecha_nova`, `mecha_aegis`, `mecha_kitsune`, `mecha_sentinel`, `mecha_byte`, `mecha_valkyrie`, `mecha_visor`, `mecha_arcade`, `mecha_trioptic`, `mecha_boombox`, `mecha_turret`, `mecha_diver`, `mecha_prism` · **Cosmic (15)**: `cosmic_ghost`, `cosmic_oni`, `cosmic_saturn`, `cosmic_moon`, `cosmic_eclipse`, `cosmic_seraph`, `cosmic_flame`, `cosmic_cloud`, `cosmic_crystal`, `cosmic_void`, `cosmic_mask`, `cosmic_lantern`, `cosmic_wizard`, `cosmic_slime`, `cosmic_skull` · or `custom:<id>` | Active companion silhouette |
 | `custom_char_rev` | `int` | `>= 0` | Monotonic revision counter bumped whenever a `.vgch` file is saved |
 | `eye` | `string` | `cat`, `amber`, `crimson`, `ice`, `gold`, `emerald`, `violet`, `rose`, `ember`, `frost`, `solar` | Active color palette |
 | `custom_palette` | `object` | `{ enabled, lid_light, lid_dark, iris_light, iris_dark, sclera_light, sclera_dark }` | Optional custom hex RGB ink overrides |
@@ -71,6 +71,11 @@ See [`config.default.json`](../config.default.json) for canonical default values
 | `bg_image_rev` | `int` | `>= 0` | Revision counter bumped on new photo import |
 | `fps` | `int` | `15 .. 120` | Wallpaper engine frame rate cap |
 | `pause_when_fullscreen` | `bool` | `true` / `false` | Auto-pause rendering at 0% CPU during fullscreen apps |
+| `ui_font` | `string` | `sans`, `mono`, `serif` | Built-in Studio UI font family |
+| `ui_text_size` | `string` | `normal`, `large` | Studio UI text size tier |
+| `ui_scale` | `string` | `compact`, `normal`, `large` | Studio bar, button & panel sizing |
+| `ui_accent` | `string` | `lime`, `sky`, `violet`, `amber`, `rose`, `white` | Studio UI accent theme color |
+| `ui_high_contrast` | `bool` | `true` / `false` | Stronger visible borders & divider bars |
 
 ---
 

@@ -137,10 +137,10 @@ static inline float forge_sd_cap(float px, float py, float ax, float ay, float b
     return hypotf(pax - bax * h, pay - bay * h) - r;
 }
 
-/* 12 Curated Starter Templates across Cats, Mecha & Mythic */
+/* 15 Curated Starter Templates across Creatures, Mecha & Cosmic */
 static void forge_apply_preset(ForgeState *f, int idx) {
-    if (idx < 0) idx = 11;
-    if (idx > 11) idx = 0;
+    if (idx < 0) idx = 14;
+    if (idx > 14) idx = 0;
     f->cur_preset = idx;
     f->mode = 0;
     f->show_guide = false;
@@ -160,65 +160,82 @@ static void forge_apply_preset(ForgeState *f, int idx) {
             f->col_body = 0xE2AA6Cu; f->col_mark = 0xFCE8D0u; f->col_glow = 0x8FE64Cu;
             f->eye_shape = 1; f->eye_tilt = 0.10f; f->whiskers = true; f->color_mode = 1;
             break;
-        case 1: /* Mecha Unit-01 */
-            f->head_shape = 2; f->ears_type = 4; f->pattern = 4; f->mouth = 4; f->accessory = 9;
-            f->col_body = 0xB8C8E0u; f->col_mark = 0x475569u; f->col_glow = 0x38BDF8u;
-            f->eye_shape = 3; f->eye_tilt = 0.12f; f->whiskers = false; f->color_mode = 1; f->live_wave = true;
+        case 1: /* Coral Axolotl */
+            f->head_shape = 0; f->ears_type = 7; f->pattern = 6; f->mouth = 0; f->accessory = 0;
+            f->col_body = 0xF472B6u; f->col_mark = 0xFCE7F3u; f->col_glow = 0xFB7185u;
+            f->eye_shape = 4; f->eye_tilt = 0.0f; f->whiskers = false; f->color_mode = 1; f->live_sparks = true;
             break;
-        case 2: /* Retro CRT Bot */
-            f->head_shape = 3; f->ears_type = 4; f->pattern = 4; f->mouth = 5; f->accessory = 0;
-            f->col_body = 0x94A3B8u; f->col_mark = 0x334155u; f->col_glow = 0x8FE64Cu;
-            f->eye_shape = 0; f->eye_tilt = 0.0f; f->eye_y[0] = 0.46f; f->eye_y[1] = 0.46f;
-            f->whiskers = false; f->color_mode = 1; f->live_wave = true;
-            break;
-        case 3: /* Nova AI Orb */
-            f->head_shape = 4; f->ears_type = 8; f->pattern = 4; f->mouth = 7; f->accessory = 3;
-            f->col_body = 0xCBD5E1u; f->col_mark = 0x38BDF8u; f->col_glow = 0x38BDF8u;
-            f->eye_count = 1; f->eye_x[0] = 0.50f; f->eye_y[0] = 0.52f;
-            f->eye_w = 0.175f; f->eye_h = 0.155f; f->eye_shape = 3; f->eye_tilt = 0.0f;
-            f->whiskers = false; f->color_mode = 1; f->live_wave = true;
-            break;
-        case 4: /* Pulse DJ Bot */
-            f->head_shape = 2; f->ears_type = 8; f->pattern = 4; f->mouth = 5; f->accessory = 1;
-            f->col_body = 0x64748Bu; f->col_mark = 0xC084FCu; f->col_glow = 0x38BDF8u;
-            f->eye_shape = 3; f->eye_tilt = 0.04f; f->whiskers = false; f->color_mode = 1; f->live_wave = true;
-            break;
-        case 5: /* Aegis Gundam */
-            f->head_shape = 2; f->ears_type = 5; f->pattern = 4; f->mouth = 4; f->accessory = 8;
-            f->col_body = 0xE2E8F0u; f->col_mark = 0x3B82F6u; f->col_glow = 0xFACC15u;
-            f->eye_shape = 2; f->eye_tilt = 0.22f; f->whiskers = false; f->color_mode = 1; f->live_wave = true;
-            break;
-        case 6: /* Spirit Kitsune */
-            f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 0; f->accessory = 5;
-            f->col_body = 0xF58634u; f->col_mark = 0xFCE8D5u; f->col_glow = 0x38BDF8u;
-            f->eye_shape = 1; f->eye_tilt = 0.18f; f->whiskers = true; f->color_mode = 1; f->live_sparks = true;
-            break;
-        case 7: /* Night Owl */
+        case 2: /* Night Owl */
             f->head_shape = 5; f->ears_type = 1; f->pattern = 3; f->mouth = 3; f->accessory = 4;
             f->col_body = 0x7A84A4u; f->col_mark = 0xE2E8F0u; f->col_glow = 0xFACC15u;
             f->eye_shape = 0; f->eye_tilt = 0.0f; f->eye_w = 0.138f; f->eye_h = 0.118f;
             f->whiskers = false; f->color_mode = 1;
             break;
-        case 8: /* Ember Dragon */
+        case 3: /* Ember Dragon */
             f->head_shape = 6; f->ears_type = 3; f->pattern = 7; f->mouth = 6; f->accessory = 5;
             f->col_body = 0xC82828u; f->col_mark = 0xFDE68Au; f->col_glow = 0xFB923Cu;
             f->eye_shape = 2; f->eye_tilt = 0.24f; f->whiskers = false; f->color_mode = 1; f->live_sparks = true;
             break;
-        case 9: /* Frost Wolf */
-            f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 2; f->accessory = 8;
-            f->col_body = 0x7C93B0u; f->col_mark = 0xE6F1FFu; f->col_glow = 0x38BDF8u;
-            f->eye_shape = 1; f->eye_tilt = 0.16f; f->whiskers = false; f->color_mode = 1;
+        case 4: /* Spirit Kitsune */
+            f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 0; f->accessory = 5;
+            f->col_body = 0xF58634u; f->col_mark = 0xFCE8D5u; f->col_glow = 0x38BDF8u;
+            f->eye_shape = 1; f->eye_tilt = 0.18f; f->whiskers = true; f->color_mode = 1; f->live_sparks = true;
             break;
-        case 10: /* Astral Ghost */
-            f->head_shape = 7; f->ears_type = 8; f->pattern = 5; f->mouth = 7; f->accessory = 7;
-            f->col_body = 0xB8C7F0u; f->col_mark = 0xE8F1FFu; f->col_glow = 0xC084FCu;
+        case 5: /* Retro CRT Bot */
+            f->head_shape = 3; f->ears_type = 4; f->pattern = 4; f->mouth = 5; f->accessory = 0;
+            f->col_body = 0x94A3B8u; f->col_mark = 0x334155u; f->col_glow = 0x8FE64Cu;
+            f->eye_shape = 0; f->eye_tilt = 0.0f; f->eye_y[0] = f->eye_y[1] = 0.46f;
+            f->whiskers = false; f->color_mode = 1; f->live_wave = true;
+            break;
+        case 6: /* Pulse DJ Bot */
+            f->head_shape = 2; f->ears_type = 4; f->pattern = 4; f->mouth = 5; f->accessory = 1;
+            f->col_body = 0x64748Bu; f->col_mark = 0xC084FCu; f->col_glow = 0x38BDF8u;
+            f->eye_shape = 3; f->eye_tilt = 0.04f; f->whiskers = false; f->color_mode = 1; f->live_wave = true;
+            break;
+        case 7: /* Nova AI Orb */
+            f->head_shape = 4; f->ears_type = 9; f->pattern = 4; f->mouth = 7; f->accessory = 3;
+            f->col_body = 0xCBD5E1u; f->col_mark = 0x38BDF8u; f->col_glow = 0x38BDF8u;
+            f->eye_count = 1; f->eye_x[0] = 0.50f; f->eye_y[0] = 0.52f;
+            f->eye_w = 0.175f; f->eye_h = 0.155f; f->eye_shape = 3; f->eye_tilt = 0.0f;
+            f->whiskers = false; f->color_mode = 1; f->live_wave = true;
+            break;
+        case 8: /* Aegis Gundam */
+            f->head_shape = 2; f->ears_type = 5; f->pattern = 4; f->mouth = 4; f->accessory = 8;
+            f->col_body = 0xE2E8F0u; f->col_mark = 0x3B82F6u; f->col_glow = 0xFACC15u;
+            f->eye_shape = 2; f->eye_tilt = 0.22f; f->whiskers = false; f->color_mode = 1; f->live_wave = true;
+            break;
+        case 9: /* Boombox Synth */
+            f->head_shape = 3; f->ears_type = 5; f->pattern = 4; f->mouth = 5; f->accessory = 9;
+            f->col_body = 0x475569u; f->col_mark = 0x38BDF8u; f->col_glow = 0xF472B6u;
+            f->eye_shape = 0; f->eye_tilt = 0.0f; f->eye_w = 0.145f; f->eye_h = 0.130f;
+            f->whiskers = false; f->color_mode = 1; f->live_wave = true;
+            break;
+        case 10: /* Ringed Saturn */
+            f->head_shape = 4; f->ears_type = 9; f->pattern = 5; f->mouth = 7; f->accessory = 7;
+            f->col_body = 0xA855F7u; f->col_mark = 0xE9D5FFu; f->col_glow = 0xFACC15u;
             f->eye_shape = 4; f->eye_tilt = 0.0f; f->whiskers = false; f->color_mode = 1; f->live_sparks = true;
             break;
-        default: /* Lunar Moth */
-            f->head_shape = 0; f->ears_type = 6; f->pattern = 5; f->mouth = 7; f->accessory = 4;
-            f->col_body = 0xA89CC8u; f->col_mark = 0xEFE8FFu; f->col_glow = 0xFACC15u;
-            f->eye_shape = 4; f->eye_tilt = 0.0f; f->eye_w = 0.125f; f->eye_h = 0.105f;
+        case 11: /* Solar Eclipse */
+            f->head_shape = 4; f->ears_type = 10; f->pattern = 0; f->mouth = 7; f->accessory = 5;
+            f->col_body = 0x2A1B3Du; f->col_mark = 0xF59E0Bu; f->col_glow = 0xFACC15u;
+            f->eye_shape = 2; f->eye_tilt = 0.12f; f->whiskers = false; f->color_mode = 1; f->live_sparks = true;
+            break;
+        case 12: /* Ember Flame */
+            f->head_shape = 8; f->ears_type = 10; f->pattern = 5; f->mouth = 7; f->accessory = 5;
+            f->col_body = 0xF58634u; f->col_mark = 0xFDE68Au; f->col_glow = 0xFACC15u;
+            f->eye_shape = 4; f->eye_tilt = 0.0f; f->eye_y[0] = f->eye_y[1] = 0.58f;
             f->whiskers = false; f->color_mode = 1; f->live_sparks = true;
+            break;
+        case 13: /* Arcane Wizard */
+            f->head_shape = 7; f->ears_type = 8; f->pattern = 0; f->mouth = 7; f->accessory = 7;
+            f->col_body = 0x3B2D5Cu; f->col_mark = 0x6D52A8u; f->col_glow = 0x38BDF8u;
+            f->eye_shape = 4; f->eye_tilt = 0.04f; f->eye_y[0] = f->eye_y[1] = 0.62f;
+            f->whiskers = false; f->color_mode = 1; f->live_sparks = true;
+            break;
+        default: /* Spectral Skull */
+            f->head_shape = 11; f->ears_type = 11; f->pattern = 7; f->mouth = 6; f->accessory = 5;
+            f->col_body = 0xCBD5E1u; f->col_mark = 0x64748Bu; f->col_glow = 0x8FE64Cu;
+            f->eye_shape = 2; f->eye_tilt = 0.14f; f->whiskers = false; f->color_mode = 1; f->live_sparks = true;
             break;
     }
     f->dirty = true;
@@ -346,53 +363,73 @@ static void forge_open_builtin_style(ForgeState *f, int cat_style, int variant) 
         f->col_glow = ((uint32_t)INKS[vi][1][0][0] << 16) | ((uint32_t)INKS[vi][1][0][1] << 8) | (uint32_t)INKS[vi][1][0][2];
     }
 
-    if (st < 10) {
-        /* CATS (0..9) */
-        bool fierce = (st >= 6);
-        int sub = (st == 9) ? 5 : (st % 6);
-        f->whiskers = true;
-        f->prop_w = fierce ? 0.94f : 1.04f;
-        f->eye_tilt = fierce ? 0.18f : 0.07f;
-        switch (sub) {
-            case 0: f->head_shape = 0; f->ears_type = 0; f->pattern = 2; f->mouth = 0; f->eye_shape = fierce ? 1 : 0; break;
-            case 1: f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 0; f->eye_shape = 1; break;
-            case 2: f->head_shape = 1; f->ears_type = 1; f->pattern = 3; f->mouth = 0; f->eye_shape = fierce ? 2 : 1; break;
-            case 3: f->head_shape = 0; f->ears_type = 0; f->pattern = 6; f->mouth = 0; f->eye_shape = 4; f->eye_w = 0.136f; f->eye_h = 0.106f; f->eye_tilt = 0.0f; break;
-            case 4: f->head_shape = 2; f->ears_type = 0; f->pattern = 4; f->mouth = 4; f->eye_shape = 3; f->live_wave = true; break;
-            default: f->head_shape = 0; f->ears_type = 0; f->pattern = 0; f->mouth = 1; f->eye_shape = fierce ? 2 : 1; break;
+    if (st < 15) {
+        /* CREATURES (0..14) */
+        if (st < 5) {
+            f->whiskers = true;
+            if (st == 0) { f->head_shape = 0; f->ears_type = 0; f->pattern = 2; f->mouth = 0; f->eye_shape = 0; }
+            else if (st == 1) { f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 0; f->eye_shape = 1; }
+            else if (st == 2) { f->head_shape = 1; f->ears_type = 1; f->pattern = 3; f->mouth = 0; f->eye_shape = 1; }
+            else if (st == 3) { f->head_shape = 0; f->ears_type = 0; f->pattern = 6; f->mouth = 0; f->eye_shape = 4; f->eye_w = 0.136f; f->eye_h = 0.106f; }
+            else { f->head_shape = 0; f->ears_type = 0; f->pattern = 0; f->mouth = 1; f->eye_shape = 2; f->eye_tilt = 0.18f; }
+        } else {
+            int c = st - 5;
+            switch (c) {
+                case 0: f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 0; f->accessory = 5; f->eye_shape = 1; f->eye_tilt = 0.20f; f->live_sparks = true; break;
+                case 1: f->head_shape = 5; f->ears_type = 1; f->pattern = 3; f->mouth = 3; f->accessory = 4; f->eye_shape = 0; f->eye_w = 0.138f; f->eye_h = 0.118f; break;
+                case 2: f->head_shape = 6; f->ears_type = 3; f->pattern = 7; f->mouth = 6; f->accessory = 5; f->eye_shape = 2; f->eye_tilt = 0.24f; f->live_sparks = true; break;
+                case 3: f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 2; f->accessory = 8; f->eye_shape = 1; f->eye_tilt = 0.16f; break;
+                case 4: f->head_shape = 0; f->ears_type = 2; f->pattern = 6; f->mouth = 0; f->accessory = 0; f->eye_shape = 0; break;
+                case 5: f->head_shape = 1; f->ears_type = 1; f->pattern = 0; f->mouth = 1; f->accessory = 4; f->eye_shape = 1; f->eye_tilt = 0.16f; break;
+                case 6: f->head_shape = 0; f->ears_type = 0; f->pattern = 3; f->mouth = 2; f->accessory = 0; f->eye_shape = 0; break;
+                case 7: f->head_shape = 0; f->ears_type = 6; f->pattern = 5; f->mouth = 7; f->accessory = 4; f->eye_shape = 4; f->live_sparks = true; break;
+                case 8: f->head_shape = 0; f->ears_type = 0; f->pattern = 6; f->mouth = 0; f->eye_shape = 0; f->eye_y[0] = f->eye_y[1] = 0.36f; break;
+                default: f->head_shape = 0; f->ears_type = 7; f->pattern = 6; f->mouth = 0; f->eye_shape = 4; f->live_sparks = true; break;
+            }
         }
-    } else if (st < 20) {
-        /* MECHA (10..19) */
-        int m = st - 10;
+    } else if (st < 30) {
+        /* MECHA (15..29) */
+        int m = st - 15;
         f->live_wave = true;
         f->eye_shape = 3;
         switch (m) {
-            case 0: f->head_shape = 2; f->ears_type = 4; f->pattern = 4; f->mouth = 4; f->accessory = 9; break;
-            case 1: f->head_shape = 3; f->ears_type = 4; f->pattern = 4; f->mouth = 5; f->eye_shape = 0; f->eye_tilt = 0.0f; f->eye_y[0] = f->eye_y[1] = 0.46f; break;
-            case 2: f->head_shape = 2; f->ears_type = 8; f->pattern = 4; f->mouth = 5; f->accessory = 1; break;
-            case 3: f->head_shape = 4; f->ears_type = 8; f->pattern = 4; f->mouth = 7; f->accessory = 3;
-                    f->eye_count = 1; f->eye_x[0] = 0.50f; f->eye_y[0] = 0.52f; f->eye_w = 0.175f; f->eye_h = 0.155f; f->eye_tilt = 0.0f; break;
-            case 4: f->head_shape = 2; f->ears_type = 5; f->pattern = 4; f->mouth = 4; f->accessory = 8; f->eye_shape = 2; f->eye_tilt = 0.22f; break;
-            case 5: f->head_shape = 1; f->ears_type = 1; f->pattern = 4; f->mouth = 4; f->accessory = 9; f->eye_tilt = 0.18f; break;
-            case 6: f->head_shape = 9; f->ears_type = 4; f->pattern = 4; f->mouth = 4; f->accessory = 4; f->eye_tilt = 0.20f; break;
-            case 7: f->head_shape = 3; f->ears_type = 4; f->pattern = 6; f->mouth = 5; f->eye_shape = 0; f->eye_tilt = 0.0f; break;
-            case 8: f->head_shape = 2; f->ears_type = 9; f->pattern = 5; f->mouth = 4; f->accessory = 4; break;
-            default: f->head_shape = 9; f->ears_type = 8; f->pattern = 7; f->mouth = 4; f->accessory = 9; f->eye_shape = 2; break;
+            case 0: f->head_shape = 3; f->ears_type = 4; f->pattern = 4; f->mouth = 5; f->eye_shape = 0; f->eye_y[0] = f->eye_y[1] = 0.46f; break;
+            case 1: f->head_shape = 2; f->ears_type = 4; f->pattern = 4; f->mouth = 5; f->accessory = 1; break;
+            case 2: f->head_shape = 4; f->ears_type = 9; f->pattern = 4; f->mouth = 7; f->accessory = 3;
+                    f->eye_count = 1; f->eye_x[0] = 0.50f; f->eye_y[0] = 0.52f; f->eye_w = 0.175f; f->eye_h = 0.155f; break;
+            case 3: f->head_shape = 2; f->ears_type = 5; f->pattern = 4; f->mouth = 4; f->accessory = 8; f->eye_shape = 2; f->eye_tilt = 0.22f; break;
+            case 4: f->head_shape = 1; f->ears_type = 1; f->pattern = 4; f->mouth = 4; f->accessory = 9; f->eye_tilt = 0.18f; break;
+            case 5: f->head_shape = 10; f->ears_type = 4; f->pattern = 4; f->mouth = 4; f->accessory = 4; f->eye_tilt = 0.20f; break;
+            case 6: f->head_shape = 3; f->ears_type = 4; f->pattern = 6; f->mouth = 5; f->eye_shape = 0; break;
+            case 7: f->head_shape = 2; f->ears_type = 11; f->pattern = 5; f->mouth = 4; f->accessory = 4; break;
+            case 8: f->head_shape = 2; f->ears_type = 4; f->pattern = 4; f->mouth = 4; f->accessory = 2; break;
+            case 9: f->head_shape = 3; f->ears_type = 4; f->pattern = 4; f->mouth = 5; f->accessory = 9; break;
+            case 10: f->head_shape = 2; f->ears_type = 4; f->pattern = 4; f->mouth = 4; f->accessory = 2; break;
+            case 11: f->head_shape = 3; f->ears_type = 5; f->pattern = 4; f->mouth = 5; f->accessory = 9; f->eye_shape = 0; break;
+            case 12: f->head_shape = 4; f->ears_type = 4; f->pattern = 4; f->mouth = 7; f->accessory = 3; f->eye_count = 1; f->eye_x[0] = 0.50f; f->eye_y[0] = 0.52f; break;
+            case 13: f->head_shape = 4; f->ears_type = 11; f->pattern = 4; f->mouth = 4; f->accessory = 8; break;
+            default: f->head_shape = 10; f->ears_type = 9; f->pattern = 5; f->mouth = 7; f->accessory = 3; f->eye_count = 1; f->eye_x[0] = 0.50f; f->eye_y[0] = 0.52f; break;
         }
     } else {
-        /* MYTHIC (20..29) */
-        int y = st - 20;
-        switch (y) {
-            case 0: f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 0; f->accessory = 5; f->eye_shape = 1; f->eye_tilt = 0.20f; f->live_sparks = true; break;
-            case 1: f->head_shape = 5; f->ears_type = 1; f->pattern = 3; f->mouth = 3; f->accessory = 4; f->eye_shape = 0; f->eye_w = 0.138f; f->eye_h = 0.118f; f->eye_tilt = 0.0f; break;
-            case 2: f->head_shape = 6; f->ears_type = 3; f->pattern = 7; f->mouth = 6; f->accessory = 5; f->eye_shape = 2; f->eye_tilt = 0.24f; f->live_sparks = true; break;
-            case 3: f->head_shape = 1; f->ears_type = 1; f->pattern = 1; f->mouth = 2; f->accessory = 8; f->eye_shape = 1; f->eye_tilt = 0.16f; break;
-            case 4: f->head_shape = 7; f->ears_type = 8; f->pattern = 5; f->mouth = 7; f->accessory = 7; f->eye_shape = 4; f->eye_tilt = 0.0f; f->live_sparks = true; break;
-            case 5: f->head_shape = 0; f->ears_type = 2; f->pattern = 6; f->mouth = 0; f->accessory = 6; f->eye_shape = 0; f->eye_tilt = 0.0f; break;
-            case 6: f->head_shape = 1; f->ears_type = 7; f->pattern = 0; f->mouth = 1; f->accessory = 4; f->eye_shape = 1; f->eye_tilt = 0.16f; break;
-            case 7: f->head_shape = 6; f->ears_type = 3; f->pattern = 5; f->mouth = 6; f->accessory = 5; f->eye_shape = 2; f->eye_tilt = 0.22f; break;
-            case 8: f->head_shape = 8; f->ears_type = 0; f->pattern = 3; f->mouth = 2; f->accessory = 6; f->eye_shape = 0; f->eye_tilt = 0.0f; break;
-            default: f->head_shape = 0; f->ears_type = 6; f->pattern = 5; f->mouth = 7; f->accessory = 4; f->eye_shape = 4; f->eye_tilt = 0.0f; f->live_sparks = true; break;
+        /* COSMIC (30..44) */
+        int k = st - 30;
+        f->live_sparks = true;
+        switch (k) {
+            case 0: f->head_shape = 7; f->ears_type = 9; f->pattern = 5; f->mouth = 7; f->accessory = 7; f->eye_shape = 4; break;
+            case 1: f->head_shape = 6; f->ears_type = 3; f->pattern = 5; f->mouth = 6; f->accessory = 5; f->eye_shape = 2; f->eye_tilt = 0.22f; break;
+            case 2: f->head_shape = 4; f->ears_type = 9; f->pattern = 5; f->mouth = 7; f->accessory = 3; f->eye_shape = 4; break;
+            case 3: f->head_shape = 4; f->ears_type = 9; f->pattern = 5; f->mouth = 7; f->accessory = 7; f->eye_shape = 4; break;
+            case 4: f->head_shape = 4; f->ears_type = 10; f->pattern = 0; f->mouth = 7; f->accessory = 5; f->eye_shape = 2; break;
+            case 5: f->head_shape = 4; f->ears_type = 10; f->pattern = 5; f->mouth = 7; f->accessory = 4; f->eye_count = 1; f->eye_x[0] = 0.50f; f->eye_y[0] = 0.52f; f->eye_w = 0.175f; f->eye_h = 0.155f; break;
+            case 6: f->head_shape = 8; f->ears_type = 10; f->pattern = 5; f->mouth = 7; f->accessory = 5; f->eye_shape = 4; break;
+            case 7: f->head_shape = 9; f->ears_type = 9; f->pattern = 0; f->mouth = 7; f->accessory = 6; f->eye_shape = 4; break;
+            case 8: f->head_shape = 10; f->ears_type = 11; f->pattern = 5; f->mouth = 7; f->accessory = 7; f->eye_shape = 4; break;
+            case 9: f->head_shape = 4; f->ears_type = 9; f->pattern = 0; f->mouth = 7; f->accessory = 3; f->eye_shape = 2; break;
+            case 10: f->head_shape = 6; f->ears_type = 11; f->pattern = 5; f->mouth = 7; f->accessory = 4; f->eye_shape = 2; f->eye_tilt = 0.20f; break;
+            case 11: f->head_shape = 0; f->ears_type = 11; f->pattern = 2; f->mouth = 6; f->accessory = 5; f->eye_shape = 2; break;
+            case 12: f->head_shape = 7; f->ears_type = 8; f->pattern = 0; f->mouth = 7; f->accessory = 7; f->eye_shape = 4; f->eye_y[0] = f->eye_y[1] = 0.62f; break;
+            case 13: f->head_shape = 0; f->ears_type = 11; f->pattern = 6; f->mouth = 0; f->accessory = 7; f->eye_shape = 4; break;
+            default: f->head_shape = 11; f->ears_type = 11; f->pattern = 7; f->mouth = 6; f->accessory = 5; f->eye_shape = 2; break;
         }
     }
     f->open = true;
@@ -416,7 +453,7 @@ static void forge_bake_build(ForgeState *f) {
             float px = (u - 0.50f) * 2.0f * inv_pw;
             float ax = fabsf(px);
 
-            /* 1. Head Silhouette (10 styles spanning Cats, Mecha & Mythic) */
+            /* 1. Head Silhouette (12 styles spanning Creatures, Mecha & Cosmic) */
             float d_head = 1.0f;
             if (f->head_shape == 0) { /* Plush Cat */
                 float d1 = hypotf(px / 0.62f, (py - 0.04f) / 0.56f) - 1.0f;
@@ -433,11 +470,10 @@ static void forge_bake_build(ForgeState *f) {
                 d_head = fminf(top, chin);
             } else if (f->head_shape == 3) { /* CRT Screen */
                 d_head = forge_sd_box(px, py - 0.02f, 0.70f, 0.52f, 0.15f);
-            } else if (f->head_shape == 4) { /* AI Core Orb */
+            } else if (f->head_shape == 4) { /* Cosmic / AI Orb */
                 d_head = hypotf(px, py - 0.02f) - 0.54f;
             } else if (f->head_shape == 5) { /* Night Owl */
-                float dome = (hypotf(px / 0.68f, (py - 0.02f) / 0.58f) - 1.0f) * 0.45f;
-                d_head = dome;
+                d_head = (hypotf(px / 0.68f, (py - 0.02f) / 0.58f) - 1.0f) * 0.45f;
             } else if (f->head_shape == 6) { /* Dragon Crest */
                 float cr = (hypotf(px / 0.58f, (py + 0.06f) / 0.48f) - 1.0f) * 0.42f;
                 float jaw = forge_sd_box(px, py - 0.34f, 0.34f, 0.24f, 0.09f);
@@ -448,15 +484,29 @@ static void forge_bake_build(ForgeState *f) {
                 float d_top = hypotf(px / 0.56f, (py + 0.04f) / 0.56f) - 1.0f;
                 float d_bot = forge_sd_box(px, py - 0.24f, 0.56f, 0.44f + wave, 0.08f);
                 d_head = (py < 0.0f ? d_top * 0.45f : fminf(d_top * 0.45f, d_bot));
-            } else if (f->head_shape == 8) { /* Cozy Bear */
-                float cr = (hypotf(px / 0.70f, (py - 0.04f) / 0.58f) - 1.0f) * 0.46f;
-                float bear_ear = hypotf(ax - 0.52f, py + 0.48f) - 0.22f;
-                d_head = fminf(cr, bear_ear);
-            } else { /* Stealth Drone */
-                d_head = forge_sd_tri(ax, py, 0.0f, -0.58f, 0.82f, -0.02f, 0.0f, 0.56f) - 0.08f;
+            } else if (f->head_shape == 8) { /* Ember Flame */
+                float flk = 0.06f * sinf(py * 8.0f);
+                float base = (hypotf((px - flk) / 0.58f, (py - 0.16f) / 0.52f) - 1.0f) * 0.44f;
+                float tip = forge_sd_tri(px - flk, py, -0.44f, 0.06f, 0.44f, 0.06f, 0.0f, -0.84f) - 0.04f;
+                d_head = fminf(base, tip);
+            } else if (f->head_shape == 9) { /* Storm Cloud */
+                float p0 = (hypotf(px / 0.68f, (py - 0.06f) / 0.36f) - 1.0f) * 0.32f;
+                float p1 = hypotf(ax - 0.44f, py - 0.08f) - 0.30f;
+                float p2 = hypotf(ax - 0.26f, py + 0.24f) - 0.28f;
+                float p3 = hypotf(px, py + 0.34f) - 0.28f;
+                d_head = fminf(fminf(p0, p1), fminf(p2, p3));
+            } else if (f->head_shape == 10) { /* Crystal Spire */
+                float mid = forge_sd_tri(px, py, -0.42f, -0.40f, 0.42f, -0.40f, 0.0f, -0.88f);
+                float body = forge_sd_box(px, py - 0.02f, 0.42f, 0.44f, 0.04f);
+                float side = forge_sd_tri(ax, py, 0.28f, 0.44f, 0.74f, 0.24f, 0.76f, -0.58f) - 0.03f;
+                d_head = fminf(fminf(mid, body), side);
+            } else { /* Spectral Skull */
+                float cr = (hypotf(px / 0.64f, (py + 0.08f) / 0.52f) - 1.0f) * 0.44f;
+                float jaw = forge_sd_box(px, py - 0.36f, 0.38f, 0.26f, 0.09f);
+                d_head = fminf(cr, jaw);
             }
 
-            /* 2. Ears & Headgear (10 styles) */
+            /* 2. Ears & Headgear (12 styles spanning Creatures, Mecha & Cosmic) */
             float d_ear = 1.0f, d_in_ear = 1.0f;
             bool ear_is_glow = false;
             if (f->ears_type == 0) { /* Cat Ears */
@@ -491,13 +541,27 @@ static void forge_bake_build(ForgeState *f) {
                 float pl = (hypotf((ax - 0.58f) / 0.30f, (py + 0.68f) / 0.16f) - 1.0f) * 0.14f;
                 d_ear = fminf(fminf(a1, a2), pl + (sinf(ax * 30.0f + py * 20.0f) < 0.0f ? 0.03f : 0.0f));
                 ear_is_glow = (pl < 0.0f);
-            } else if (f->ears_type == 7) { /* Gothic Bat Ears */
-                float bm = forge_sd_tri(ax, py, 0.14f, -0.32f, 0.68f, -0.94f, 0.66f, -0.04f);
-                float bn = hypotf(ax - 0.70f, py + 0.26f) - 0.15f;
-                d_ear = fmaxf(bm, -bn);
-                d_in_ear = forge_sd_tri(ax, py, 0.24f, -0.34f, 0.58f, -0.76f, 0.56f, -0.14f);
-            } else if (f->ears_type == 8) { /* Angel Halo */
-                d_ear = fabsf(hypotf(px / 0.46f, (py + 0.76f) / 0.11f) - 1.0f) * 0.18f - 0.032f;
+            } else if (f->ears_type == 7) { /* Axolotl Gills */
+                float g1 = forge_sd_cap(ax, py, 0.48f, -0.18f, 0.96f, -0.46f, 0.075f);
+                float g2 = forge_sd_cap(ax, py, 0.52f,  0.00f, 1.02f,  0.00f, 0.075f);
+                float g3 = forge_sd_cap(ax, py, 0.48f,  0.18f, 0.94f,  0.42f, 0.070f);
+                d_ear = fminf(fminf(g1, g2), g3);
+                ear_is_glow = true;
+            } else if (f->ears_type == 8) { /* Arcane Wizard Hat */
+                float brim = (hypotf(px / 0.94f, (py + 0.14f) / 0.20f) - 1.0f) * 0.18f;
+                float cone = forge_sd_tri(px, py, -0.50f, -0.14f, 0.50f, -0.14f, 0.16f, -0.96f) - 0.03f;
+                d_ear = fminf(brim, cone);
+                if (fabsf(py + 0.22f) < 0.055f && ax < 0.46f) ear_is_glow = true;
+            } else if (f->ears_type == 9) { /* Saturn Ring / Halo */
+                float rx = px * 0.96f + py * 0.28f, ry = -px * 0.28f + py * 0.96f;
+                float ring = fabsf(hypotf(rx / 0.96f, ry / 0.24f) - 1.0f) * 0.24f - 0.038f;
+                if (ry < 0.0f && d_head < 0.02f) ring = 1.0f;
+                d_ear = ring;
+                ear_is_glow = true;
+            } else if (f->ears_type == 10) { /* Solar Corona Rays */
+                float rad = hypotf(px, py), ang = atan2f(py, px);
+                float r_out = 0.72f + 0.14f * (0.5f + 0.5f * sinf(ang * 12.0f));
+                d_ear = fmaxf(rad - r_out, -(rad - 0.52f));
                 ear_is_glow = true;
             } else { /* Royal Crown */
                 float base = forge_sd_box(px, py + 0.56f, 0.38f, 0.10f, 0.02f);
@@ -1048,14 +1112,14 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
 
     ui_round_rect(u, mx, my, mw, mh, 14.0f, UCOL_BG_PANEL, 255, UCOL_LINE_STRONG, 255);
 
-    /* Header Bar (56px) */
-    int hh = 56;
-    ui_fill_rect(u, mx + 1, my + hh, mw - 2, 1, UCOL_LINE, 255);
-    ui_text(u, UI_FONT_MD, mx + 20, my + 18, f->edit_id[0] ? "Customize Character" : "Character Forge", UCOL_TEXT, 255);
+    /* Header Bar (62px — bigger, more accessible controls!) */
+    int hh = 62;
+    ui_fill_rect(u, mx + 1, my + hh, mw - 2, 1, ui_col_line(u), 255);
+    ui_text(u, UI_FONT_MD, mx + 20, my + 20, f->edit_id[0] ? "Customize Character" : "Character Forge", UCOL_TEXT, 255);
 
     const char *modes[3] = { "Build", "From Image", "Paint" };
-    int seg_w = 310;
-    if (ui_segmented(u, 8000, mx + (mw - seg_w) / 2, my + 11, seg_w, 34, modes, 3, &f->mode)) {
+    int seg_w = 340;
+    if (ui_segmented(u, 8000, mx + (mw - seg_w) / 2, my + 12, seg_w, 38, modes, 3, &f->mode)) {
         f->left_scroll = 0.0f;
         f->show_guide = false;
         if (f->mode == 2) {
@@ -1068,38 +1132,40 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
 
     int right_btn_x = mx + mw - 18;
     const char *save_lbl = f->edit_id[0] ? "Save Changes" : "Save & Use";
-    int save_w = f->edit_id[0] ? 116 : 104;
-    if (ui_btn(u, 8011, right_btn_x - save_w, my + 11, save_w, 34, save_lbl, UI_BTN_PRIMARY, false)) {
+    int save_w = f->edit_id[0] ? 128 : 116;
+    if (ui_btn(u, 8011, right_btn_x - save_w, my + 12, save_w, 38, save_lbl, UI_BTN_PRIMARY, false)) {
         forge_sync_preview(f, prev_eng);
         if (forge_save_vgch(f, false, out_saved_id, out_cap)) { f->open = false; saved = true; }
     }
-    right_btn_x -= (save_w + 8);
+    right_btn_x -= (save_w + 10);
 
     if (f->edit_id[0]) {
-        if (ui_btn(u, 8012, right_btn_x - 88, my + 11, 88, 34, "Save Copy", UI_BTN_SECONDARY, false)) {
+        if (ui_btn(u, 8012, right_btn_x - 98, my + 12, 98, 38, "Save Copy", UI_BTN_SECONDARY, false)) {
             forge_sync_preview(f, prev_eng);
             if (forge_save_vgch(f, true, out_saved_id, out_cap)) { f->open = false; saved = true; }
         }
-        right_btn_x -= 96;
+        right_btn_x -= 108;
     }
-    if (ui_btn(u, 8010, right_btn_x - 76, my + 11, 76, 34, "Cancel", UI_BTN_SECONDARY, false)) {
+    if (ui_btn(u, 8010, right_btn_x - 84, my + 12, 84, 38, "Cancel", UI_BTN_SECONDARY, false)) {
         f->open = false;
     }
 
     int body_y = my + hh + 1;
     int body_h = mh - hh - 1;
-    int left_w = 316;
-    int right_w = 304;
-    if (mw < 1060) { left_w = 276; right_w = 272; }
+    int left_w = (u->ui_size == 2) ? 384 : 356;
+    int right_w = (u->ui_size == 2) ? 344 : 324;
+    if (mw < 1120) { left_w = 304; right_w = 290; }
     int mid_x = mx + left_w;
     int mid_w = mw - left_w - right_w;
     int right_x = mx + mw - right_w;
+    int pbtn_h = (u->ui_size == 2) ? 44 : 40;
+    int pbtn_step = pbtn_h + 8;
 
-    ui_fill_rect(u, mid_x, body_y, 1, body_h, UCOL_LINE_SOFT, 255);
-    ui_fill_rect(u, right_x, body_y, 1, body_h, UCOL_LINE_SOFT, 255);
+    ui_fill_rect(u, mid_x, body_y, 1, body_h, ui_col_line(u), 255);
+    ui_fill_rect(u, right_x, body_y, 1, body_h, ui_col_line(u), 255);
 
     /* ==================== LEFT SCROLLABLE PANEL ==================== */
-    if (ui_in_rect(u, mx, body_y, left_w, body_h) && u->wheel != 0) f->left_scroll -= (float)u->wheel * 38.0f;
+    if (ui_in_rect(u, mx, body_y, left_w, body_h) && u->wheel != 0) f->left_scroll -= (float)u->wheel * 42.0f;
     if (f->left_scroll < 0.0f) f->left_scroll = 0.0f;
     if (f->left_scroll > f->left_scroll_max) f->left_scroll = f->left_scroll_max;
 
@@ -1113,28 +1179,28 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
         0x38BDF8u, 0x8FE64Cu, 0xFACC15u, 0xF472B6u, 0x34D399u, 0x475569u
     };
 
-    if (f->mode == 0) { /* MODULAR BUILD MODE — CATS, MECHA & MYTHIC PARTS */
-        const char *pre[12] = {
-            "Cozy Cat", "Mecha Unit-01", "Retro CRT Bot", "Nova AI Orb",
-            "Pulse DJ Bot", "Aegis Gundam", "Spirit Kitsune", "Night Owl",
-            "Ember Dragon", "Frost Wolf", "Astral Ghost", "Lunar Moth"
+    if (f->mode == 0) { /* BIG, ACCESSIBLE MODULAR BUILD MODE — CREATURES, MECHA & COSMIC */
+        const char *pre[15] = {
+            "Cozy Cat", "Coral Axolotl", "Night Owl", "Ember Dragon", "Spirit Kitsune",
+            "Retro CRT Bot", "Pulse DJ Bot", "Nova AI Orb", "Aegis Gundam", "Boombox Synth",
+            "Ringed Saturn", "Solar Eclipse", "Ember Flame", "Arcane Wizard", "Spectral Skull"
         };
 
-        ui_text(u, UI_FONT_XS, lx, ly, "STARTER TEMPLATE", UCOL_TEXT_DIM, 255);
-        ly += 18;
-        int cyc_w = lw - 86;
-        ui_round_rect(u, lx, ly, cyc_w, 34, 9.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
-        if (ui_btn(u, 8018, lx + 3, ly + 3, 28, 28, "<", UI_BTN_GHOST, false)) {
+        ui_text(u, UI_FONT_SB, lx, ly, "STARTER TEMPLATE", UCOL_TEXT_SUB, 255);
+        ly += 22;
+        int cyc_w = lw - 96;
+        ui_round_rect(u, lx, ly, cyc_w, 40, 10.0f, UCOL_BG_SURF, 255, ui_col_line_strong(u), 255);
+        if (ui_btn(u, 8018, lx + 4, ly + 4, 32, 32, "<", UI_BTN_GHOST, false)) {
             forge_apply_preset(f, f->cur_preset - 1);
         }
-        ui_text_center(u, UI_FONT_SB, lx + 32, ly, cyc_w - 64, 34, pre[f->cur_preset % 12], UCOL_TEXT, 255);
-        if (ui_btn(u, 8019, lx + cyc_w - 31, ly + 3, 28, 28, ">", UI_BTN_GHOST, false)) {
+        ui_text_center(u, UI_FONT_SB, lx + 38, ly, cyc_w - 76, 40, pre[f->cur_preset % 15], UCOL_TEXT, 255);
+        if (ui_btn(u, 8019, lx + cyc_w - 36, ly + 4, 32, 32, ">", UI_BTN_GHOST, false)) {
             forge_apply_preset(f, f->cur_preset + 1);
         }
-        if (ui_btn(u, 8020, lx + cyc_w + 8, ly, 78, 34, "Random", UI_BTN_SECONDARY, false)) {
+        if (ui_btn(u, 8020, lx + cyc_w + 8, ly, 88, 40, "Random", UI_BTN_SECONDARY, false)) {
             f->rng = f->rng * 1664525u + 1013904223u;
-            f->head_shape = (int)((f->rng >> 4) % 10);
-            f->ears_type  = (int)((f->rng >> 9) % 10);
+            f->head_shape = (int)((f->rng >> 4) % 12);
+            f->ears_type  = (int)((f->rng >> 9) % 12);
             f->pattern    = (int)((f->rng >> 14) % 8);
             f->mouth      = (int)((f->rng >> 18) % 8);
             f->accessory  = (int)((f->rng >> 22) % 10);
@@ -1145,122 +1211,122 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
             f->color_mode = 1;
             f->dirty = true;
         }
-        ly += 46;
+        ly += 52;
 
         const char *btabs[4] = { "Shape", "Head", "Face", "Colors" };
-        if (ui_segmented(u, 8025, lx, ly, lw, 34, btabs, 4, &f->build_tab)) {
+        if (ui_segmented(u, 8025, lx, ly, lw, 40, btabs, 4, &f->build_tab)) {
             f->left_scroll = 0.0f;
         }
-        ly += 48;
+        ly += 54;
 
         int bw2 = (lw - 10) / 2;
         if (f->build_tab == 0) { /* SHAPE & PROPORTIONS */
-            const char *heads[10] = {
-                "Plush Cat", "Fox / Wolf", "Mecha Helm", "CRT Screen", "AI Core Orb",
-                "Night Owl", "Dragon Crest", "Astral Ghost", "Cozy Bear", "Stealth Drone"
+            const char *heads[12] = {
+                "Plush Cat", "Fox / Wolf", "Mecha Helm", "CRT Screen",
+                "Cosmic Orb", "Night Owl", "Dragon Crest", "Astral Ghost",
+                "Ember Flame", "Storm Cloud", "Crystal Spire", "Spectral Skull"
             };
-            ui_text(u, UI_FONT_XS, lx, ly, "HEAD SILHOUETTE", UCOL_TEXT_DIM, 255); ly += 20;
-            for (int i = 0; i < 10; i++) {
-                if (ui_btn(u, 8050 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * 40, bw2, 34, heads[i], UI_BTN_ACCENT_OUTLINE, f->head_shape == i)) {
+            ui_text(u, UI_FONT_SB, lx, ly, "HEAD SILHOUETTE", UCOL_TEXT_SUB, 255); ly += 24;
+            for (int i = 0; i < 12; i++) {
+                if (ui_btn(u, 8050 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * pbtn_step, bw2, pbtn_h, heads[i], UI_BTN_ACCENT_OUTLINE, f->head_shape == i)) {
                     f->head_shape = i;
-                    if (i == 4) { f->eye_count = 1; f->eye_x[0] = 0.50f; f->eye_y[0] = 0.52f; f->eye_w = 0.175f; f->eye_h = 0.155f; }
-                    else if (f->eye_count == 1) { f->eye_count = 2; f->eye_x[0] = 0.36f; f->eye_x[1] = 0.64f; f->eye_w = 0.115f; f->eye_h = 0.085f; }
                     f->dirty = true;
                 }
             }
-            ly += 212;
+            ly += 6 * pbtn_step + 14;
 
-            ui_text(u, UI_FONT_XS, lx, ly, "PROPORTIONS", UCOL_TEXT_DIM, 255); ly += 20;
-            ui_round_rect(u, lx, ly, lw, 134, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
-            int px = lx + 14, pw_s = lw - 28, py = ly + 14;
+            ui_text(u, UI_FONT_SB, lx, ly, "PROPORTIONS", UCOL_TEXT_SUB, 255); ly += 24;
+            ui_round_rect(u, lx, ly, lw, 152, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+            int px = lx + 14, pw_s = lw - 28, py = ly + 16;
             char pv[20];
             ui_text(u, UI_FONT_SM, px, py, "Face Width", UCOL_TEXT, 255);
             snprintf(pv, sizeof(pv), "%d%%", (int)lrintf(f->prop_w * 100.0f));
-            ui_text(u, UI_FONT_MONO, px + pw_s - 40, py + 2, pv, UCOL_TEXT_SUB, 255);
-            py += 20;
+            ui_text(u, UI_FONT_MONO, px + pw_s - 46, py + 2, pv, UCOL_TEXT_SUB, 255);
+            py += 24;
             if (ui_slider(u, 8140, px, py, pw_s, &f->prop_w, 0.72f, 1.28f)) f->dirty = true;
-            py += 30;
+            py += 36;
 
             ui_text(u, UI_FONT_SM, px, py, "Face Height", UCOL_TEXT, 255);
             snprintf(pv, sizeof(pv), "%d%%", (int)lrintf(f->prop_h * 100.0f));
-            ui_text(u, UI_FONT_MONO, px + pw_s - 40, py + 2, pv, UCOL_TEXT_SUB, 255);
-            py += 20;
+            ui_text(u, UI_FONT_MONO, px + pw_s - 46, py + 2, pv, UCOL_TEXT_SUB, 255);
+            py += 24;
             if (ui_slider(u, 8141, px, py, pw_s, &f->prop_h, 0.72f, 1.28f)) f->dirty = true;
-            ly += 146;
+            ly += 164;
 
-            if (ui_btn(u, 8142, lx, ly, lw, 34, "Reset Proportions (100%)", UI_BTN_SECONDARY, false)) {
+            if (ui_btn(u, 8142, lx, ly, lw, pbtn_h, "Reset Proportions (100%)", UI_BTN_SECONDARY, false)) {
                 f->prop_w = 1.0f; f->prop_h = 1.0f; f->dirty = true;
             }
-            ly += 44;
+            ly += pbtn_h + 14;
         } else if (f->build_tab == 1) { /* EARS, HEADGEAR & ACCESSORIES */
-            const char *ears[10] = {
-                "Cat Ears", "Tall Fox", "Bunny Ears", "Dragon Horns", "Antennas",
-                "V-Fin Crest", "Moth Plumes", "Bat Ears", "Angel Halo", "Royal Crown"
+            const char *ears[12] = {
+                "Cat Ears", "Tall Fox", "Bunny Ears", "Dragon Horns",
+                "Antennas", "V-Fin Crest", "Moth Plumes", "Axolotl Gills",
+                "Wizard Hat", "Saturn Rings", "Solar Corona", "Royal Crown"
             };
-            ui_text(u, UI_FONT_XS, lx, ly, "EARS & HEADGEAR", UCOL_TEXT_DIM, 255); ly += 20;
-            for (int i = 0; i < 10; i++) {
-                if (ui_btn(u, 8070 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * 38, bw2, 32, ears[i], UI_BTN_ACCENT_OUTLINE, f->ears_type == i)) {
+            ui_text(u, UI_FONT_SB, lx, ly, "EARS & HEADGEAR", UCOL_TEXT_SUB, 255); ly += 24;
+            for (int i = 0; i < 12; i++) {
+                if (ui_btn(u, 8070 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * pbtn_step, bw2, pbtn_h, ears[i], UI_BTN_ACCENT_OUTLINE, f->ears_type == i)) {
                     f->ears_type = i; f->dirty = true;
                 }
             }
-            ly += 202;
+            ly += 6 * pbtn_step + 14;
 
             const char *accs[10] = {
                 "None", "DJ Headset", "Cyber Shades", "Orbit Rings", "Mini Wings",
                 "Flame Aura", "Bowtie", "Starry Glow", "Armor Collar", "Cheek Pods"
             };
-            ui_text(u, UI_FONT_XS, lx, ly, "ACCESSORIES", UCOL_TEXT_DIM, 255); ly += 20;
+            ui_text(u, UI_FONT_SB, lx, ly, "ACCESSORIES", UCOL_TEXT_SUB, 255); ly += 24;
             for (int i = 0; i < 10; i++) {
-                if (ui_btn(u, 8125 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * 38, bw2, 32, accs[i], UI_BTN_ACCENT_OUTLINE, f->accessory == i)) {
+                if (ui_btn(u, 8125 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * pbtn_step, bw2, pbtn_h, accs[i], UI_BTN_ACCENT_OUTLINE, f->accessory == i)) {
                     f->accessory = i; f->dirty = true;
                 }
             }
-            ly += 200;
+            ly += 5 * pbtn_step + 12;
         } else if (f->build_tab == 2) { /* FACE MARKINGS & EXPRESSIONS */
             const char *pats[8] = {
                 "Solid", "Soft Cheeks", "Tabby Stripes", "Owl / Panda",
                 "Cyber Circuit", "Forehead Gem", "Rosy Blush", "Battle Scars"
             };
-            ui_text(u, UI_FONT_XS, lx, ly, "FACE MARKINGS", UCOL_TEXT_DIM, 255); ly += 20;
+            ui_text(u, UI_FONT_SB, lx, ly, "FACE MARKINGS", UCOL_TEXT_SUB, 255); ly += 24;
             for (int i = 0; i < 8; i++) {
-                if (ui_btn(u, 8090 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * 42, bw2, 34, pats[i], UI_BTN_ACCENT_OUTLINE, f->pattern == i)) {
+                if (ui_btn(u, 8090 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * pbtn_step, bw2, pbtn_h, pats[i], UI_BTN_ACCENT_OUTLINE, f->pattern == i)) {
                     f->pattern = i; f->dirty = true;
                 }
             }
-            ly += 182;
+            ly += 4 * pbtn_step + 14;
 
             const char *mouths[8] = {
                 "Cute :3", "Little Fang", "Wolf Snout", "Owl Beak",
                 "LED Visor", "CRT Equalizer", "Dragon Grin", "None"
             };
-            ui_text(u, UI_FONT_XS, lx, ly, "NOSE & EXPRESSION", UCOL_TEXT_DIM, 255); ly += 20;
+            ui_text(u, UI_FONT_SB, lx, ly, "NOSE & EXPRESSION", UCOL_TEXT_SUB, 255); ly += 24;
             for (int i = 0; i < 8; i++) {
-                if (ui_btn(u, 8110 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * 42, bw2, 34, mouths[i], UI_BTN_ACCENT_OUTLINE, f->mouth == i)) {
+                if (ui_btn(u, 8110 + i, lx + (i % 2) * (bw2 + 10), ly + (i / 2) * pbtn_step, bw2, pbtn_h, mouths[i], UI_BTN_ACCENT_OUTLINE, f->mouth == i)) {
                     f->mouth = i; f->dirty = true;
                 }
             }
-            ly += 180;
+            ly += 4 * pbtn_step + 12;
         } else { /* COLORS */
             uint32_t *targets[3] = { &f->col_body, &f->col_mark, &f->col_glow };
             const char *clab[3] = { "BODY COLOR", "MARKINGS COLOR", "GLOW & ACCENT" };
             for (int r = 0; r < 3; r++) {
-                ui_text(u, UI_FONT_XS, lx, ly, clab[r], UCOL_TEXT_DIM, 255); ly += 18;
-                ui_round_rect(u, lx, ly, lw, 86, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+                ui_text(u, UI_FONT_SB, lx, ly, clab[r], UCOL_TEXT_SUB, 255); ly += 22;
+                ui_round_rect(u, lx, ly, lw, 98, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
                 for (int c = 0; c < 12; c++) {
                     int col = c % 6, row = c / 6;
-                    float sx = (float)(lx + 26 + col * ((lw - 52) / 5));
-                    float sy = (float)(ly + 24 + row * 38);
+                    float sx = (float)(lx + 28 + col * ((lw - 56) / 5));
+                    float sy = (float)(ly + 28 + row * 42);
                     bool sel = (*targets[r] == PAL_SW[c]);
-                    bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 15.0f;
+                    bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 16.5f;
                     if (hov) {
                         u->cursor = UI_CURSOR_HAND;
                         if (u->pressed) { *targets[r] = PAL_SW[c]; f->color_mode = 1; f->dirty = true; }
                     }
-                    ui_circle(u, sx, sy, sel ? 13.5f : (hov ? 12.5f : 11.5f), PAL_SW[c], 255, UCOL_TEXT, sel ? 255 : 0, 2.2f);
+                    ui_circle(u, sx, sy, sel ? 15.0f : (hov ? 14.0f : 13.0f), PAL_SW[c], 255, UCOL_TEXT, sel ? 255 : 0, 2.4f);
                 }
-                ly += 100;
+                ly += 112;
             }
-            if (ui_btn(u, 8145, lx, ly, lw, 34, "Shuffle Palette", UI_BTN_SECONDARY, false)) {
+            if (ui_btn(u, 8145, lx, ly, lw, pbtn_h, "Shuffle Palette", UI_BTN_SECONDARY, false)) {
                 f->rng = f->rng * 1664525u + 1013904223u;
                 f->col_body = PAL_SW[(f->rng >> 4) % 12];
                 f->col_mark = PAL_SW[(f->rng >> 9) % 12];
@@ -1268,7 +1334,7 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
                 f->color_mode = 1;
                 f->dirty = true;
             }
-            ly += 44;
+            ly += pbtn_h + 12;
         }
     } else if (f->mode == 1) { /* LIVING IMAGE CREATOR */
         ui_text(u, UI_FONT_XS, lx, ly, "SOURCE IMAGE", UCOL_TEXT_DIM, 255); ly += 18;
@@ -1557,63 +1623,63 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
         ry += ph + 16;
     }
 
-    ui_text(u, UI_FONT_XS, rx, ry, "COLOR MODE", UCOL_TEXT_DIM, 255); ry += 18;
+    ui_text(u, UI_FONT_SB, rx, ry, "COLOR MODE", UCOL_TEXT_SUB, 255); ry += 22;
     const char *cmodes[2] = { "Theme Colors", "Original RGB" };
-    if (ui_segmented(u, 8400, rx, ry, rw, 32, cmodes, 2, &f->color_mode)) f->dirty = true;
-    ry += 46;
+    if (ui_segmented(u, 8400, rx, ry, rw, 38, cmodes, 2, &f->color_mode)) f->dirty = true;
+    ry += 50;
 
-    ui_text(u, UI_FONT_XS, rx, ry, "LIVING MOTION FX", UCOL_TEXT_DIM, 255); ry += 20;
-    ui_round_rect(u, rx, ry, rw, 174, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
-    int fx_x = rx + 12, fx_w = rw - 24, fx_y = ry + 12;
-    ui_text(u, UI_FONT_SM, fx_x, fx_y + 2, "3D Mouse Parallax", UCOL_TEXT, 255);
-    if (ui_toggle(u, 8442, fx_x + fx_w - 38, fx_y, &f->live_parallax)) f->dirty = true;
-    fx_y += 32;
-    ui_text(u, UI_FONT_SM, fx_x, fx_y + 2, "Beat Neon Rim Glow", UCOL_TEXT, 255);
-    if (ui_toggle(u, 8440, fx_x + fx_w - 38, fx_y, &f->beat_rim)) f->dirty = true;
-    fx_y += 32;
-    ui_text(u, UI_FONT_SM, fx_x, fx_y + 2, "Energy Scan Wave", UCOL_TEXT, 255);
-    if (ui_toggle(u, 8443, fx_x + fx_w - 38, fx_y, &f->live_wave)) f->dirty = true;
-    fx_y += 32;
-    ui_text(u, UI_FONT_SM, fx_x, fx_y + 2, "Orbiting Aura Sparks", UCOL_TEXT, 255);
-    if (ui_toggle(u, 8444, fx_x + fx_w - 38, fx_y, &f->live_sparks)) f->dirty = true;
-    fx_y += 32;
-    ui_text(u, UI_FONT_SM, fx_x, fx_y + 2, "Animated Whiskers", UCOL_TEXT, 255);
-    if (ui_toggle(u, 8441, fx_x + fx_w - 38, fx_y, &f->whiskers)) f->dirty = true;
-    ry += 190;
+    ui_text(u, UI_FONT_SB, rx, ry, "LIVING MOTION FX", UCOL_TEXT_SUB, 255); ry += 22;
+    ui_round_rect(u, rx, ry, rw, 190, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+    int fx_x = rx + 14, fx_w = rw - 28, fx_y = ry + 14;
+    ui_text(u, UI_FONT_SM, fx_x, fx_y + 3, "3D Mouse Parallax", UCOL_TEXT, 255);
+    if (ui_toggle(u, 8442, fx_x + fx_w - 44, fx_y, &f->live_parallax)) f->dirty = true;
+    fx_y += 34;
+    ui_text(u, UI_FONT_SM, fx_x, fx_y + 3, "Beat Neon Rim Glow", UCOL_TEXT, 255);
+    if (ui_toggle(u, 8440, fx_x + fx_w - 44, fx_y, &f->beat_rim)) f->dirty = true;
+    fx_y += 34;
+    ui_text(u, UI_FONT_SM, fx_x, fx_y + 3, "Energy Scan Wave", UCOL_TEXT, 255);
+    if (ui_toggle(u, 8443, fx_x + fx_w - 44, fx_y, &f->live_wave)) f->dirty = true;
+    fx_y += 34;
+    ui_text(u, UI_FONT_SM, fx_x, fx_y + 3, "Orbiting Aura Sparks", UCOL_TEXT, 255);
+    if (ui_toggle(u, 8444, fx_x + fx_w - 44, fx_y, &f->live_sparks)) f->dirty = true;
+    fx_y += 34;
+    ui_text(u, UI_FONT_SM, fx_x, fx_y + 3, "Animated Whiskers", UCOL_TEXT, 255);
+    if (ui_toggle(u, 8441, fx_x + fx_w - 44, fx_y, &f->whiskers)) f->dirty = true;
+    ry += 206;
 
-    ui_text(u, UI_FONT_XS, rx, ry, "OPTIONAL LIVING EYES", UCOL_TEXT_DIM, 255); ry += 18;
+    ui_text(u, UI_FONT_SB, rx, ry, "OPTIONAL LIVING EYES", UCOL_TEXT_SUB, 255); ry += 22;
     const char *ecnt[3] = { "None", "1 Eye", "2 Eyes" };
-    if (ui_segmented(u, 8410, rx, ry, rw, 32, ecnt, 3, &f->eye_count)) {
+    if (ui_segmented(u, 8410, rx, ry, rw, 38, ecnt, 3, &f->eye_count)) {
         if (f->eye_count == 1) { f->eye_x[0] = 0.50f; f->eye_y[0] = 0.50f; f->eye_w = 0.165f; f->eye_h = 0.145f; }
         else if (f->eye_count == 2) { f->eye_x[0] = 0.36f; f->eye_x[1] = 0.64f; f->eye_y[0] = f->eye_y[1] = 0.52f; f->eye_w = 0.115f; f->eye_h = 0.085f; }
         f->dirty = true;
     }
-    ry += 42;
+    ry += 48;
 
     if (f->eye_count > 0) {
         const char *esh[5] = { "Round", "Slit", "Fierce", "Cyber", "Star" };
-        if (ui_segmented(u, 8420, rx, ry, rw, 30, esh, 5, &f->eye_shape)) f->dirty = true;
-        ry += 42;
+        if (ui_segmented(u, 8420, rx, ry, rw, 36, esh, 5, &f->eye_shape)) f->dirty = true;
+        ry += 46;
 
-        ui_round_rect(u, rx, ry, rw, 126, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
-        int ex_x = rx + 12, ex_w = rw - 24, ex_y = ry + 14;
+        ui_round_rect(u, rx, ry, rw, 142, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        int ex_x = rx + 14, ex_w = rw - 28, ex_y = ry + 14;
         char vtxt[24];
         ui_text(u, UI_FONT_SM, ex_x, ex_y, "Eye Size", UCOL_TEXT, 255);
         snprintf(vtxt, sizeof(vtxt), "%d%%", (int)(f->eye_w / 0.115f * 100.0f));
-        ui_text(u, UI_FONT_MONO, ex_x + ex_w - 40, ex_y + 2, vtxt, UCOL_TEXT_SUB, 255);
-        ex_y += 20;
+        ui_text(u, UI_FONT_MONO, ex_x + ex_w - 46, ex_y + 2, vtxt, UCOL_TEXT_SUB, 255);
+        ex_y += 24;
         float esz = f->eye_w;
         if (ui_slider(u, 8430, ex_x, ex_y, ex_w, &esz, 0.055f, 0.21f)) {
             f->eye_w = esz; f->eye_h = esz * 0.78f; f->dirty = true;
         }
-        ex_y += 32;
+        ex_y += 36;
 
         ui_text(u, UI_FONT_SM, ex_x, ex_y, "Eye Tilt", UCOL_TEXT, 255);
         snprintf(vtxt, sizeof(vtxt), "%+d\xc2\xb0", (int)(f->eye_tilt * 100.0f));
-        ui_text(u, UI_FONT_MONO, ex_x + ex_w - 40, ex_y + 2, vtxt, UCOL_TEXT_SUB, 255);
-        ex_y += 20;
+        ui_text(u, UI_FONT_MONO, ex_x + ex_w - 46, ex_y + 2, vtxt, UCOL_TEXT_SUB, 255);
+        ex_y += 24;
         if (ui_slider(u, 8431, ex_x, ex_y, ex_w, &f->eye_tilt, -0.35f, 0.35f)) f->dirty = true;
-        ry += 138;
+        ry += 154;
     }
 
     int right_content_h = ry - start_ry + 18;

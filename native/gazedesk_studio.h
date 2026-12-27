@@ -14,6 +14,7 @@ typedef SOCKET ve_sock_t;
 #define VE_INVALID_SOCK INVALID_SOCKET
 #define ve_close_sock(s) closesocket(s)
 #else
+#include <netinet/tcp.h>
 typedef int ve_sock_t;
 #define VE_INVALID_SOCK (-1)
 #define ve_close_sock(s) close(s)
@@ -209,6 +210,165 @@ static void studio_get_bg_jpg_path(char *out, size_t cap) {
 #else
     snprintf(out, cap, "%s/bg_image.jpg", dir);
 #endif
+}
+
+static bool studio_safe_char_id(const char *id) {
+    if (!id || !id[0]) return false;
+    size_t n = 0;
+    for (const char *p = id; *p; p++, n++) {
+        if (n >= 48) return false;
+        unsigned char c = (unsigned char)*p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+    }
+    return n > 0;
+}
+
+static void studio_query_param(const char *query, const char *key, char *out, size_t cap) {
+    out[0] = '\0';
+    if (!query || !key || !cap) return;
+    size_t klen = strlen(key);
+    const char *p = query;
+    while (*p) {
+        if (strncmp(p, key, klen) == 0 && p[klen] == '=') {
+            p += klen + 1;
+            size_t w = 0;
+            while (*p && *p != '&' && w + 1 < cap) {
+                if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
+                    char hx[3] = { p[1], p[2], 0 };
+                    out[w++] = (char)strtol(hx, NULL, 16);
+                    p += 3;
+                } else if (*p == '+') {
+                    out[w++] = ' ';
+                    p++;
+                } else {
+                    out[w++] = *p++;
+                }
+            }
+            out[w] = '\0';
+            return;
+        }
+        const char *amp = strchr(p, '&');
+        if (!amp) break;
+        p = amp + 1;
+    }
+}
+
+static void studio_get_chars_index_path(char *out, size_t cap) {
+    char dir[960];
+    studio_get_config_dir(dir, sizeof(dir));
+#ifdef _WIN32
+    snprintf(out, cap, "%s\\characters.json", dir);
+#else
+    snprintf(out, cap, "%s/characters.json", dir);
+#endif
+}
+
+static void studio_get_char_data_path(const char *id, char *out, size_t cap) {
+    char dir[960], cdir[1024];
+    studio_get_config_dir(dir, sizeof(dir));
+#ifdef _WIN32
+    snprintf(cdir, sizeof(cdir), "%s\\characters", dir);
+    ve_mkdir_p(cdir);
+    snprintf(out, cap, "%s\\%s.vgch", cdir, id);
+#else
+    snprintf(cdir, sizeof(cdir), "%s/characters", dir);
+    ve_mkdir_p(cdir);
+    snprintf(out, cap, "%s/%s.vgch", cdir, id);
+#endif
+}
+
+static char *ve_read_file_alloc(const char *path, size_t *out_len);
+static bool ve_write_file_atomic(const char *path, const void *data, size_t len);
+static void ve_json_escape(const char *src, char *dst, size_t cap);
+
+static void studio_upsert_char_index(const char *id, const char *name, uint8_t color_mode, uint8_t eye_count, uint8_t eye_shape) {
+    char ip[1100];
+    studio_get_chars_index_path(ip, sizeof(ip));
+    size_t old_len = 0;
+    char *old = ve_read_file_alloc(ip, &old_len);
+
+    char ename[128];
+    ve_json_escape(name, ename, sizeof(ename));
+    char new_entry[320];
+    snprintf(new_entry, sizeof(new_entry),
+        "{\"id\":\"%s\",\"name\":\"%s\",\"color_mode\":%u,\"eye_count\":%u,\"eye_shape\":%u}",
+        id, ename, (unsigned)color_mode, (unsigned)eye_count, (unsigned)eye_shape);
+
+    size_t cap = old_len + 1024;
+    char *out = (char *)malloc(cap);
+    if (!out) { free(old); return; }
+    size_t w = 0;
+    out[w++] = '[';
+    bool first = true;
+
+    if (old) {
+        const char *p = old;
+        while ((p = strchr(p, '{')) != NULL) {
+            const char *end = strchr(p, '}');
+            if (!end) break;
+            size_t elen = (size_t)(end - p + 1);
+            char *tmp = (char *)malloc(elen + 1);
+            if (tmp) {
+                memcpy(tmp, p, elen); tmp[elen] = '\0';
+                char eid[64] = {0};
+                json_str(tmp, "id", eid, sizeof(eid));
+                if (eid[0] && strcmp(eid, id) != 0) {
+                    if (!first) out[w++] = ',';
+                    memcpy(out + w, tmp, elen); w += elen;
+                    first = false;
+                }
+                free(tmp);
+            }
+            p = end + 1;
+        }
+    }
+    if (!first) out[w++] = ',';
+    size_t nlen = strlen(new_entry);
+    memcpy(out + w, new_entry, nlen); w += nlen;
+    out[w++] = ']';
+    out[w] = '\0';
+
+    ve_write_file_atomic(ip, out, w);
+    free(out);
+    free(old);
+}
+
+static void studio_remove_char_index(const char *id) {
+    char ip[1100];
+    studio_get_chars_index_path(ip, sizeof(ip));
+    size_t old_len = 0;
+    char *old = ve_read_file_alloc(ip, &old_len);
+    if (!old) return;
+
+    char *out = (char *)malloc(old_len + 32);
+    if (!out) { free(old); return; }
+    size_t w = 0;
+    out[w++] = '[';
+    bool first = true;
+    const char *p = old;
+    while ((p = strchr(p, '{')) != NULL) {
+        const char *end = strchr(p, '}');
+        if (!end) break;
+        size_t elen = (size_t)(end - p + 1);
+        char *tmp = (char *)malloc(elen + 1);
+        if (tmp) {
+            memcpy(tmp, p, elen); tmp[elen] = '\0';
+            char eid[64] = {0};
+            json_str(tmp, "id", eid, sizeof(eid));
+            if (eid[0] && strcmp(eid, id) != 0) {
+                if (!first) out[w++] = ',';
+                memcpy(out + w, tmp, elen); w += elen;
+                first = false;
+            }
+            free(tmp);
+        }
+        p = end + 1;
+    }
+    out[w++] = ']';
+    out[w] = '\0';
+    ve_write_file_atomic(ip, out, w);
+    free(out);
+    free(old);
 }
 
 static void studio_get_state_path(char *out, size_t cap) {
@@ -1008,14 +1168,15 @@ static bool studio_verify_staged_binary(const char *path, char *err_buf, size_t 
 
 /* ==================== EMBEDDED LOOPBACK HTTP SERVER ==================== */
 
-static void ve_send_all(ve_sock_t sock, const void *buf, size_t len) {
+static int ve_send_all(ve_sock_t sock, const void *buf, size_t len) {
     const char *p = (const char *)buf;
     size_t sent = 0;
     while (sent < len) {
         int n = (int)send(sock, p + sent, (int)(len - sent), 0);
-        if (n <= 0) break;
+        if (n <= 0) return -1;
         sent += (size_t)n;
     }
+    return 0;
 }
 
 static void ve_http_send(ve_sock_t sock, int status, const char *reason, const char *ctype, const void *body, size_t len) {
@@ -1027,8 +1188,16 @@ static void ve_http_send(ve_sock_t sock, int status, const char *reason, const c
         "Cache-Control: no-store\r\n"
         "Connection: close\r\n\r\n",
         status, reason, ctype, len);
-    if (hn > 0) ve_send_all(sock, hdr, (size_t)hn);
-    if (body && len > 0) ve_send_all(sock, body, len);
+    if (hn <= 0) return;
+    if (body && len > 0 && len <= 4096) {
+        char combined[4608];
+        memcpy(combined, hdr, (size_t)hn);
+        memcpy(combined + hn, body, len);
+        ve_send_all(sock, combined, (size_t)hn + len);
+    } else {
+        ve_send_all(sock, hdr, (size_t)hn);
+        if (body && len > 0) ve_send_all(sock, body, len);
+    }
 }
 
 static int ve_strncasecmp_ascii(const char *a, const char *b, size_t n) {
@@ -1100,8 +1269,9 @@ static void handle_http_client(ve_sock_t sock) {
 
     char method[16] = {0}, raw_path[256] = {0};
     sscanf(req, "%15s %255s", method, raw_path);
+    const char *query = "";
     char *q = strchr(raw_path, '?');
-    if (q) *q = '\0';
+    if (q) { *q = '\0'; query = q + 1; }
 
     const char *body = req + header_bytes;
     size_t body_len = used > header_bytes ? (used - header_bytes) : 0;
@@ -1134,13 +1304,40 @@ static void handle_http_client(ve_sock_t sock) {
             studio_unlock();
             ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", st, strlen(st));
         } else if (strcmp(raw_path, "/api/audio") == 0) {
-            char ab[160];
+            char e_trk[256], ab[512];
+            ve_json_escape(g_audio_vibe.track, e_trk, sizeof(e_trk));
             int rn = snprintf(ab, sizeof(ab),
-                "{\"active\":%s,\"level\":%.4f,\"bass\":%.4f,\"beat\":%.4f,\"phase\":%.4f}",
+                "{\"active\":%s,\"level\":%.4f,\"bass\":%.4f,\"mid\":%.4f,\"treble\":%.4f,"
+                "\"beat\":%.4f,\"phase\":%.4f,\"bpm\":%.1f,\"mood\":\"%s\",\"track\":\"%s\"}",
                 g_audio_vibe.active ? "true" : "false",
                 (double)g_audio_vibe.level, (double)g_audio_vibe.bass,
-                (double)g_audio_vibe.beat, (double)g_audio_vibe.phase);
+                (double)g_audio_vibe.mid, (double)g_audio_vibe.treble,
+                (double)g_audio_vibe.beat, (double)g_audio_vibe.phase,
+                (double)g_audio_vibe.bpm, audio_mood_name(g_audio_vibe.mood), e_trk);
             ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", ab, (size_t)rn);
+        } else if (strcmp(raw_path, "/api/audio/stream") == 0) {
+            const char *sse_hdr =
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: text/event-stream\r\n"
+                "Cache-Control: no-cache\r\n"
+                "Connection: keep-alive\r\n\r\n";
+            if (ve_send_all(sock, sse_hdr, strlen(sse_hdr)) == 0) {
+                while (g_studio_server_running) {
+                    char e_trk[256], ab[544];
+                    ve_json_escape(g_audio_vibe.track, e_trk, sizeof(e_trk));
+                    int rn = snprintf(ab, sizeof(ab),
+                        "data: {\"active\":%s,\"level\":%.4f,\"bass\":%.4f,\"mid\":%.4f,\"treble\":%.4f,"
+                        "\"beat\":%.4f,\"phase\":%.4f,\"bpm\":%.1f,\"mood\":\"%s\",\"track\":\"%s\"}\n\n",
+                        g_audio_vibe.active ? "true" : "false",
+                        (double)g_audio_vibe.level, (double)g_audio_vibe.bass,
+                        (double)g_audio_vibe.mid, (double)g_audio_vibe.treble,
+                        (double)g_audio_vibe.beat, (double)g_audio_vibe.phase,
+                        (double)g_audio_vibe.bpm, audio_mood_name(g_audio_vibe.mood), e_trk);
+                    if (rn <= 0 || ve_send_all(sock, ab, (size_t)rn) != 0) break;
+                    g_studio_last_hit_ms = now_ms();
+                    sleep_ms(75.0);
+                }
+            }
         } else if (strcmp(raw_path, "/api/update/check") == 0) {
             UpdateCheckResult ur;
             studio_check_github_update(&ur);
@@ -1158,6 +1355,40 @@ static void handle_http_client(ve_sock_t sock) {
                 ur.update_available ? "true" : "false",
                 e_dl, e_rel, e_notes, e_err, GAZEDESK_GITHUB_REPO);
             ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", resp, (size_t)rn);
+        } else if (strcmp(raw_path, "/api/characters") == 0) {
+            char cp[1100];
+            studio_lock();
+            studio_get_chars_index_path(cp, sizeof(cp));
+            size_t clen = 0;
+            char *cj = ve_read_file_alloc(cp, &clen);
+            studio_unlock();
+            if (cj && clen > 0) {
+                ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", cj, clen);
+                free(cj);
+            } else {
+                free(cj);
+                ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", "[]", 2);
+            }
+        } else if (strcmp(raw_path, "/api/characters/data") == 0) {
+            char cid[64] = {0};
+            studio_query_param(query, "id", cid, sizeof(cid));
+            if (!studio_safe_char_id(cid)) {
+                ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"bad id\"}", 18);
+            } else {
+                char dp[1150];
+                studio_lock();
+                studio_get_char_data_path(cid, dp, sizeof(dp));
+                size_t dlen = 0;
+                char *dat = ve_read_file_alloc(dp, &dlen);
+                studio_unlock();
+                if (dat && dlen >= 64) {
+                    ve_http_send(sock, 200, "OK", "application/octet-stream", dat, dlen);
+                    free(dat);
+                } else {
+                    free(dat);
+                    ve_http_send(sock, 404, "Not Found", "application/json", "{\"error\":\"not found\"}", 21);
+                }
+            }
         } else if (strcmp(raw_path, "/api/bg-image") == 0) {
             char jp[1024];
             studio_lock();
@@ -1281,6 +1512,51 @@ static void handle_http_client(ve_sock_t sock) {
             studio_unlock();
             if (ok) ve_http_send(sock, 200, "OK", "application/json", "{\"ok\":true}", 11);
             else ve_http_send(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"write failed\"}", 24);
+        } else if (strcmp(raw_path, "/api/characters/save") == 0 && body_len >= 64 && body_len <= 1024 * 1024 && memcmp(body, "VGCH", 4) == 0) {
+            char cid[64] = {0}, cname[80] = {0};
+            studio_query_param(query, "id", cid, sizeof(cid));
+            studio_query_param(query, "name", cname, sizeof(cname));
+            if (!studio_safe_char_id(cid)) {
+                ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"bad id\"}", 18);
+            } else {
+                if (!cname[0]) snprintf(cname, sizeof(cname), "My Character");
+                const uint8_t *ub = (const uint8_t *)body;
+                uint16_t cw = (uint16_t)ub[4] | ((uint16_t)ub[5] << 8);
+                uint16_t ch = (uint16_t)ub[6] | ((uint16_t)ub[7] << 8);
+                size_t expect = 64u + (size_t)cw * (size_t)ch * 6u;
+                if (cw >= 32 && cw <= 256 && ch >= 32 && ch <= 256 && body_len >= expect) {
+                    char dp[1150];
+                    studio_lock();
+                    studio_get_char_data_path(cid, dp, sizeof(dp));
+                    bool ok = ve_write_file_atomic(dp, body, expect);
+                    if (ok) studio_upsert_char_index(cid, cname, ub[8], ub[9], ub[10]);
+                    studio_unlock();
+                    if (ok) {
+                        char resp[192], ecname[128];
+                        ve_json_escape(cname, ecname, sizeof(ecname));
+                        int rn = snprintf(resp, sizeof(resp), "{\"ok\":true,\"id\":\"%s\",\"name\":\"%s\"}", cid, ecname);
+                        ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", resp, (size_t)rn);
+                    } else {
+                        ve_http_send(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"write failed\"}", 24);
+                    }
+                } else {
+                    ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"invalid vgch\"}", 24);
+                }
+            }
+        } else if (strcmp(raw_path, "/api/characters/delete") == 0) {
+            char cid[64] = {0};
+            studio_query_param(query, "id", cid, sizeof(cid));
+            if (!studio_safe_char_id(cid)) {
+                ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"bad id\"}", 18);
+            } else {
+                char dp[1150];
+                studio_lock();
+                studio_get_char_data_path(cid, dp, sizeof(dp));
+                ve_unlink(dp);
+                studio_remove_char_index(cid);
+                studio_unlock();
+                ve_http_send(sock, 200, "OK", "application/json", "{\"ok\":true}", 11);
+            }
         } else if (strcmp(raw_path, "/api/bg-image/clear") == 0) {
             char rp[1024], jp[1024];
             studio_lock();
@@ -1380,6 +1656,8 @@ static DWORD WINAPI server_accept_proc(LPVOID arg) {
             sleep_ms(10.0);
             continue;
         }
+        int nd = 1;
+        setsockopt(client, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
         HANDLE th = CreateThread(NULL, 0, client_thread_proc, (LPVOID)(intptr_t)client, 0, NULL);
         if (th) CloseHandle(th);
         else handle_http_client(client);
@@ -1403,6 +1681,8 @@ static void *server_accept_proc(void *arg) {
             sleep_ms(10.0);
             continue;
         }
+        int nd = 1;
+        setsockopt(client, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
         pthread_t th;
         if (pthread_create(&th, NULL, client_thread_proc, (void *)(intptr_t)client) == 0) {
             pthread_detach(th);
@@ -1526,7 +1806,8 @@ static int run_studio_gui_native(void) {
         ve_mkdir_p(prof);
         snprintf(cmd, sizeof(cmd),
             "\"%s\" --app=%s --window-size=1180,760 --new-window --no-first-run "
-            "--no-default-browser-check --user-data-dir=\"%s\"",
+            "--no-default-browser-check --disable-extensions --disable-sync "
+            "--disable-background-networking --user-data-dir=\"%s\"",
             browser, url, prof);
         wchar_t *wcmd = ve_utf8_to_wide(cmd);
         if (wcmd) {
@@ -1656,12 +1937,7 @@ static int run_studio_gui_native(void) {
     char url[128];
     snprintf(url, sizeof(url), "http://127.0.0.1:%d/", port);
 
-    if (try_open_gtk_webkit_studio(url)) {
-        studio_stop_http_server();
-        return 0;
-    }
-
-    /* Fallback 1: Chromium/Chrome/Brave/Edge --app desktop window */
+    /* Prefer GPU-accelerated Chromium/Chrome/Brave/Edge --app window first (much faster than software WebKitGTK!) */
     const char *browsers[] = { "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "microsoft-edge", "brave-browser", NULL };
     char bin[1024];
     for (int i = 0; browsers[i]; i++) {
@@ -1678,8 +1954,11 @@ static int run_studio_gui_native(void) {
             if (pid == 0) {
                 char *argv[] = {
                     bin, app_arg, (char *)"--window-size=1180,760", (char *)"--new-window",
+                    (char *)"--class=GazeDesk",
                     (char *)"--no-first-run", (char *)"--no-default-browser-check",
-                    (char *)"--disable-gpu", (char *)"--disable-gpu-compositing",
+                    (char *)"--disable-extensions", (char *)"--disable-sync",
+                    (char *)"--disable-background-networking",
+                    (char *)"--enable-gpu-rasterization",
                     prof_arg, NULL
                 };
                 execv(bin, argv);
@@ -1692,6 +1971,12 @@ static int run_studio_gui_native(void) {
                 return 0;
             }
         }
+    }
+
+    /* Fallback 1: Native GTK + WebKitGTK window */
+    if (try_open_gtk_webkit_studio(url)) {
+        studio_stop_http_server();
+        return 0;
     }
 
     /* Fallback 2: xdg-open */

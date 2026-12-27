@@ -4,11 +4,17 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gazedesk"
-version = "1.0.0"
-description = "Interactive cursor-tracking GazeDesk eye live wallpaper for Linux and Windows"
+version = "0.4.0"
+description = "Lightweight native C11 music-reactive ASCII companion & desktop wallpaper studio for Windows and Linux"
 readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
 requires-python = ">=3.10"
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/Tuxler2/GazeDesk"
+Repository = "https://github.com/Tuxler2/GazeDesk"
+Issues = "https://github.com/Tuxler2/GazeDesk/issues"
 
 [project.scripts]
 gazedesk = "gazedesk.__main__:main"

@@ -65,7 +65,7 @@
 
 #define NUM_EYES 11
 #define NUM_CAT_STYLES 12
-#define GAZEDESK_VERSION "0.3.2"
+#define GAZEDESK_VERSION "0.4.0"
 #define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
 
 static const char *EYE_NAMES[NUM_EYES] = {
@@ -101,11 +101,16 @@ static const float KNOTS[15][3] = {
 
 typedef struct {
     bool cat_mode;
-    int cat_style; /* 0=tabby, 1=lynx, 2=siamese, 3=kawaii, 4=cyber, 5=panther */
+    int cat_style; /* 0..11 built-in cats, -1 = custom VGCH character */
+    char custom_char_id[64];
+    int custom_char_rev;
     int variant;
     uint8_t bg_r, bg_g, bg_b;
+    int bg_preset;        /* 0=solid, 1=vignette, 2=aurora, 3=grid, 4=stars, 5=ember */
     bool bg_image_enabled;
     bool bg_image_screen; /* false=overlay ("Float on Top"), true=screen ("Hologram Glow") */
+    int bg_image_fit;     /* 0=cover, 1=contain, 2=center */
+    int bg_image_blur;    /* 0..12 px soft bokeh blur */
     float bg_image_dim;
     int bg_image_rev;
     float zoom;
@@ -130,9 +135,11 @@ typedef struct {
     float music_sensitivity;
     bool music_glow;
     bool idle_life;
+    int vibe_style;       /* 0=headbob, 1=groove, 2=rave, 3=lofi, 4=aura */
+    int personality;      /* 0=cozy, 1=playful, 2=sleepy, 3=hunter, 4=zen */
 
     /* effects */
-    bool lamp, night, heartbeat, orbit, etch, squint, halo, cloudy, sleep_mode;
+    bool lamp, night, heartbeat, orbit, etch, squint, halo, cloudy, sleep_mode, sparkles;
 
     /* auto events (seconds, 0=off) */
     int tear_sec, ripple_sec, comet_sec, beam_sec, twist_sec;
@@ -154,8 +161,23 @@ typedef struct {
 } TearDrop;
 
 typedef struct {
+    bool valid;
+    int w, h;
+    uint8_t color_mode; /* 0=theme palettes, 1=original RGB */
+    uint8_t eye_count;  /* 0, 1, 2 */
+    uint8_t eye_shape;  /* 0=round, 1=slit, 2=fierce, 3=cyber, 4=starry */
+    uint8_t flags;      /* bit0=whiskers, bit1=beat rim glow */
+    float eye_x[2], eye_y[2];
+    float eye_w, eye_h, eye_tilt;
+    uint8_t *cells;     /* w * h * 6 bytes: r,g,b,alpha,region,lum */
+    char loaded_id[64];
+    int loaded_rev;
+} CustomChar;
+
+typedef struct {
     Config cfg;
     int prev_variant;
+    CustomChar cchar;
 
     uint32_t *tiles; /* MAX_TILES * TILE_STRIDE */
     uint8_t *albedo; /* ATLAS_SIZE * ATLAS_SIZE */
@@ -174,6 +196,9 @@ typedef struct {
     uint32_t *bg_scaled;
     int bg_scaled_w, bg_scaled_h;
     float bg_scaled_dim;
+    int bg_scaled_preset, bg_scaled_fit, bg_scaled_blur, bg_scaled_var;
+    uint8_t bg_scaled_r, bg_scaled_g, bg_scaled_b;
+    bool bg_scaled_is_photo;
 
     /* dynamic animation state */
     float yaw, pitch, vy, vp;
@@ -189,10 +214,12 @@ typedef struct {
     double next_auto_tear, next_auto_ripple, next_auto_comet, next_auto_beam, next_auto_twist;
 
     /* Music vibe & living cat animation state */
-    float vibe_lvl, vibe_bass, vibe_beat, vibe_phase;
+    float vibe_lvl, vibe_bass, vibe_mid, vibe_treble, vibe_beat, vibe_phase;
     float bob_y, bob_vy;
     float purr_amt, idle_tilt, idle_tilt_goal;
     double purr_until, beat_test_until, next_idle_life;
+    double wink_until, bounce_until, alert_until;
+    int wink_side;
 
     TearDrop tears[5];
     int tear_count;
@@ -526,6 +553,21 @@ static void trigger_action(Engine *e, const char *action, double t) {
         e->twist_t = t;
     } else if (strcmp(action, "cloudy") == 0) {
         e->cfg.cloudy = !e->cfg.cloudy;
+    } else if (strcmp(action, "wink") == 0) {
+        e->wink_until = t + 680.0;
+        e->wink_side = (e->wink_side == 0) ? 1 : 0;
+        e->idle_tilt_goal = (e->wink_side ? 0.11f : -0.11f);
+    } else if (strcmp(action, "bounce") == 0) {
+        e->bounce_until = t + 950.0;
+        e->bob_vy = -0.92f;
+        e->purr_until = t + 1400.0;
+        e->ring_t = t;
+    } else if (strcmp(action, "alert") == 0) {
+        e->alert_until = t + 1850.0;
+        e->end_dilation = t + 1850.0;
+        e->shock = t;
+    } else if (strcmp(action, "sleepy") == 0) {
+        e->cfg.sleep_mode = !e->cfg.sleep_mode;
     }
 }
 
@@ -692,25 +734,32 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
 
     float shut = clamp01(1.0f - (1.0f - blink_amount(e, t)) * (1.0f - e->lid));
     float sens = cfg->music_sensitivity;
-    float v_lvl = e->vibe_lvl, v_bass = e->vibe_bass, v_beat = e->vibe_beat, v_ph = e->vibe_phase;
+    int vs = cfg->vibe_style;
+    float v_lvl = e->vibe_lvl, v_bass = e->vibe_bass, v_mid = e->vibe_mid, v_treb = e->vibe_treble, v_beat = e->vibe_beat, v_ph = e->vibe_phase;
     float purr = e->purr_amt;
-    float happy = clamp01(purr + (v_lvl > 0.65f ? (v_lvl - 0.65f) * 1.4f * fmaxf(0.0f, sinf(v_ph * 0.5f)) : 0.0f));
-    float squint = clamp01((cfg->squint ? 0.38f : 0.0f) + happy * 0.36f);
-    float breath = 0.006f * sinf((float)(t * 0.0014)) + 0.009f * v_bass * sens;
+    float alert_k = (t < e->alert_until) ? clamp01((float)((e->alert_until - t) / 400.0)) : 0.0f;
+    float happy = clamp01(purr + (v_lvl > 0.58f && vs != 3 ? (v_lvl - 0.58f) * 1.4f * fmaxf(0.0f, sinf(v_ph * 0.5f)) : 0.0f) + v_mid * (vs == 1 ? 0.25f : 0.0f));
+    float drowsy = (cfg->personality == 2 ? 0.28f : 0.0f) + (vs == 3 ? 0.22f * v_lvl : 0.0f);
+    float squint = clamp01((cfg->squint ? 0.38f : 0.0f) + happy * 0.36f + drowsy - alert_k * 0.35f);
+    float breath_rate = (cfg->personality == 2 || cfg->personality == 4) ? 0.00105f : 0.0014f;
+    float breath = 0.006f * sinf((float)(t * breath_rate)) + (vs == 2 ? 0.022f : 0.009f) * v_bass * sens;
 
     float tw_phase = fmodf((float)(t * 0.00032), 1.0f);
     float ear_twitch = (tw_phase < 0.06f) ? sinf((float)M_PI * (tw_phase / 0.06f)) * 0.022f : 0.0f;
-    float ear_beat = (v_beat * 0.044f + v_bass * 0.018f) * sens;
+    float ear_beat = (v_beat * (vs == 2 ? 0.068f : (vs == 3 ? 0.016f : 0.044f)) + v_bass * 0.018f + alert_k * 0.032f) * sens;
 
-    float groove_roll = sinf(v_ph) * (0.105f * v_lvl + 0.085f * v_beat) * sens + e->idle_tilt + purr * 0.055f * sinf((float)(t * 0.0045));
+    float sway_mul = (vs == 1) ? 1.65f : ((vs == 2) ? 1.35f : ((vs == 3) ? 0.55f : ((vs == 4) ? 0.35f : 1.0f)));
+    float groove_roll = sinf(v_ph) * (0.105f * v_lvl + 0.085f * v_beat) * sens * sway_mul + e->idle_tilt + purr * 0.055f * sinf((float)(t * 0.0045));
     float rcos = cosf(groove_roll), rsin = sinf(groove_roll);
-    float groove_x = cosf(v_ph) * 0.032f * v_lvl * sens;
+    float groove_x = cosf(v_ph) * 0.032f * v_lvl * sens * sway_mul;
     float purr_vib = purr * 0.005f * sinf((float)(t * 0.048));
     float hx_off = e->yaw * 0.145f + groove_x + purr_vib;
-    float hy_off = e->pitch * 0.115f + e->bob_y;
+    float hy_off = e->pitch * 0.115f + e->bob_y + (vs == 3 ? 0.018f * sinf(v_ph * 0.6f) * v_lvl : 0.0f);
     float gaze_x = e->yaw * 0.060f;
     float gaze_y = e->pitch * 0.044f - e->bob_y * 0.18f;
-    float beat_glow = cfg->music_glow ? clamp01((v_beat * 0.42f + v_bass * 0.18f) * sens + purr * 0.18f) : (purr * 0.15f);
+    float beat_glow = cfg->music_glow ? clamp01((v_beat * (vs == 2 ? 0.65f : 0.44f) + v_bass * 0.22f + v_treb * (vs == 2 || vs == 4 ? 0.30f : 0.12f)) * sens + purr * 0.18f) : (purr * 0.15f);
+    float wink_amt = (t < e->wink_until) ? sinf(clamp01((float)((e->wink_until - t) / 680.0)) * (float)M_PI) : 0.0f;
+    float aura_wave = (vs == 4 && v_lvl > 0.04f) ? fmodf(v_ph * 0.28f, 1.0f) : -1.0f;
 
     float pupil_open = clamp01((e->pupil - 0.19f) / 0.145f + v_beat * 0.25f * sens + purr * 0.18f);
     float slit_w = mixf(style == 3 ? 0.048f : (style == 4 ? 0.014f : 0.015f),
@@ -938,7 +987,9 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
                 float nx_e = rx / ew;
                 if (fabsf(nx_e) < 1.22f && fabsf(ry) < 0.145f) {
                     float arch_x = clamp01(1.0f - nx_e * nx_e);
-                    float open_h = eh * powf(arch_x, style == 3 ? 0.56f : (style == 4 ? 0.45f : 0.72f)) * (1.0f - shut);
+                    float eye_shut = ((eye_side > 0.0f && e->wink_side == 1) || (eye_side < 0.0f && e->wink_side == 0))
+                                   ? fmaxf(shut, wink_amt) : shut;
+                    float open_h = eh * powf(arch_x, style == 3 ? 0.56f : (style == 4 ? 0.45f : 0.72f)) * (1.0f - eye_shut);
                     float lid_top = -open_h;
                     float smile_lift = happy * 0.046f * powf(arch_x, 0.8f);
                     float lid_bot = open_h * (style == 3 ? 0.98f : 0.94f) - smile_lift;
@@ -1031,6 +1082,24 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
                 if (aura > l) { l = aura; h = 0.15f; if (use_regions) region = 1; }
                 if (aura > alpha_cov) alpha_cov = aura;
             }
+            if (aura_wave >= 0.0f && d_head > 0.0f && d_head < 0.34f) {
+                float r1 = aura_wave * 0.30f;
+                float r2 = fmodf(aura_wave + 0.5f, 1.0f) * 0.30f;
+                float ring_a = expf(-powf((d_head - r1) / 0.018f, 2.0f)) * (1.0f - aura_wave)
+                             + expf(-powf((d_head - r2) / 0.018f, 2.0f)) * (1.0f - fmodf(aura_wave + 0.5f, 1.0f));
+                float a_val = ring_a * clamp01((v_bass * 0.7f + v_beat * 0.6f + v_treb * 0.4f) * sens) * 0.72f;
+                if (a_val > l) { l = a_val; h = 0.22f; if (use_regions) region = 1; }
+                if (a_val > alpha_cov) alpha_cov = a_val;
+            }
+            if ((cfg->sparkles || (vs == 2 && v_treb > 0.28f)) && d_head > 0.02f && d_head < 0.26f) {
+                float sp_h = hash2((float)i * 0.73f + floorf((float)(t * 0.0045)), (float)j * 0.91f);
+                float sp_gate = (vs == 2 ? (0.988f - 0.022f * v_treb * sens) : (0.991f - 0.014f * v_treb * sens));
+                if (sp_h > sp_gate) {
+                    float sp_l = clamp01(0.55f + 0.45f * sinf((float)(t * 0.012) + sp_h * 90.0f)) * (0.45f + 0.55f * v_treb);
+                    if (sp_l > l) { l = sp_l; h = 0.08f; if (use_regions) region = 1; }
+                    if (sp_l > alpha_cov) alpha_cov = sp_l;
+                }
+            }
             if (cfg->etch) l = clamp01((l - 0.23f) * 1.85f + grain * 0.08f);
             l *= 1.0f - 0.25f * e->studio_dark * (region == 1 ? 0.0f : 1.0f);
             l = clamp01(l);
@@ -1061,31 +1130,38 @@ static void render_cat_face_frame(Engine *e, double t) {
 
     float shut = clamp01(1.0f - (1.0f - blink_amount(e, t)) * (1.0f - e->lid));
     float sens = cfg->music_sensitivity;
-    float v_lvl = e->vibe_lvl, v_bass = e->vibe_bass, v_beat = e->vibe_beat, v_ph = e->vibe_phase;
+    int vs = cfg->vibe_style;
+    float v_lvl = e->vibe_lvl, v_bass = e->vibe_bass, v_mid = e->vibe_mid, v_treb = e->vibe_treble, v_beat = e->vibe_beat, v_ph = e->vibe_phase;
     float purr = e->purr_amt;
-    float happy = clamp01(purr + (v_lvl > 0.65f ? (v_lvl - 0.65f) * 1.4f * fmaxf(0.0f, sinf(v_ph * 0.5f)) : 0.0f));
-    float squint = clamp01((cfg->squint ? 0.36f : 0.0f) + happy * 0.34f);
-    float breath = 0.008f * sinf((float)(t * 0.0017)) + 0.011f * v_bass * sens;
+    float alert_k = (t < e->alert_until) ? clamp01((float)((e->alert_until - t) / 400.0)) : 0.0f;
+    float happy = clamp01(purr + (v_lvl > 0.58f && vs != 3 ? (v_lvl - 0.58f) * 1.4f * fmaxf(0.0f, sinf(v_ph * 0.5f)) : 0.0f) + v_mid * (vs == 1 ? 0.25f : 0.0f));
+    float drowsy = (cfg->personality == 2 ? 0.30f : 0.0f) + (vs == 3 ? 0.22f * v_lvl : 0.0f);
+    float squint = clamp01((cfg->squint ? 0.36f : 0.0f) + happy * 0.34f + drowsy - alert_k * 0.35f);
+    float breath_rate = (cfg->personality == 2 || cfg->personality == 4) ? 0.0012f : 0.0017f;
+    float breath = 0.008f * sinf((float)(t * breath_rate)) + (vs == 2 ? 0.026f : 0.011f) * v_bass * sens;
 
     /* Independent lively ear perks + beat-synced ear bounce */
     float tw_r_phase = fmodf((float)(t * 0.00029), 1.0f);
     float tw_l_phase = fmodf((float)(t * 0.00021 + 0.47), 1.0f);
-    float ear_beat = (v_beat * 0.046f + v_bass * 0.018f) * sens;
+    float ear_beat = (v_beat * (vs == 2 ? 0.072f : (vs == 3 ? 0.016f : 0.046f)) + v_bass * 0.018f + alert_k * 0.036f) * sens;
     float ear_tw_r = ((tw_r_phase < 0.065f) ? sinf((float)M_PI * (tw_r_phase / 0.065f)) * 0.024f : 0.0f) + ear_beat;
     float ear_tw_l = ((tw_l_phase < 0.055f) ? sinf((float)M_PI * (tw_l_phase / 0.055f)) * 0.018f : 0.0f) + ear_beat;
 
     /* Alive curious head-tilt + rhythmic music groove sway & bass head-bob! */
-    float groove_roll = sinf(v_ph) * (0.115f * v_lvl + 0.095f * v_beat) * sens;
+    float sway_mul = (vs == 1) ? 1.65f : ((vs == 2) ? 1.35f : ((vs == 3) ? 0.55f : ((vs == 4) ? 0.35f : 1.0f)));
+    float groove_roll = sinf(v_ph) * (0.115f * v_lvl + 0.095f * v_beat) * sens * sway_mul;
     float purr_roll = purr * 0.065f * sinf((float)(t * 0.0046));
     float roll = e->yaw * 0.135f + 0.014f * sinf((float)(t * 0.00095)) + groove_roll + purr_roll + e->idle_tilt;
     float rcos = cosf(roll), rsin = sinf(roll);
-    float groove_x = cosf(v_ph) * 0.035f * v_lvl * sens;
+    float groove_x = cosf(v_ph) * 0.035f * v_lvl * sens * sway_mul;
     float purr_vib = purr * 0.005f * sinf((float)(t * 0.048));
     float hx_off = e->yaw * 0.125f + groove_x + purr_vib;
-    float hy_off = e->pitch * 0.095f + breath * 0.65f + e->bob_y;
+    float hy_off = e->pitch * 0.095f + breath * 0.65f + e->bob_y + (vs == 3 ? 0.020f * sinf(v_ph * 0.6f) * v_lvl : 0.0f);
     float gaze_x = e->yaw * 0.052f;
     float gaze_y = e->pitch * 0.038f - e->bob_y * 0.16f;
-    float beat_glow = cfg->music_glow ? clamp01((v_beat * 0.45f + v_bass * 0.20f) * sens + purr * 0.22f) : (purr * 0.16f);
+    float beat_glow = cfg->music_glow ? clamp01((v_beat * (vs == 2 ? 0.68f : 0.45f) + v_bass * 0.22f + v_treb * (vs == 2 || vs == 4 ? 0.34f : 0.12f)) * sens + purr * 0.22f) : (purr * 0.16f);
+    float wink_amt = (t < e->wink_until) ? sinf(clamp01((float)((e->wink_until - t) / 680.0)) * (float)M_PI) : 0.0f;
+    float aura_wave = (vs == 4 && v_lvl > 0.04f) ? fmodf(v_ph * 0.28f, 1.0f) : -1.0f;
 
     /* Friendly, expressive cat pupils (pulse slightly on bass hits & happy purrs!) */
     float pupil_open = clamp01((e->pupil - 0.175f) / 0.145f + v_beat * 0.24f * sens + purr * 0.16f);
@@ -1374,7 +1450,9 @@ static void render_cat_face_frame(Engine *e, double t) {
                     float nx_e = rx / ew;
                     if (fabsf(nx_e) < 1.18f && fabsf(ry) < 0.140f) {
                         float arch_x = clamp01(1.0f - nx_e * nx_e);
-                        float open_h = eh * powf(arch_x, (style == 3 || style == 5) ? 0.56f : 0.66f) * (1.0f - shut);
+                        float eye_shut = ((eye_side > 0.0f && e->wink_side == 1) || (eye_side < 0.0f && e->wink_side == 0))
+                                       ? fmaxf(shut, wink_amt) : shut;
+                        float open_h = eh * powf(arch_x, (style == 3 || style == 5) ? 0.56f : 0.66f) * (1.0f - eye_shut);
                         float lid_top = -open_h;
                         /* Gentle smiling lower lid curve (+ joyful '^ ^' crescent during purr & music peaks!) */
                         float smile_lift = happy * 0.052f * powf(arch_x, 0.78f);
@@ -1482,11 +1560,29 @@ static void render_cat_face_frame(Engine *e, double t) {
             if (sweep_sin > 0.0f && body_cov > 0.1f) {
                 l = clamp01(l + sweep_sin * expf(-fabsf(hx_p + 0.34f * hy_p - (sweep_age * 1.8f - 0.9f)) * 9.0f));
             }
-            /* Music-reactive neon halo hugging the cat silhouette on beats */
+            /* Music-reactive neon halo hugging the cat silhouette on beats + Soundwave Aura + Sparkles */
             if (beat_glow > 0.04f && d_total > -0.015f && d_total < 0.085f) {
                 float aura = expf(-powf((d_total - 0.014f) / 0.036f, 2.0f)) * beat_glow * 0.65f * (raw_py > 0.24f ? bust_fade : 1.0f);
                 if (aura > l) { l = aura; h = 0.14f; if (use_regions) region = 1; }
                 if (aura > alpha_cov) alpha_cov = aura;
+            }
+            if (aura_wave >= 0.0f && d_total > 0.0f && d_total < 0.34f) {
+                float r1 = aura_wave * 0.30f;
+                float r2 = fmodf(aura_wave + 0.5f, 1.0f) * 0.30f;
+                float ring_a = expf(-powf((d_total - r1) / 0.018f, 2.0f)) * (1.0f - aura_wave)
+                             + expf(-powf((d_total - r2) / 0.018f, 2.0f)) * (1.0f - fmodf(aura_wave + 0.5f, 1.0f));
+                float a_val = ring_a * clamp01((v_bass * 0.7f + v_beat * 0.6f + v_treb * 0.4f) * sens) * 0.72f;
+                if (a_val > l) { l = a_val; h = 0.22f; if (use_regions) region = 1; }
+                if (a_val > alpha_cov) alpha_cov = a_val;
+            }
+            if ((cfg->sparkles || (vs == 2 && v_treb > 0.28f)) && d_total > 0.02f && d_total < 0.26f) {
+                float sp_h = hash2((float)i * 0.73f + floorf((float)(t * 0.0045)), (float)j * 0.91f);
+                float sp_gate = (vs == 2 ? (0.988f - 0.022f * v_treb * sens) : (0.991f - 0.014f * v_treb * sens));
+                if (sp_h > sp_gate) {
+                    float sp_l = clamp01(0.55f + 0.45f * sinf((float)(t * 0.012) + sp_h * 90.0f)) * (0.45f + 0.55f * v_treb);
+                    if (sp_l > l) { l = sp_l; h = 0.08f; if (use_regions) region = 1; }
+                    if (sp_l > alpha_cov) alpha_cov = sp_l;
+                }
             }
             if (cfg->etch) l = clamp01((l - 0.23f) * 1.85f + grain * 0.08f);
             l *= 1.0f - 0.22f * e->studio_dark * (region == 1 ? 0.0f : 1.0f);
@@ -1507,6 +1603,299 @@ static void render_cat_face_frame(Engine *e, double t) {
             uint32_t *dst = row_dst_base + i * VE_GW;
             for (int y = 0; y < VE_GH; y++, dst += EYE_W) {
                 memcpy(dst, tile + y * VE_GW, VE_GW * sizeof(uint32_t));
+            }
+        }
+    }
+}
+
+static FILE *engine_open_utf8_rb(const char *path);
+
+static bool engine_safe_char_id(const char *id) {
+    if (!id || !id[0]) return false;
+    size_t n = 0;
+    for (const char *p = id; *p; p++, n++) {
+        if (n >= 48) return false;
+        unsigned char c = (unsigned char)*p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
+    }
+    return n > 0;
+}
+
+static void engine_sync_custom_char(Engine *e) {
+    if (!e->cfg.custom_char_id[0] || !e->cfg_dir[0]) return;
+    if (e->cchar.valid && strcmp(e->cchar.loaded_id, e->cfg.custom_char_id) == 0 && e->cchar.loaded_rev == e->cfg.custom_char_rev) {
+        return;
+    }
+    e->cchar.valid = false;
+    snprintf(e->cchar.loaded_id, sizeof(e->cchar.loaded_id), "%s", e->cfg.custom_char_id);
+    e->cchar.loaded_rev = e->cfg.custom_char_rev;
+    if (!engine_safe_char_id(e->cfg.custom_char_id)) return;
+
+    char path[1150];
+#ifdef _WIN32
+    snprintf(path, sizeof(path), "%s\\characters\\%s.vgch", e->cfg_dir, e->cfg.custom_char_id);
+#else
+    snprintf(path, sizeof(path), "%s/characters/%s.vgch", e->cfg_dir, e->cfg.custom_char_id);
+#endif
+    FILE *f = engine_open_utf8_rb(path);
+    if (!f) return;
+    uint8_t hdr[64];
+    if (fread(hdr, 1, 64, f) != 64 || memcmp(hdr, "VGCH", 4) != 0) { fclose(f); return; }
+    int w = (int)((uint16_t)hdr[4] | ((uint16_t)hdr[5] << 8));
+    int h = (int)((uint16_t)hdr[6] | ((uint16_t)hdr[7] << 8));
+    if (w < 32 || w > 256 || h < 32 || h > 256) { fclose(f); return; }
+    size_t need = (size_t)w * (size_t)h * 6u;
+    uint8_t *buf = (uint8_t *)malloc(need);
+    if (!buf) { fclose(f); return; }
+    if (fread(buf, 1, need, f) != need) { free(buf); fclose(f); return; }
+    fclose(f);
+
+    free(e->cchar.cells);
+    e->cchar.cells = buf;
+    e->cchar.w = w;
+    e->cchar.h = h;
+    e->cchar.color_mode = hdr[8];
+    e->cchar.eye_count = hdr[9] > 2 ? 2 : hdr[9];
+    e->cchar.eye_shape = hdr[10] > 4 ? 0 : hdr[10];
+    e->cchar.flags = hdr[11];
+    memcpy(&e->cchar.eye_x[0], hdr + 12, 4);
+    memcpy(&e->cchar.eye_y[0], hdr + 16, 4);
+    memcpy(&e->cchar.eye_x[1], hdr + 20, 4);
+    memcpy(&e->cchar.eye_y[1], hdr + 24, 4);
+    memcpy(&e->cchar.eye_w, hdr + 28, 4);
+    memcpy(&e->cchar.eye_h, hdr + 32, 4);
+    memcpy(&e->cchar.eye_tilt, hdr + 36, 4);
+    if (!(e->cchar.eye_w >= 0.03f && e->cchar.eye_w <= 0.30f)) e->cchar.eye_w = 0.112f;
+    if (!(e->cchar.eye_h >= 0.02f && e->cchar.eye_h <= 0.25f)) e->cchar.eye_h = 0.082f;
+    if (!(e->cchar.eye_tilt >= -0.45f && e->cchar.eye_tilt <= 0.45f)) e->cchar.eye_tilt = 0.10f;
+    e->cchar.valid = true;
+}
+
+static inline void cc_sample_cell(const CustomChar *cc, float u, float v, float *r, float *g, float *b, float *a, int *reg, float *lum) {
+    if (u < 0.0f || u >= 1.0f || v < 0.0f || v >= 1.0f) {
+        *r = *g = *b = *a = *lum = 0.0f; *reg = 0; return;
+    }
+    float fx = u * (float)(cc->w - 1);
+    float fy = v * (float)(cc->h - 1);
+    int x0 = (int)fx, y0 = (int)fy;
+    int x1 = x0 + 1 < cc->w ? x0 + 1 : cc->w - 1;
+    int y1 = y0 + 1 < cc->h ? y0 + 1 : cc->h - 1;
+    float tx = fx - (float)x0, ty = fy - (float)y0;
+    const uint8_t *p00 = cc->cells + ((size_t)y0 * (size_t)cc->w + (size_t)x0) * 6u;
+    const uint8_t *p10 = cc->cells + ((size_t)y0 * (size_t)cc->w + (size_t)x1) * 6u;
+    const uint8_t *p01 = cc->cells + ((size_t)y1 * (size_t)cc->w + (size_t)x0) * 6u;
+    const uint8_t *p11 = cc->cells + ((size_t)y1 * (size_t)cc->w + (size_t)x1) * 6u;
+    float w00 = (1.0f - tx) * (1.0f - ty), w10 = tx * (1.0f - ty), w01 = (1.0f - tx) * ty, w11 = tx * ty;
+    *r   = (p00[0]*w00 + p10[0]*w10 + p01[0]*w01 + p11[0]*w11);
+    *g   = (p00[1]*w00 + p10[1]*w10 + p01[1]*w01 + p11[1]*w11);
+    *b   = (p00[2]*w00 + p10[2]*w10 + p01[2]*w01 + p11[2]*w11);
+    *a   = (p00[3]*w00 + p10[3]*w10 + p01[3]*w01 + p11[3]*w11) * (1.0f / 255.0f);
+    *lum = (p00[5]*w00 + p10[5]*w10 + p01[5]*w01 + p11[5]*w11) * (1.0f / 255.0f);
+    int rx = (tx > 0.5f) ? x1 : x0, ry = (ty > 0.5f) ? y1 : y0;
+    int rg = cc->cells[((size_t)ry * (size_t)cc->w + (size_t)rx) * 6u + 4u];
+    *reg = (rg >= 0 && rg <= 2) ? rg : 0;
+}
+
+static void render_custom_char_frame(Engine *e, double t) {
+    const Config *cfg = &e->cfg;
+    const CustomChar *cc = &e->cchar;
+    bool use_regions = (cfg->variant > 0) || cfg->custom_palette;
+    float shut = clamp01(1.0f - (1.0f - blink_amount(e, t)) * (1.0f - e->lid));
+    float sens = cfg->music_sensitivity;
+    int vs = cfg->vibe_style;
+    float alert_k = (t < e->alert_until) ? clamp01((float)((e->alert_until - t) / 400.0)) : 0.0f;
+    float happy = clamp01(e->purr_amt + (e->vibe_lvl > 0.58f && vs != 3 ? (e->vibe_lvl - 0.58f) * 1.4f * fmaxf(0.0f, sinf(e->vibe_phase * 0.5f)) : 0.0f) + e->vibe_mid * (vs == 1 ? 0.25f : 0.0f));
+    float drowsy = (cfg->personality == 2 ? 0.30f : 0.0f) + (vs == 3 ? 0.22f * e->vibe_lvl : 0.0f);
+    float squint = clamp01((cfg->squint ? 0.36f : 0.0f) + happy * 0.34f + drowsy - alert_k * 0.35f);
+    float breath = 0.008f * sinf((float)(t * 0.0017)) + (vs == 2 ? 0.026f : 0.011f) * e->vibe_bass * sens;
+
+    float sway_mul = (vs == 1) ? 1.65f : ((vs == 2) ? 1.35f : ((vs == 3) ? 0.55f : ((vs == 4) ? 0.35f : 1.0f)));
+    float roll = e->yaw * 0.135f + 0.014f * sinf((float)(t * 0.00095))
+               + sinf(e->vibe_phase) * (0.115f * e->vibe_lvl + 0.095f * e->vibe_beat) * sens * sway_mul
+               + e->purr_amt * 0.065f * sinf((float)(t * 0.0046)) + e->idle_tilt;
+    float rcos = cosf(roll), rsin = sinf(roll);
+    float inv_sc = 1.0f / (1.0f + breath * 1.3f);
+
+    float hx_off = e->yaw * 0.120f + cosf(e->vibe_phase) * 0.035f * e->vibe_lvl * sens * sway_mul + e->purr_amt * 0.005f * sinf((float)(t * 0.048));
+    float hy_off = e->pitch * 0.090f + breath * 0.55f + e->bob_y + (vs == 3 ? 0.020f * sinf(e->vibe_phase * 0.6f) * e->vibe_lvl : 0.0f);
+    float gaze_x = e->yaw * 0.052f, gaze_y = e->pitch * 0.038f - e->bob_y * 0.16f;
+    float beat_glow = cfg->music_glow ? clamp01((e->vibe_beat * (vs == 2 ? 0.68f : 0.45f) + e->vibe_bass * 0.22f + e->vibe_treble * (vs == 2 || vs == 4 ? 0.34f : 0.12f)) * sens + e->purr_amt * 0.22f) : (e->purr_amt * 0.16f);
+    float wink_amt = (t < e->wink_until) ? sinf(clamp01((float)((e->wink_until - t) / 680.0)) * (float)M_PI) : 0.0f;
+
+    float p_open = clamp01((e->pupil - 0.175f) / 0.145f + e->vibe_beat * 0.24f * sens + e->purr_amt * 0.16f);
+    int es = cc->eye_shape;
+    float slit_w = (es == 0 || es == 4) ? mixf(0.050f, 0.072f, p_open) : (es == 1 ? mixf(0.018f, 0.056f, p_open) : (es == 3 ? mixf(0.022f, 0.052f, p_open) : mixf(0.026f, 0.058f, p_open)));
+    float slit_h = (es == 0 || es == 4) ? mixf(0.060f, 0.076f, p_open) : mixf(0.054f, 0.066f, p_open);
+    float slit_pw = (es == 0 || es == 4) ? 1.92f : (es == 1 ? mixf(0.68f, 1.85f, p_open) : mixf(1.15f, 1.85f, p_open));
+
+    float ring_age = (float)((t - e->ring_t) / 1180.0);
+    float ring_sin = (ring_age > 0.0f && ring_age < 1.0f) ? sinf(ring_age * (float)M_PI) : 0.0f;
+    float sweep_age = (float)((t - e->sweep_t) / 1300.0);
+    float sweep_sin = (sweep_age >= 0.0f && sweep_age < 1.0f) ? sinf(sweep_age * (float)M_PI) * 0.45f : 0.0f;
+    float halo_pulse = cfg->halo ? (0.16f + 0.08f * sinf((float)(t * 0.0022))) : 0.0f;
+    float orb_x = cfg->orbit ? 0.040f * cosf((float)(t * 0.0020)) : 0.0f;
+    float orb_y = cfg->orbit ? 0.030f * sinf((float)(t * 0.0020)) : 0.0f;
+    float lamp_x = e->studio_light * e->target_x * 0.35f, lamp_y = e->studio_light * e->target_y * 0.25f;
+
+    for (int j = 0; j < ROWS; j++) {
+        float raw_py = ((float)j + 0.5f) / (float)ROWS - 0.50f;
+        int row_off = j * COLS;
+        uint32_t *row_dst_base = e->eye_buf + (size_t)j * VE_GH * EYE_W;
+
+        for (int i = 0; i < COLS; i++) {
+            float raw_px = (((float)i + 0.5f) / (float)COLS - 0.50f) * 1.646f;
+            float grain = e->grid[row_off + i].grain;
+
+            float rx0 = (raw_px - hx_off) * inv_sc;
+            float ry0 = (raw_py - hy_off) * inv_sc;
+            float px = rx0 * rcos + ry0 * rsin;
+            float py = -rx0 * rsin + ry0 * rcos;
+
+            float su = px / 1.646f + 0.50f;
+            float sv = py + 0.50f;
+            float sr, sg, sb, sa, slum;
+            int sreg;
+            cc_sample_cell(cc, su, sv, &sr, &sg, &sb, &sa, &sreg, &slum);
+
+            float l = 0.0f, h = 0.25f, alpha_cov = sa;
+            int region = sreg;
+            bool use_orig_rgb = (cc->color_mode == 1) && (sa > 0.02f);
+
+            if (sa > 0.01f) {
+                float light_d = expf(-((px - lamp_x) * (px - lamp_x) + (py + 0.12f - lamp_y) * (py + 0.12f - lamp_y)) * 2.4f);
+                l = clamp01((slum * (0.86f + 0.22f * light_d) + 0.06f * grain) * sa);
+                h = clamp01(0.18f + 0.64f * (1.0f - slum));
+            }
+
+            /* Beat-synced silhouette neon aura around custom character edges */
+            if ((cc->flags & 2) && beat_glow > 0.04f && sa < 0.85f && su > 0.02f && su < 0.98f && sv > 0.02f && sv < 0.98f) {
+                float nr, ng, nb, na1, na2, na3, na4, nl; int nreg;
+                cc_sample_cell(cc, su + 0.022f, sv, &nr, &ng, &nb, &na1, &nreg, &nl);
+                cc_sample_cell(cc, su - 0.022f, sv, &nr, &ng, &nb, &na2, &nreg, &nl);
+                cc_sample_cell(cc, su, sv + 0.032f, &nr, &ng, &nb, &na3, &nreg, &nl);
+                cc_sample_cell(cc, su, sv - 0.032f, &nr, &ng, &nb, &na4, &nreg, &nl);
+                float nmax = fmaxf(fmaxf(na1, na2), fmaxf(na3, na4));
+                float edge = clamp01(nmax - sa);
+                if (edge > 0.05f) {
+                    float aura = edge * beat_glow * 0.72f;
+                    if (aura > l) { l = aura; h = 0.14f; if (use_regions) region = 1; use_orig_rgb = false; }
+                    if (aura > alpha_cov) alpha_cov = aura;
+                }
+            }
+
+            /* Optional animated whiskers */
+            if ((cc->flags & 1) && fabsf(px) > 0.095f && fabsf(px) < 0.66f && py > 0.06f && py < 0.32f) {
+                float ax_s = fabsf(px);
+                float wt = (ax_s - 0.095f) / 0.54f;
+                for (int w = 0; w < 3; w++) {
+                    float wy = 0.136f + (float)w * 0.020f + (-0.022f + (float)w * 0.034f) * wt
+                             + (0.024f + (float)w * 0.012f) * wt * wt
+                             + 0.005f * sinf((float)(t * 0.0022) + (float)w * 1.5f + (px > 0.0f ? 0.0f : 2.1f)) * wt;
+                    float wd = fabsf(py - wy), mlen = 0.90f - 0.08f * fabsf((float)w - 1.0f);
+                    if (wt < mlen && wd < 0.0065f) {
+                        float wh = (1.0f - wd / 0.0065f) * (1.0f - wt / mlen) * smoothf(wt / 0.08f);
+                        float wl = 0.50f + 0.48f * wh;
+                        if (wl > l) { l = wl; h = 0.06f; if (use_regions) region = 2; use_orig_rgb = false; }
+                        if (wh > alpha_cov) alpha_cov = wh;
+                    }
+                }
+            }
+
+            /* Placed Living Eyes (0, 1, or 2) with cursor gaze tracking, blinking & happy purr! */
+            for (int ek = 0; ek < cc->eye_count; ek++) {
+                float ex_l = px - cc->eye_x[ek];
+                float ey_l = py - cc->eye_y[ek];
+                float eside = (cc->eye_count == 2) ? (ek == 0 ? -1.0f : 1.0f) : 1.0f;
+                float tk = cc->eye_tilt;
+                float ts = tk * eside, tc = sqrtf(fmaxf(0.1f, 1.0f - tk * tk));
+                float erx = ex_l * tc + ey_l * ts, ery = -ex_l * ts + ey_l * tc;
+                float ew = cc->eye_w;
+                float eh = cc->eye_h * (1.0f - 0.34f * squint) * (1.0f + breath * 1.2f);
+                float nx_e = erx / ew;
+                if (fabsf(nx_e) < 1.16f && fabsf(ery) < eh * 1.65f + 0.03f) {
+                    float arch_x = clamp01(1.0f - nx_e * nx_e);
+                    float pow_k = (es == 0 || es == 4) ? 0.56f : (es == 3 ? 0.44f : 0.68f);
+                    float eye_shut = (cc->eye_count == 2 && ek == e->wink_side) ? fmaxf(shut, wink_amt) : shut;
+                    float open_h = eh * powf(arch_x, pow_k) * (1.0f - eye_shut);
+                    float l_top = -open_h;
+                    float l_bot = open_h * 0.90f - 0.006f * (1.0f - arch_x) - happy * (eh * 0.62f) * powf(arch_x, 0.78f);
+                    if (fabsf(nx_e) < 1.0f && ery >= l_top && ery <= l_bot && open_h > 0.002f) {
+                        if (use_regions) region = 1;
+                        use_orig_rgb = false;
+                        float gx = erx - gaze_x, gy = ery - gaze_y;
+                        float ir = hypotf(gx, gy), ia = atan2f(gy, gx);
+                        float i_fine = noise2(cosf(ia) * 32.0f + ir * 14.0f, sinf(ia) * 32.0f + ir * 14.0f);
+                        float spokes = 0.5f + 0.5f * sinf(34.0f * ia + 1.6f * sinf(ia * 7.0f) + ir * 22.0f);
+                        float v_ep = (ery - l_top) / (l_bot - l_top + 0.001f);
+                        float u_cast = 0.48f + 0.52f * smoothf(v_ep / 0.42f);
+                        float l_caust = expf(-powf((v_ep - 0.78f) / 0.24f, 2.0f)) * expf(-powf(gx / (ew * 0.68f), 2.0f)) * (0.38f + 0.18f * e->studio_dark + beat_glow * 0.42f);
+                        float limbal = smoothf((ir - ew * 0.72f) / 0.022f);
+                        l = clamp01(((0.38f + 0.26f * i_fine + 0.20f * spokes + 0.06f * grain) * u_cast + l_caust) * (1.0f - 0.52f * limbal));
+                        h = clamp01(0.16f + 0.44f * (1.0f - i_fine) + 0.28f * limbal - 0.36f * l_caust);
+                        if (es == 3) l = clamp01(l + expf(-fabsf(ir - ew * 0.45f) * 130.0f) * 0.45f);
+                        if (halo_pulse > 0.0f) l = clamp01(l + halo_pulse * expf(-fabsf(ir - ew * 0.56f) * 85.0f));
+                        if (ring_sin > 0.0f) { float rc = 1.0f - fabsf(ir - ring_age * 0.11f - 0.008f) / 0.010f; if (rc > 0.0f) l = clamp01(l + 0.45f * rc * ring_sin); }
+                        if (cfg->orbit) { float od = hypotf(gx - orb_x, gy - orb_y); l = clamp01(l + 0.80f * expf(-od * od * 4500.0f)); }
+                        float sw_s = slit_w * (ew / 0.112f), sh_s = slit_h * (eh / 0.082f);
+                        float p_d = sqrtf(powf(fabsf(gx) / fmaxf(0.008f, sw_s), slit_pw) + (gy / fmaxf(0.008f, sh_s)) * (gy / fmaxf(0.008f, sh_s)));
+                        if (p_d < 1.10f) {
+                            float p_cov = smoothf((p_d - 0.90f) / 0.20f);
+                            l = mixf(0.022f + (e->fog > 0.001f ? e->fog * 0.65f : 0.0f), l, p_cov);
+                            h = mixf(0.14f, h, p_cov);
+                        }
+                        float gl = expf(-((gx + ew*0.24f)*(gx + ew*0.24f) + (gy + eh*0.28f)*(gy + eh*0.28f)) * ((es==0||es==4) ? 1450.0f : 2400.0f));
+                        float gl2 = 0.72f * expf(-((gx - ew*0.24f)*(gx - ew*0.24f) + (gy - eh*0.28f)*(gy - eh*0.28f)) * 4600.0f);
+                        float gl3 = (es == 4) ? 0.65f * expf(-((gx + ew*0.05f)*(gx + ew*0.05f) + (gy - eh*0.40f)*(gy - eh*0.40f)) * 5500.0f) : 0.0f;
+                        l = clamp01(l + gl + gl2 + gl3);
+                        if (gl > 0.22f || gl2 > 0.22f || gl3 > 0.22f) h *= 0.10f;
+                        alpha_cov = 1.0f;
+                    } else if (ery < l_top) {
+                        float ex = fabsf(nx_e) > 1.0f ? ((fabsf(nx_e) - 1.0f) * ew) : 0.0f;
+                        float lid_d = 1.0f - smoothf(hypotf(ex, l_top - ery) / 0.013f);
+                        l *= 1.0f - 0.68f * lid_d;
+                    } else {
+                        float ex = fabsf(nx_e) > 1.0f ? ((fabsf(nx_e) - 1.0f) * ew) : 0.0f;
+                        float lid_d = 1.0f - smoothf(hypotf(ex, ery - l_bot) / 0.009f);
+                        l *= 1.0f - 0.30f * lid_d;
+                    }
+                }
+            }
+
+            if (sweep_sin > 0.0f && sa > 0.1f) {
+                l = clamp01(l + sweep_sin * expf(-fabsf(px + 0.34f * py - (sweep_age * 1.8f - 0.9f)) * 9.0f));
+            }
+            if (cfg->etch && l > 0.0f) l = clamp01((l - 0.23f) * 1.85f + grain * 0.08f);
+            l *= 1.0f - 0.22f * e->studio_dark * (region == 1 ? 0.0f : 1.0f);
+            l = clamp01(l);
+
+            e->cell_alpha[row_off + i] = (uint8_t)lrintf(clamp01(alpha_cov * 1.12f) * 255.0f);
+
+            int ch = (int)lrintf(l * 13.0f + grain * 3.0f + (l > 0.55f ? 2.0f : 0.0f));
+            if (ch < 0) ch = 0;
+            if (ch >= VE_NUM_CHARS) ch = VE_NUM_CHARS - 1;
+
+            uint32_t *dst = row_dst_base + i * VE_GW;
+            if (use_orig_rgb && l > 0.005f) {
+                const uint8_t *mask = VE_CHAR_MASKS[ch];
+                for (int y = 0; y < VE_GH; y++, dst += EYE_W) {
+                    for (int x = 0; x < VE_GW; x++) {
+                        float ink = l * (0.14f + 0.86f * ((float)mask[y * VE_GW + x] / 255.0f));
+                        float r = (float)cfg->bg_r + ink * sr * 1.15f;
+                        float g = (float)cfg->bg_g + ink * sg * 1.15f;
+                        float b = (float)cfg->bg_b + ink * sb * 1.15f;
+                        apply_color_filters(cfg, ink, &r, &g, &b);
+                        dst[x] = (0xFFu << 24) | ((uint32_t)(uint8_t)r << 16) | ((uint32_t)(uint8_t)g << 8) | (uint32_t)(uint8_t)b;
+                    }
+                }
+            } else {
+                int hi = (int)lrintf(clamp01(h) * (HUES - 1));
+                int li = (int)lrintf(l * (LEVELS - 1));
+                int eff_reg = use_regions ? region : 0;
+                size_t tidx = (size_t)(((eff_reg * VE_NUM_CHARS + ch) * HUES + hi) * LEVELS + li);
+                const uint32_t *tile = e->tiles + tidx * TILE_STRIDE;
+                for (int y = 0; y < VE_GH; y++, dst += EYE_W) {
+                    memcpy(dst, tile + y * VE_GW, VE_GW * sizeof(uint32_t));
+                }
             }
         }
     }
@@ -1570,11 +1959,12 @@ static void render_eye_frame(Engine *e, double t) {
     float goal_y = e->target_y * (1.0f - e->fog) + max_idle * (e->fix_y + 0.007f * sinf((float)(t * 0.00079)));
 
     float dist = hypotf(goal_x - e->yaw, goal_y - e->pitch);
-    float speed = 22.0f + 18.0f * smoothf(dist / 0.38f);
+    float pers_spd = (cfg->personality == 3) ? 1.50f : ((cfg->personality == 1) ? 1.22f : ((cfg->personality == 4 || cfg->personality == 2) ? 0.68f : 1.0f));
+    float speed = (22.0f + 18.0f * smoothf(dist / 0.38f)) * pers_spd;
     spring_step(&e->yaw, &e->vy, goal_x, speed, dt);
     spring_step(&e->pitch, &e->vp, goal_y, speed, dt);
 
-    float relaxed = 0.191f + 0.005f * sinf((float)(t * 0.00125));
+    float relaxed = (cfg->personality == 3 ? 0.168f : (cfg->personality == 1 ? 0.215f : 0.191f)) + 0.005f * sinf((float)(t * 0.00125));
     double pulse_age = t - e->shock;
     float swell = smoothf((float)((pulse_age - 55.0) / 295.0));
     float rel_amt = expf(-(float)(t > e->end_dilation ? (t - e->end_dilation) : 0.0) / 320.0f);
@@ -1590,50 +1980,77 @@ static void render_eye_frame(Engine *e, double t) {
     e->light_x = mixf(e->light_x, e->yaw, 1.0f - expf(-dt * 19.0f));
     e->light_y = mixf(e->light_y, e->pitch, 1.0f - expf(-dt * 19.0f));
 
-    /* Update Music Vibe & Living Companion Animation Physics */
-    float raw_lvl = 0.0f, raw_bass = 0.0f, raw_beat = 0.0f, raw_phase = e->vibe_phase;
+    /* Update Music Vibe (3-Band + BPM Groove) & Living Companion Animation Physics */
+    float raw_lvl = 0.0f, raw_bass = 0.0f, raw_mid = 0.0f, raw_treb = 0.0f, raw_beat = 0.0f, raw_phase = e->vibe_phase;
     if (t < e->beat_test_until) {
-        /* Built-in 124 BPM demo beat groove */
+        /* Built-in 124 BPM 3-band demo groove (kick + melody + hi-hat) */
         float bp = fmodf((float)(t * 0.002067), 1.0f);
+        float hp = fmodf((float)(t * 0.004134 + 0.5), 1.0f);
         raw_beat = expf(-bp * 6.5f);
-        raw_bass = 0.45f + 0.55f * raw_beat;
-        raw_lvl = 0.60f + 0.35f * sinf((float)(t * 0.0065)) * 0.5f + 0.30f * raw_beat;
+        raw_bass = 0.40f + 0.60f * raw_beat;
+        raw_mid  = 0.45f + 0.35f * sinf((float)(t * 0.0052));
+        raw_treb = 0.25f + 0.65f * expf(-hp * 10.0f);
+        raw_lvl  = 0.58f + 0.18f * sinf((float)(t * 0.0065)) + 0.26f * raw_beat;
         raw_phase += dt * 4.2f;
     } else if (cfg->music_reactive) {
-        raw_lvl = g_audio_vibe.level;
+        raw_lvl  = g_audio_vibe.level;
         raw_bass = g_audio_vibe.bass;
+        raw_mid  = g_audio_vibe.mid;
+        raw_treb = g_audio_vibe.treble;
         raw_beat = g_audio_vibe.beat;
         raw_phase = g_audio_vibe.phase;
     }
     float v_blend = 1.0f - expf(-dt * 18.0f);
-    e->vibe_lvl += (raw_lvl - e->vibe_lvl) * v_blend;
-    e->vibe_bass += (raw_bass - e->vibe_bass) * v_blend;
-    e->vibe_beat += (raw_beat - e->vibe_beat) * (1.0f - expf(-dt * 24.0f));
-    e->vibe_phase = raw_phase;
+    e->vibe_lvl    += (raw_lvl  - e->vibe_lvl)    * v_blend;
+    e->vibe_bass   += (raw_bass - e->vibe_bass)   * v_blend;
+    e->vibe_mid    += (raw_mid  - e->vibe_mid)    * v_blend;
+    e->vibe_treble += (raw_treb - e->vibe_treble) * v_blend;
+    e->vibe_beat   += (raw_beat - e->vibe_beat)   * (1.0f - expf(-dt * 24.0f));
+    e->vibe_phase   = raw_phase;
 
-    /* Springy musical head-bob driven by bass & kick beats */
-    float bob_target = (e->vibe_beat * 0.056f + e->vibe_bass * 0.024f) * cfg->music_sensitivity;
-    spring_step(&e->bob_y, &e->bob_vy, bob_target, 28.0f, dt);
+    /* Springy musical head-bob scaled by vibe_style */
+    float bob_mul = (cfg->vibe_style == 2) ? 1.50f : ((cfg->vibe_style == 3) ? 0.40f : ((cfg->vibe_style == 4) ? 0.55f : 1.0f));
+    float bob_target = (e->vibe_beat * 0.062f + e->vibe_bass * 0.026f) * cfg->music_sensitivity * bob_mul;
+    spring_step(&e->bob_y, &e->bob_vy, bob_target, (cfg->vibe_style == 2 ? 34.0f : 28.0f), dt);
 
-    /* Happy purr envelope + cute living idle quirks */
+    /* Happy purr envelope + personality-driven living idle quirks */
     float purr_goal = (t < e->purr_until) ? 1.0f : 0.0f;
     e->purr_amt += (purr_goal - e->purr_amt) * (1.0f - expf(-dt * 7.5f));
     if (cfg->idle_life && t >= e->next_idle_life) {
-        e->next_idle_life = t + 9000.0 + (double)frand(e) * 11000.0;
+        double base_wait = (cfg->personality == 1) ? 4500.0 : ((cfg->personality == 4 || cfg->personality == 2) ? 11500.0 : 8000.0);
+        e->next_idle_life = t + base_wait + (double)frand(e) * base_wait;
         float roll_r = frand(e);
-        if (roll_r < 0.35f && e->vibe_lvl < 0.1f) {
-            e->purr_until = t + 1650.0; /* brief contented purr */
-        } else if (roll_r < 0.70f) {
-            e->idle_tilt_goal = (frand(e) - 0.5f) * 0.16f; /* curious head tilt */
+        if (cfg->personality == 1) {
+            /* Playful: winks, bounces, curious head tilts! */
+            if (roll_r < 0.30f) { e->wink_until = t + 650.0; e->wink_side = (frand(e) > 0.5f) ? 1 : 0; e->idle_tilt_goal = (e->wink_side ? 0.14f : -0.14f); }
+            else if (roll_r < 0.55f && e->vibe_lvl < 0.15f) { e->bob_vy = -0.68f; e->purr_until = t + 1400.0; }
+            else { e->idle_tilt_goal = (frand(e) - 0.5f) * 0.22f; }
+        } else if (cfg->personality == 2) {
+            /* Sleepy: contented purrs & gentle slow tilts */
+            if (roll_r < 0.55f) e->purr_until = t + 2100.0;
+            else e->idle_tilt_goal = (frand(e) - 0.5f) * 0.12f;
+        } else if (cfg->personality == 3) {
+            /* Hunter: sharp micro-tilts & alert perks */
+            if (roll_r < 0.45f) { e->alert_until = t + 1100.0; e->idle_tilt_goal = (frand(e) - 0.5f) * 0.14f; }
+            else { e->idle_tilt_goal = 0.0f; trigger_blink(e, t, true); }
         } else {
-            e->idle_tilt_goal = 0.0f;
-            trigger_blink(e, t, true); /* cute quick blink */
+            /* Cozy / Zen */
+            if (roll_r < 0.35f && e->vibe_lvl < 0.1f) e->purr_until = t + 1650.0;
+            else if (roll_r < 0.70f) e->idle_tilt_goal = (frand(e) - 0.5f) * 0.16f;
+            else { e->idle_tilt_goal = 0.0f; trigger_blink(e, t, true); }
         }
     }
     if (!cfg->idle_life) e->idle_tilt_goal = 0.0f;
     e->idle_tilt += (e->idle_tilt_goal - e->idle_tilt) * (1.0f - expf(-dt * 3.5f));
 
-    /* Cat-only desktop companion renderer */
+    /* Cat-only or Custom Character desktop companion renderer */
+    if (cfg->cat_style < 0 && cfg->custom_char_id[0]) {
+        engine_sync_custom_char(e);
+        if (e->cchar.valid) {
+            render_custom_char_frame(e, t);
+            return;
+        }
+    }
     render_cat_face_frame(e, t);
     return;
 
@@ -1959,8 +2376,11 @@ static void set_default_config(Config *c) {
     c->variant = 10;
     c->cat_style = 0;
     c->bg_r = 6; c->bg_g = 7; c->bg_b = 11;
+    c->bg_preset = 0;
     c->bg_image_enabled = false;
     c->bg_image_screen = false;
+    c->bg_image_fit = 0;
+    c->bg_image_blur = 0;
     c->bg_image_dim = 0.35f;
     c->bg_image_rev = 0;
     c->zoom = 1.0f;
@@ -2056,11 +2476,18 @@ static void load_config_file(const char *path, Config *c) {
     set_default_config(&n);
     n.cat_mode = true;
 
-    char cs_str[24] = {0};
+    char cs_str[80] = {0};
     json_str(buf, "cat_style", cs_str, sizeof(cs_str));
-    for (int i = 0; i < NUM_CAT_STYLES; i++) {
-        if (strcmp(cs_str, CAT_STYLE_NAMES[i]) == 0) { n.cat_style = i; break; }
+    if (strncmp(cs_str, "custom:", 7) == 0 && cs_str[7] != '\0') {
+        n.cat_style = -1;
+        snprintf(n.custom_char_id, sizeof(n.custom_char_id), "%.63s", cs_str + 7);
+    } else {
+        n.custom_char_id[0] = '\0';
+        for (int i = 0; i < NUM_CAT_STYLES; i++) {
+            if (strcmp(cs_str, CAT_STYLE_NAMES[i]) == 0) { n.cat_style = i; break; }
+        }
     }
+    n.custom_char_rev = (int)json_float(buf, "custom_char_rev", 0.0f);
 
     char eye_str[32] = {0};
     json_str(buf, "eye", eye_str, sizeof(eye_str));
@@ -2072,11 +2499,42 @@ static void load_config_file(const char *path, Config *c) {
     n.music_sensitivity = clampf(json_float(buf, "music_sensitivity", 1.25f), 0.2f, 2.5f);
     n.music_glow = json_bool(buf, "music_glow", true);
     n.idle_life = json_bool(buf, "idle_life", true);
+    {
+        char vs_str[24] = {0}, ps_str[24] = {0};
+        json_str(buf, "vibe_style", vs_str, sizeof(vs_str));
+        if (strcmp(vs_str, "groove") == 0) n.vibe_style = 1;
+        else if (strcmp(vs_str, "rave") == 0) n.vibe_style = 2;
+        else if (strcmp(vs_str, "lofi") == 0) n.vibe_style = 3;
+        else if (strcmp(vs_str, "aura") == 0) n.vibe_style = 4;
+        else n.vibe_style = 0;
+        json_str(buf, "personality", ps_str, sizeof(ps_str));
+        if (strcmp(ps_str, "playful") == 0) n.personality = 1;
+        else if (strcmp(ps_str, "sleepy") == 0) n.personality = 2;
+        else if (strcmp(ps_str, "hunter") == 0) n.personality = 3;
+        else if (strcmp(ps_str, "zen") == 0) n.personality = 4;
+        else n.personality = 0;
+    }
 
     char hex[16] = {0};
     float rgb[3];
     json_str(buf, "background", hex, sizeof(hex));
     if (parse_hex(hex, rgb)) { n.bg_r = (uint8_t)rgb[0]; n.bg_g = (uint8_t)rgb[1]; n.bg_b = (uint8_t)rgb[2]; }
+
+    {
+        char bp_str[24] = {0}, fit_str[24] = {0};
+        json_str(buf, "bg_preset", bp_str, sizeof(bp_str));
+        if (strcmp(bp_str, "vignette") == 0) n.bg_preset = 1;
+        else if (strcmp(bp_str, "aurora") == 0) n.bg_preset = 2;
+        else if (strcmp(bp_str, "grid") == 0) n.bg_preset = 3;
+        else if (strcmp(bp_str, "stars") == 0) n.bg_preset = 4;
+        else if (strcmp(bp_str, "ember") == 0) n.bg_preset = 5;
+        else n.bg_preset = 0;
+        json_str(buf, "bg_image_fit", fit_str, sizeof(fit_str));
+        if (strcmp(fit_str, "contain") == 0) n.bg_image_fit = 1;
+        else if (strcmp(fit_str, "center") == 0) n.bg_image_fit = 2;
+        else n.bg_image_fit = 0;
+        n.bg_image_blur = (int)clampf(json_float(buf, "bg_image_blur", 0.0f), 0.0f, 12.0f);
+    }
 
     n.bg_image_enabled = json_bool(buf, "bg_image_enabled", false);
     char blend_str[24] = {0};
@@ -2113,6 +2571,7 @@ static void load_config_file(const char *path, Config *c) {
         n.halo = json_bool(ef, "halo", false);
         n.cloudy = json_bool(ef, "cloudy", false);
         n.sleep_mode = json_bool(ef, "sleep", false);
+        n.sparkles = json_bool(ef, "sparkles", false);
     }
 
     const char *ae = find_json_key(buf, "auto_events");
@@ -2216,6 +2675,7 @@ static void engine_free(Engine *e) {
     free(e->pigment);
     free(e->bg_raw_rgb);
     free(e->bg_scaled);
+    free(e->cchar.cells);
 }
 
 static void engine_set_cfg_dir_from_path(Engine *e, const char *cfg_path) {
@@ -2243,8 +2703,142 @@ static FILE *engine_open_utf8_rb(const char *path) {
 #endif
 }
 
+static void engine_box_blur_bg(uint32_t *buf, int w, int h, int radius) {
+    if (radius <= 0 || w < 4 || h < 4) return;
+    if (radius > 12) radius = 12;
+    uint32_t *tmp = (uint32_t *)malloc((size_t)w * (size_t)h * sizeof(uint32_t));
+    if (!tmp) return;
+    int diam = radius * 2 + 1;
+    /* Two separable passes (horizontal + vertical) for smooth bokeh blur */
+    for (int pass = 0; pass < 2; pass++) {
+        for (int y = 0; y < h; y++) {
+            const uint32_t *src = buf + (size_t)y * w;
+            uint32_t *dst = tmp + (size_t)y * w;
+            uint32_t sr = 0, sg = 0, sb = 0;
+            for (int k = -radius; k <= radius; k++) {
+                int cx = k < 0 ? 0 : (k >= w ? w - 1 : k);
+                uint32_t p = src[cx];
+                sr += (p >> 16) & 255u; sg += (p >> 8) & 255u; sb += p & 255u;
+            }
+            for (int x = 0; x < w; x++) {
+                dst[x] = (0xFFu << 24) | ((sr / (uint32_t)diam) << 16) | ((sg / (uint32_t)diam) << 8) | (sb / (uint32_t)diam);
+                int lx = x - radius; if (lx < 0) lx = 0;
+                int rx = x + radius + 1; if (rx >= w) rx = w - 1;
+                uint32_t pl = src[lx], pr = src[rx];
+                sr = sr + ((pr >> 16) & 255u) - ((pl >> 16) & 255u);
+                sg = sg + ((pr >> 8) & 255u) - ((pl >> 8) & 255u);
+                sb = sb + (pr & 255u) - (pl & 255u);
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            uint32_t sr = 0, sg = 0, sb = 0;
+            for (int k = -radius; k <= radius; k++) {
+                int cy = k < 0 ? 0 : (k >= h ? h - 1 : k);
+                uint32_t p = tmp[(size_t)cy * w + x];
+                sr += (p >> 16) & 255u; sg += (p >> 8) & 255u; sb += p & 255u;
+            }
+            for (int y = 0; y < h; y++) {
+                buf[(size_t)y * w + x] = (0xFFu << 24) | ((sr / (uint32_t)diam) << 16) | ((sg / (uint32_t)diam) << 8) | (sb / (uint32_t)diam);
+                int ty = y - radius; if (ty < 0) ty = 0;
+                int by = y + radius + 1; if (by >= h) by = h - 1;
+                uint32_t pt = tmp[(size_t)ty * w + x], pb = tmp[(size_t)by * w + x];
+                sr = sr + ((pb >> 16) & 255u) - ((pt >> 16) & 255u);
+                sg = sg + ((pb >> 8) & 255u) - ((pt >> 8) & 255u);
+                sb = sb + (pb & 255u) - (pt & 255u);
+            }
+        }
+    }
+    free(tmp);
+}
+
+static void engine_render_ambient_bg(Engine *e, int sw, int sh) {
+    if (e->bg_scaled && !e->bg_scaled_is_photo &&
+        e->bg_scaled_w == sw && e->bg_scaled_h == sh &&
+        e->bg_scaled_preset == e->cfg.bg_preset &&
+        e->bg_scaled_var == e->cfg.variant &&
+        e->bg_scaled_r == e->cfg.bg_r && e->bg_scaled_g == e->cfg.bg_g && e->bg_scaled_b == e->cfg.bg_b) {
+        return;
+    }
+    free(e->bg_scaled);
+    e->bg_scaled = (uint32_t *)malloc((size_t)sw * (size_t)sh * sizeof(uint32_t));
+    if (!e->bg_scaled) return;
+    e->bg_scaled_w = sw; e->bg_scaled_h = sh;
+    e->bg_scaled_preset = e->cfg.bg_preset;
+    e->bg_scaled_var = e->cfg.variant;
+    e->bg_scaled_r = e->cfg.bg_r; e->bg_scaled_g = e->cfg.bg_g; e->bg_scaled_b = e->cfg.bg_b;
+    e->bg_scaled_is_photo = false;
+
+    /* Theme accent color for ambient presets */
+    int v = e->cfg.variant;
+    if (v < 0 || v >= NUM_EYES) v = 10;
+    float ar = (v == 0) ? 224.0f : INKS[v][1][0][0];
+    float ag = (v == 0) ? 72.0f  : INKS[v][1][0][1];
+    float ab = (v == 0) ? 90.0f  : INKS[v][1][0][2];
+    float br = (float)e->cfg.bg_r, bg = (float)e->cfg.bg_g, bb = (float)e->cfg.bg_b;
+    int preset = e->cfg.bg_preset;
+
+    for (int y = 0; y < sh; y++) {
+        float ny = ((float)y + 0.5f) / (float)sh;
+        float dy = (ny - 0.5f) * 2.0f;
+        uint32_t *row = e->bg_scaled + (size_t)y * sw;
+        for (int x = 0; x < sw; x++) {
+            float nx = ((float)x + 0.5f) / (float)sw;
+            float dx = (nx - 0.5f) * 2.0f;
+            float r = br, g = bg, b = bb;
+            if (preset == 1) { /* Midnight Studio Vignette */
+                float d2 = dx * dx * 0.72f + dy * dy;
+                float spot = expf(-d2 * 1.45f);
+                r = br + (ar * 0.14f + 16.0f) * spot;
+                g = bg + (ag * 0.14f + 18.0f) * spot;
+                b = bb + (ab * 0.14f + 26.0f) * spot;
+            } else if (preset == 2) { /* Aurora Gradient */
+                float w1 = expf(-((nx - 0.25f) * (nx - 0.25f) * 3.8f + (ny - 0.22f) * (ny - 0.22f) * 5.2f));
+                float w2 = expf(-((nx - 0.78f) * (nx - 0.78f) * 3.2f + (ny - 0.78f) * (ny - 0.78f) * 4.5f));
+                r = br * 0.8f + ar * 0.24f * w1 + (ab * 0.16f + 18.0f) * w2;
+                g = bg * 0.8f + ag * 0.24f * w1 + (ar * 0.10f + 14.0f) * w2;
+                b = bb * 0.8f + ab * 0.24f * w1 + (ag * 0.20f + 36.0f) * w2;
+            } else if (preset == 3) { /* Synth Grid */
+                float spot = expf(-(dx * dx * 0.6f + dy * dy) * 1.1f);
+                int gx = x % 44, gy = y % 44;
+                float line = (gx == 0 || gy == 0) ? 1.0f : 0.0f;
+                float dot  = (gx <= 1 && gy <= 1) ? 1.0f : 0.0f;
+                float k = (line * 0.085f + dot * 0.14f) * (0.35f + 0.65f * spot);
+                r = br + ar * k; g = bg + ag * k; b = bb + ab * k;
+            } else if (preset == 4) { /* Deep Space Starfield */
+                float glow = expf(-((nx - 0.5f)*(nx - 0.5f)*2.4f + (ny - 0.5f)*(ny - 0.5f)*3.0f));
+                r = br + 8.0f * glow + ar * 0.05f * glow;
+                g = bg + 10.0f * glow + ag * 0.05f * glow;
+                b = bb + 22.0f * glow + ab * 0.08f * glow;
+                uint32_t h = (uint32_t)(x * 374761393u + y * 668265263u);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                h ^= (h >> 16);
+                if ((h & 4095u) == 0u) {
+                    float sb = 135.0f + (float)((h >> 12) & 127u);
+                    r = sb * 0.88f + ar * 0.12f; g = sb * 0.92f + ag * 0.08f; b = sb;
+                } else if ((h & 1023u) == 1u) {
+                    r += 48.0f; g += 52.0f; b += 66.0f;
+                }
+            } else if (preset == 5) { /* Warm Ember Horizon */
+                float hor = expf(-powf((ny - 0.88f) / 0.36f, 2.0f));
+                float mid = expf(-powf(dx / 1.15f, 2.0f));
+                float e_k = hor * (0.45f + 0.55f * mid);
+                r = br + (74.0f + ar * 0.18f) * e_k;
+                g = bg + (28.0f + ag * 0.12f) * e_k;
+                b = bb + (14.0f + ab * 0.06f) * e_k;
+            }
+            uint32_t ur = (uint32_t)clampf(r, 0.0f, 255.0f);
+            uint32_t ug = (uint32_t)clampf(g, 0.0f, 255.0f);
+            uint32_t ub = (uint32_t)clampf(b, 0.0f, 255.0f);
+            row[x] = (0xFFu << 24) | (ur << 16) | (ug << 8) | ub;
+        }
+    }
+}
+
 static void engine_sync_bg_image(Engine *e, int sw, int sh) {
-    if (!e->cfg.bg_image_enabled) return;
+    if (!e->cfg.bg_image_enabled) {
+        if (e->cfg.bg_preset > 0) engine_render_ambient_bg(e, sw, sh);
+        return;
+    }
     if (e->cfg_dir[0] == '\0') return;
 
     /* Reload raw image if revision changed or not yet loaded */
@@ -2284,7 +2878,10 @@ static void engine_sync_bg_image(Engine *e, int sw, int sh) {
     }
 
     if (!e->bg_raw_rgb) return;
-    if (e->bg_scaled && e->bg_scaled_w == sw && e->bg_scaled_h == sh &&
+    if (e->bg_scaled && e->bg_scaled_is_photo &&
+        e->bg_scaled_w == sw && e->bg_scaled_h == sh &&
+        e->bg_scaled_fit == e->cfg.bg_image_fit &&
+        e->bg_scaled_blur == e->cfg.bg_image_blur &&
         fabsf(e->bg_scaled_dim - e->cfg.bg_image_dim) < 0.002f) {
         return;
     }
@@ -2295,35 +2892,47 @@ static void engine_sync_bg_image(Engine *e, int sw, int sh) {
     e->bg_scaled_w = sw;
     e->bg_scaled_h = sh;
     e->bg_scaled_dim = e->cfg.bg_image_dim;
+    e->bg_scaled_fit = e->cfg.bg_image_fit;
+    e->bg_scaled_blur = e->cfg.bg_image_blur;
+    e->bg_scaled_is_photo = true;
 
-    /* Aspect-cover scale bg_raw_rgb -> bg_scaled with pre-applied dim factor */
+    /* Scale bg_raw_rgb -> bg_scaled supporting Cover (0), Contain (1), and Center (2) */
     float sc_x = (float)sw / (float)e->bg_raw_w;
     float sc_y = (float)sh / (float)e->bg_raw_h;
-    float sc = sc_x > sc_y ? sc_x : sc_y;
+    float sc = (e->cfg.bg_image_fit == 1) ? (sc_x < sc_y ? sc_x : sc_y)
+             : ((e->cfg.bg_image_fit == 2) ? 1.0f : (sc_x > sc_y ? sc_x : sc_y));
     float crop_w = (float)sw / sc;
     float crop_h = (float)sh / sc;
     float off_x = ((float)e->bg_raw_w - crop_w) * 0.5f;
     float off_y = ((float)e->bg_raw_h - crop_h) * 0.5f;
     float dim = 1.0f - clampf(e->cfg.bg_image_dim, 0.0f, 0.85f);
+    uint32_t pad_px = (0xFFu << 24) | ((uint32_t)e->cfg.bg_r << 16) | ((uint32_t)e->cfg.bg_g << 8) | (uint32_t)e->cfg.bg_b;
 
     for (int y = 0; y < sh; y++) {
         float sy = off_y + ((float)y + 0.5f) / sc;
-        int iy = (int)sy;
-        if (iy < 0) iy = 0;
-        if (iy >= e->bg_raw_h) iy = e->bg_raw_h - 1;
-        const uint8_t *srow = e->bg_raw_rgb + (size_t)iy * (size_t)e->bg_raw_w * 3u;
+        int iy = (int)floorf(sy);
         uint32_t *drow = e->bg_scaled + (size_t)y * (size_t)sw;
+        if (iy < 0 || iy >= e->bg_raw_h) {
+            for (int x = 0; x < sw; x++) drow[x] = pad_px;
+            continue;
+        }
+        const uint8_t *srow = e->bg_raw_rgb + (size_t)iy * (size_t)e->bg_raw_w * 3u;
         for (int x = 0; x < sw; x++) {
             float sx = off_x + ((float)x + 0.5f) / sc;
-            int ix = (int)sx;
-            if (ix < 0) ix = 0;
-            if (ix >= e->bg_raw_w) ix = e->bg_raw_w - 1;
+            int ix = (int)floorf(sx);
+            if (ix < 0 || ix >= e->bg_raw_w) {
+                drow[x] = pad_px;
+                continue;
+            }
             const uint8_t *p = srow + (size_t)ix * 3u;
             uint32_t r = (uint32_t)((float)p[0] * dim);
             uint32_t g = (uint32_t)((float)p[1] * dim);
             uint32_t b = (uint32_t)((float)p[2] * dim);
             drow[x] = (0xFFu << 24) | (r << 16) | (g << 8) | b;
         }
+    }
+    if (e->cfg.bg_image_blur > 0) {
+        engine_box_blur_bg(e->bg_scaled, sw, sh, e->cfg.bg_image_blur);
     }
 }
 
@@ -2372,10 +2981,11 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
     uint32_t bg_px = (0xFFu << 24) | ((uint32_t)e->cfg.bg_r << 16)
                    | ((uint32_t)e->cfg.bg_g << 8) | (uint32_t)e->cfg.bg_b;
 
-    if (e->cfg.bg_image_enabled) {
+    bool has_backdrop = e->cfg.bg_image_enabled || (e->cfg.bg_preset > 0);
+    if (has_backdrop) {
         engine_sync_bg_image(e, sw, sh);
     }
-    const uint32_t *bg_img = (e->cfg.bg_image_enabled && e->bg_scaled &&
+    const uint32_t *bg_img = (has_backdrop && e->bg_scaled &&
                               e->bg_scaled_w == sw && e->bg_scaled_h == sh)
                            ? e->bg_scaled : NULL;
 
@@ -2419,9 +3029,9 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
     }
 
     if (bg_img) {
-        /* Composite eye/cat ON TOP of background image! */
+        /* Composite companion ON TOP of background image or ambient backdrop! */
         uint32_t op256 = (uint32_t)lrintf(clampf(e->cfg.opacity, 0.1f, 1.0f) * 256.0f);
-        bool is_screen = e->cfg.bg_image_screen;
+        bool is_screen = e->cfg.bg_image_enabled && e->cfg.bg_image_screen;
         int br = (int)e->cfg.bg_r, bgc = (int)e->cfg.bg_g, bb = (int)e->cfg.bg_b;
         for (int y = y0; y < y1; y++) {
             uint32_t *row = dst + (size_t)y * sw;

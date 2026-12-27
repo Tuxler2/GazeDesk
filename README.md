@@ -4,15 +4,16 @@
 
 # GazeDesk
 
-**A lightweight, music-reactive animated cat companion that lives on your desktop wallpaper.**
+**A lightweight, music-reactive ASCII companion and live desktop wallpaper studio — compiled to a single standalone C11 binary for Windows and Linux.**
 
 [![Release](https://img.shields.io/github/v/release/Tuxler2/GazeDesk?style=flat-square&color=38bdf8)](https://github.com/Tuxler2/GazeDesk/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/Tuxler2/GazeDesk/total?style=flat-square&color=22c55e)](https://github.com/Tuxler2/GazeDesk/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/Tuxler2/GazeDesk/ci.yml?style=flat-square&label=build)](https://github.com/Tuxler2/GazeDesk/actions)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux-a855f7?style=flat-square)](#installation)
-[![Engine](https://img.shields.io/badge/engine-native%20C11-64748b?style=flat-square)](#architecture)
-[![License](https://img.shields.io/badge/license-MIT-64748b?style=flat-square)](LICENSE)
+[![Engine](https://img.shields.io/badge/engine-native%20C11-64748b?style=flat-square)](docs/ARCHITECTURE.md)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue?style=flat-square)](LICENSE)
 
-[Download](https://github.com/Tuxler2/GazeDesk/releases/latest) · [Features](#features) · [Installation](#installation) · [Architecture](#architecture) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Download](https://github.com/Tuxler2/GazeDesk/releases/latest) · [Features](#features) · [Installation](#installation) · [Architecture & Modding](docs/ARCHITECTURE.md) · [HTTP API](docs/API.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 <img src="assets/preview-studio.png" alt="GazeDesk Studio" width="100%" />
 
@@ -22,81 +23,141 @@
 
 ## Overview
 
-GazeDesk renders a living ASCII-art cat as your desktop wallpaper. It follows your cursor, reacts to whatever audio your system is playing, and can float over any photo you choose. It ships as a single native executable with no installer, runtime or dependencies, and keeps itself up to date.
+GazeDesk renders a living, procedural ASCII-art companion directly on your desktop wallpaper layer. It tracks your cursor, reacts in real time to system audio (bass, mid, treble, and automatic BPM lock), lets you design or import your own custom characters with living animated eyes, and floats cleanly over built-in ambient scenes or custom wallpaper photos.
+
+Everything compiles into **one zero-dependency executable** (~680 KB on Windows, ~1.2 MB AppImage on Linux) with an embedded Studio UI and one-click self-updater.
+
+---
 
 ## Features
 
-| | |
+| Area | Details |
 | --- | --- |
-| **Music reactivity** | Captures system audio (WASAPI loopback on Windows, PulseAudio/PipeWire on Linux). The cat head-bobs on bass, sways with the groove and pulses a beat-synced aura. |
-| **12 cat breeds** | Six *Cozy & Alive* and six *Classic / Fierce* designs, each with 11 colour themes and optional custom palettes. |
-| **Companion behaviour** | Cursor tracking, blinking, idle head-tilts, ear twitches, and purring on click. |
-| **Photo backdrop** | Import any image; the cat floats over it (or blends as a hologram) and can auto-adapt its palette to the photo. |
-| **Studio** | Built-in editor with live preview, real-time audio spectrum, per-effect toggles and keyboard shortcuts. |
-| **Low footprint** | Roughly 1–4 % CPU and ~12 MB RAM; pauses automatically when a fullscreen app is running. |
-| **Self-updating** | Checks GitHub Releases, shows the changelog, and updates and restarts in one click. |
+| **Visual Character Gallery** | 12 built-in cat breeds (*Cozy & Alive* + *Classic / Fierce*) plus unlimited custom creations, displayed as rendered portrait cards with live search, category filtering, 11 preset palettes, and custom RGB inks. |
+| **Character Forge (3-Mode Creator)** | **Build** modular procedural SDF characters (heads, ears/horns/halos, patterns, mouths, proportions, randomizer), convert **From Image** (4-border Smart Cutout, Sobel ASCII Line Art, Portrait Halo, Dark/Light Key), or fine-tune with **Paint** + mirror symmetry and draggable living eyes — with a real-time animated ASCII preview. |
+| **Music Intelligence & 3-Band Audio** | Captures system playback directly (WASAPI loopback with automatic device hot-switching on Windows; PulseAudio/PipeWire monitor on Linux). Computes 3 frequency bands (Bass / Mid / Treble), spectral-flux beat onsets, median **BPM tempo locking**, musical mood (`Chill`, `Groove`, `Hype`, `Bass Drop`), and active media track detection. |
+| **Rich Behavior Catalog** | 5 music dance styles (*Headbob*, *Sway & Groove*, *Hyper Rave*, *Chill Lo-Fi*, *Soundwave Aura*), 5 living personalities (*Cozy*, *Playful*, *Sleepy*, *Hunter*, *Zen*), customizable left/right-click actions (*Purr*, *Wink*, *Bounce*, *Alert*, *Nap*, *Blink*, *Ripple*, *Sweep*), and 10 visual effects including treble-reactive *Sparkles*. |
+| **Backdrop Studio** | 6 built-in ambient studio scenes (*Pure Solid*, *Spotlight*, *Aurora*, *Synth Grid*, *Starfield*, *Warm Ember*) plus custom photo import with *Fill / Fit / Center* modes, native 2-pass *Bokeh Blur*, *Darken*, *Float / Hologram* blending, and automatic companion palette matching. |
+| **Direct Stage Positioning** | Drag your companion anywhere on the live preview, resize from corners or scroll wheel with magnetic center snap, or use the 9-point mini-desktop placement pad. |
+| **Ultra-Light Native Engine** | ~1–4% CPU (~5 ms/frame at 1080p) and ~12 MB RAM; automatically pauses at 0% CPU whenever a fullscreen game or video is active. |
+| **Open, Forkable & Documented** | GPLv3 licensed with complete [Architecture & Binary Format Specs](docs/ARCHITECTURE.md) and [Local HTTP/SSE API docs](docs/API.md). |
 
-<p align="center"><img src="assets/preview-vibe.png" alt="Vibe panel" width="80%" /></p>
+<p align="center">
+  <img src="assets/preview-vibe.png" alt="Behavior & Music Intelligence" width="49%" />
+  <img src="assets/preview-forge.png" alt="Character Forge 3-Mode Studio" width="49%" />
+</p>
+
+---
 
 ## Installation
 
-| Platform | Download | Run |
+### Prebuilt Binaries
+
+| Platform | Download | Usage |
 | --- | --- | --- |
-| Windows 10 / 11 (x64) | [`GazeDesk.exe`](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk.exe) | Double-click to open Studio |
-| Linux (x86_64) | [`GazeDesk-x86_64.AppImage`](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk-x86_64.AppImage) | `chmod +x GazeDesk-x86_64.AppImage && ./GazeDesk-x86_64.AppImage` |
+| **Windows 10 / 11 (x64)** | [`GazeDesk.exe`](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk.exe) | Double-click to open Studio, then click **Enable on Desktop** |
+| **Linux (x86_64)** | [`GazeDesk-x86_64.AppImage`](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk-x86_64.AppImage) | `chmod +x GazeDesk-x86_64.AppImage && ./GazeDesk-x86_64.AppImage` |
 
-Open Studio, pick a cat, then press **Apply Changes**. Enable **Start on Login** under *Setup* to launch automatically.
+Enable **Start on Login** under *Settings* to launch your wallpaper automatically on boot.
 
-### Command line
+### Command-Line Interface
 
 ```text
-GazeDesk                 Open Studio
-GazeDesk --wallpaper     Run the wallpaper engine directly
-GazeDesk --stop          Stop the running wallpaper
-GazeDesk --status        Print JSON status and version
-GazeDesk --benchmark     Measure native render performance
+GazeDesk                  Open GazeDesk Studio GUI
+GazeDesk --wallpaper      Run the live desktop wallpaper engine directly
+GazeDesk --stop           Stop the running wallpaper daemon
+GazeDesk --status         Print JSON status, PID, platform, and version
+GazeDesk --benchmark      Run a headless 1080p native render benchmark
+GazeDesk --version        Print version information
 ```
 
-## Keyboard shortcuts (Studio)
+### Studio Keyboard Shortcuts
 
 | Key | Action |
 | --- | --- |
-| `1`–`4` | Switch section |
-| `P` / `B` / `Space` | Purr / test beat / blink |
-| `Ctrl+S` | Apply changes |
-| Double-click a slider | Reset to default |
+| `1` – `4` | Switch tabs (*Character*, *Behavior*, *Backdrop*, *Settings*) |
+| `←` / `→` | Previous / next character |
+| `M` | Toggle interactive Move & Resize mode on stage |
+| `P` / `W` / `B` / `Space` | Purr / Wink / Preview Beat / Blink |
+| `Ctrl+S` | Apply changes to live desktop |
+| `Ctrl+Z` | Undo stroke inside Character Forge |
+| `Double-click slider` | Reset any slider to its default value |
 
-## Architecture
+---
 
-- **Engine** — [`native/gazedesk_engine.c`](native/gazedesk_engine.c): procedural glyph renderer in C11.
-  - *Windows*: Direct3D 11 + DirectComposition behind the desktop icon layer.
-  - *Linux (X11)*: MIT-SHM window lowered beneath all other windows.
-- **Audio** — [`native/gazedesk_audio.h`](native/gazedesk_audio.h): dependency-free bass / beat / groove analyser.
-- **Studio & updater** — [`native/gazedesk_studio.h`](native/gazedesk_studio.h) and [`gazedesk/web/`](gazedesk/web): embedded loopback HTTP server serving an HTML/CSS/JS interface, plus a GitHub Releases updater.
-- **Assets** are generated into C headers by [`native/generate_assets.py`](native/generate_assets.py), so the result is one self-contained binary.
+## Building from Source
 
-## Building from source
+GazeDesk has **zero runtime library dependencies** beyond standard OS desktop APIs (X11/MIT-SHM on Linux; Win32/D3D11/DirectComposition/WASAPI on Windows).
 
-Requirements: `gcc`, `python3` (with Pillow), `zig` (cross-compiles the Windows build), `appimagetool`.
+### Prerequisites
+
+- **Linux native build**: `gcc` (or `clang`), `libx11-dev`, `libxext-dev`, `python3`, `pillow` (`pip install pillow`)
+- **Windows cross-compile from Linux** *(optional)*: [`zig`](https://ziglang.org/) (`zig cc -target x86_64-windows-gnu`)
+- **Linux AppImage packaging** *(optional)*: [`appimagetool`](https://github.com/AppImage/appimagetool)
+
+### Quick Build (Linux)
 
 ```bash
 git clone https://github.com/Tuxler2/GazeDesk.git
 cd GazeDesk
-bash scripts/build-releases.sh     # outputs to dist/
+python3 native/generate_assets.py
+gcc -O3 -Wall -Wextra -std=c11 native/gazedesk_engine.c -o native/gazedesk-engine \
+    -lX11 -lXext -lm -lpthread -ldl
+./native/gazedesk-engine --status
 ```
 
-## Releasing
-
-Maintainers publish with a single command; it bumps the version, rebuilds both binaries, pushes and creates the GitHub Release:
+### Full Release Build (Linux + Windows `.exe` + `.AppImage`)
 
 ```bash
-bash scripts/release.sh 0.4.0 $'- Feature one\n- Fix two'
+bash scripts/build-releases.sh
+# Outputs:
+#   native/gazedesk-engine
+#   dist/GazeDesk.exe
+#   dist/GazeDesk-x86_64.AppImage
 ```
 
-## Contributing
+---
 
-Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+## Repository Structure
+
+```text
+GazeDesk/
+├── native/
+│   ├── gazedesk_engine.c       # Core C11 SDF/ASCII renderer, X11 & Win11 DComp backends, CLI
+│   ├── gazedesk_audio.h        # WASAPI & PulseAudio/PipeWire 3-band DSP, BPM tracker, track info
+│   ├── gazedesk_studio.h       # Embedded HTTP/SSE server, config/character storage, auto-updater
+│   ├── generate_assets.py      # Packs web UI, icons, metadata & glyph masks into C headers
+│   ├── gazedesk_assets.h       # Generated glyph/icon C byte arrays
+│   └── gazedesk_web_assets.h   # Generated embedded Studio/Preview HTML & metadata
+├── gazedesk/
+│   ├── web/
+│   │   ├── studio.html         # Studio UI, Visual Gallery, Music HUD & 3-Mode Character Forge
+│   │   └── eye.html            # OffscreenCanvas Web Worker preview synced with C11 engine
+│   └── ...                     # Python helpers & metadata definitions
+├── docs/
+│   ├── ARCHITECTURE.md         # Deep-dive engine design, Win11 wallpaper hook & binary specs
+│   └── API.md                  # Full local HTTP REST & SSE API reference
+├── scripts/
+│   ├── build-releases.sh       # Reproducible multi-platform build script
+│   └── release.sh              # Version bump, build, tag & GitHub Release automation
+├── config.default.json         # Canonical default configuration schema
+├── LICENSE                     # GNU General Public License v3.0
+└── CONTRIBUTING.md             # Contributor & forking guide
+```
+
+---
+
+## Forking, Modding & Extending
+
+GazeDesk is intentionally self-contained and easy to study, fork, or extend:
+
+- **Understand the internals & binary formats** (`.vgch` custom characters, `VEBG` backdrops, Windows 11 24H2/25H2 `Progman` + DirectComposition attachment, 3-band audio DSP): read **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**.
+- **Build external tools, StreamDeck buttons, or custom frontends** against the running Studio server: read **[docs/API.md](docs/API.md)**.
+- **Submit fixes, new breeds, or behaviors**: see **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+---
 
 ## License
 
-Released under the [MIT License](LICENSE).
+GazeDesk is free software licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**.
+You are free to use, study, modify, fork, and redistribute it under the terms of the GPLv3 — including sharing your modified source code under the same license.

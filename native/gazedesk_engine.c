@@ -13,40 +13,49 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
 #define CINTERFACE
-#include <winsock2.h>
-#include <ws2tcpip.h>
 #include <windows.h>
 #include <shellapi.h>
+#include <commdlg.h>
 #include <winhttp.h>
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #else
-#include <arpa/inet.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <netinet/in.h>
 #include <pthread.h>
 #include <signal.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
-#include <sys/socket.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include <X11/Xatom.h>
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/cursorfont.h>
+#include <X11/keysym.h>
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/shape.h>
 #endif
 
 #include "gazedesk_assets.h"
+
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_NO_STDIO
+#define STBI_ONLY_PNG
+#define STBI_ONLY_JPEG
+#define STBI_ONLY_BMP
+#define STBI_ONLY_GIF
+#define STBI_ONLY_TGA
+#include "stb_image.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
@@ -65,7 +74,7 @@
 
 #define NUM_EYES 11
 #define NUM_CAT_STYLES 12
-#define GAZEDESK_VERSION "0.4.0"
+#define GAZEDESK_VERSION "0.5.0"
 #define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
 
 static const char *EYE_NAMES[NUM_EYES] = {
@@ -137,6 +146,7 @@ typedef struct {
     bool idle_life;
     int vibe_style;       /* 0=headbob, 1=groove, 2=rave, 3=lofi, 4=aura */
     int personality;      /* 0=cozy, 1=playful, 2=sleepy, 3=hunter, 4=zen */
+    int idle_anim;        /* 0=breathing, 1=floating, 2=bounce, 3=sleep, 4=scan, 5=purr */
 
     /* effects */
     bool lamp, night, heartbeat, orbit, etch, squint, halo, cloudy, sleep_mode, sparkles;
@@ -1737,6 +1747,25 @@ static void render_custom_char_frame(Engine *e, double t) {
     float orb_y = cfg->orbit ? 0.030f * sinf((float)(t * 0.0020)) : 0.0f;
     float lamp_x = e->studio_light * e->target_x * 0.35f, lamp_y = e->studio_light * e->target_y * 0.25f;
 
+    /* Living-Image Motion Flags: bit2=3D Mouse Parallax, bit3=Energy Scan Wave, bit4=Orbiting Sparks */
+    bool live_parallax = (cc->flags & 4) != 0;
+    bool live_wave     = (cc->flags & 8) != 0;
+    bool live_sparks   = (cc->flags & 16) != 0;
+    float float_y = live_parallax ? (0.018f * sinf((float)(t * 0.0022))) : 0.0f;
+    float wave_pos = live_wave ? (fmodf((float)(t * 0.00055) + e->vibe_phase * 0.04f, 1.9f) - 0.95f) : -9.0f;
+    float spark_px[6], spark_py[6], spark_br[6];
+    if (live_sparks) {
+        for (int sp = 0; sp < 6; sp++) {
+            float ang = (float)(t * (0.0008 + 0.00018 * sp)) + (float)sp * 1.0472f;
+            float rad_x = 0.56f + 0.14f * sinf((float)(t * 0.0014) + (float)sp * 1.9f);
+            float rad_y = 0.36f + 0.08f * cosf((float)(t * 0.0012) + (float)sp * 2.3f);
+            spark_px[sp] = cosf(ang) * rad_x;
+            spark_py[sp] = sinf(ang) * rad_y - 0.03f * sinf((float)(t * 0.003) + (float)sp);
+            spark_br[sp] = (0.55f + 0.45f * sinf((float)(t * 0.0045) + (float)sp * 2.1f)) * (0.65f + 0.65f * beat_glow);
+        }
+    }
+    float rim_energy = (cc->flags & 2) ? fmaxf(beat_glow, 0.22f + 0.10f * sinf((float)(t * 0.0032))) : 0.0f;
+
     for (int j = 0; j < ROWS; j++) {
         float raw_py = ((float)j + 0.5f) / (float)ROWS - 0.50f;
         int row_off = j * COLS;
@@ -1747,9 +1776,15 @@ static void render_custom_char_frame(Engine *e, double t) {
             float grain = e->grid[row_off + i].grain;
 
             float rx0 = (raw_px - hx_off) * inv_sc;
-            float ry0 = (raw_py - hy_off) * inv_sc;
+            float ry0 = (raw_py - hy_off - float_y) * inv_sc;
             float px = rx0 * rcos + ry0 * rsin;
             float py = -rx0 * rsin + ry0 * rcos;
+            if (live_parallax) {
+                /* Subtle 3D hologram tilt & perspective depth toward mouse cursor */
+                float persp = 1.0f / clampf(1.0f - (px * e->yaw * 0.22f + py * e->pitch * 0.22f), 0.80f, 1.24f);
+                px = px * persp - e->yaw * 0.045f * (1.0f - clamp01(px * px + py * py));
+                py = py * persp - e->pitch * 0.035f * (1.0f - clamp01(px * px + py * py));
+            }
 
             float su = px / 1.646f + 0.50f;
             float sv = py + 0.50f;
@@ -1762,13 +1797,23 @@ static void render_custom_char_frame(Engine *e, double t) {
             bool use_orig_rgb = (cc->color_mode == 1) && (sa > 0.02f);
 
             if (sa > 0.01f) {
-                float light_d = expf(-((px - lamp_x) * (px - lamp_x) + (py + 0.12f - lamp_y) * (py + 0.12f - lamp_y)) * 2.4f);
-                l = clamp01((slum * (0.86f + 0.22f * light_d) + 0.06f * grain) * sa);
+                float lx = live_parallax ? (e->yaw * 0.52f) : lamp_x;
+                float ly = live_parallax ? (e->pitch * 0.42f) : lamp_y;
+                float light_d = expf(-((px - lx) * (px - lx) + (py + 0.12f - ly) * (py + 0.12f - ly)) * (live_parallax ? 1.8f : 2.4f));
+                l = clamp01((slum * (0.84f + (live_parallax ? 0.34f : 0.22f) * light_d) + 0.06f * grain) * sa);
                 h = clamp01(0.18f + 0.64f * (1.0f - slum));
+                if (live_wave) {
+                    float wd = fabsf((px * 0.65f + py * 0.95f) - wave_pos);
+                    if (wd < 0.16f) {
+                        float wv = expf(-(wd * wd) * 95.0f) * (0.34f + 0.42f * beat_glow);
+                        l = clamp01(l + wv);
+                        if (wv > 0.22f && use_regions) { region = 1; h *= 0.45f; }
+                    }
+                }
             }
 
             /* Beat-synced silhouette neon aura around custom character edges */
-            if ((cc->flags & 2) && beat_glow > 0.04f && sa < 0.85f && su > 0.02f && su < 0.98f && sv > 0.02f && sv < 0.98f) {
+            if (rim_energy > 0.04f && sa < 0.85f && su > 0.02f && su < 0.98f && sv > 0.02f && sv < 0.98f) {
                 float nr, ng, nb, na1, na2, na3, na4, nl; int nreg;
                 cc_sample_cell(cc, su + 0.022f, sv, &nr, &ng, &nb, &na1, &nreg, &nl);
                 cc_sample_cell(cc, su - 0.022f, sv, &nr, &ng, &nb, &na2, &nreg, &nl);
@@ -1777,9 +1822,21 @@ static void render_custom_char_frame(Engine *e, double t) {
                 float nmax = fmaxf(fmaxf(na1, na2), fmaxf(na3, na4));
                 float edge = clamp01(nmax - sa);
                 if (edge > 0.05f) {
-                    float aura = edge * beat_glow * 0.72f;
+                    float aura = edge * rim_energy * 0.78f;
                     if (aura > l) { l = aura; h = 0.14f; if (use_regions) region = 1; use_orig_rgb = false; }
                     if (aura > alpha_cov) alpha_cov = aura;
+                }
+            }
+
+            /* Orbiting floating ASCII aura sparks */
+            if (live_sparks && sa < 0.4f) {
+                for (int sp = 0; sp < 6; sp++) {
+                    float d2 = (raw_px - spark_px[sp]) * (raw_px - spark_px[sp]) + (raw_py - spark_py[sp]) * (raw_py - spark_py[sp]);
+                    if (d2 < 0.0018f) {
+                        float sp_l = expf(-d2 * 1650.0f) * spark_br[sp];
+                        if (sp_l > l) { l = clamp01(sp_l); h = 0.08f; if (use_regions) region = 1; use_orig_rgb = false; }
+                        if (sp_l > alpha_cov) alpha_cov = clamp01(sp_l * 1.4f);
+                    }
                 }
             }
 
@@ -1915,9 +1972,10 @@ static void render_eye_frame(Engine *e, double t) {
 
     /* Smooth transitions */
     float fog_k = cfg->cloudy ? 2.3f : 3.3f;
-    float lid_k = cfg->sleep_mode ? 5.0f : 7.0f;
+    float target_lid = cfg->sleep_mode ? 1.0f : (cfg->idle_anim == 3 ? 0.58f : 0.0f);
+    float lid_k = (target_lid > 0.1f) ? 4.5f : 7.0f;
     e->fog += ((cfg->cloudy ? 1.0f : 0.0f) - e->fog) * (-expm1f(-fog_k * dt));
-    e->lid += ((cfg->sleep_mode ? 1.0f : 0.0f) - e->lid) * (-expm1f(-lid_k * dt));
+    e->lid += (target_lid - e->lid) * (-expm1f(-lid_k * dt));
 
     float blend = 1.0f - expf(-dt * 5.0f);
     e->studio_light += ((cfg->lamp ? 1.0f : 0.0f) - e->studio_light) * blend;
@@ -1948,10 +2006,17 @@ static void render_eye_frame(Engine *e, double t) {
     if (t >= e->next_blink) trigger_blink(e, t, true);
 
     float idle = smoothf((float)(t - e->last_input - 750.0) / 900.0f);
+    if (cfg->idle_anim == 4) idle = fmaxf(idle, 0.72f); /* Alert Scan stays actively curious */
     if (t >= e->next_fix) {
-        e->fix_x = (frand(e) - 0.5f) * 0.021f;
-        e->fix_y = (frand(e) - 0.5f) * 0.013f;
-        e->next_fix = t + 750.0 + (double)frand(e) * 1500.0;
+        if (cfg->idle_anim == 4) {
+            e->fix_x = (frand(e) - 0.5f) * 0.44f;
+            e->fix_y = (frand(e) - 0.5f) * 0.24f;
+            e->next_fix = t + 750.0 + (double)frand(e) * 1100.0;
+        } else {
+            e->fix_x = (frand(e) - 0.5f) * 0.021f;
+            e->fix_y = (frand(e) - 0.5f) * 0.013f;
+            e->next_fix = t + 750.0 + (double)frand(e) * 1500.0;
+        }
     }
 
     float max_idle = idle > e->fog ? idle : e->fog;
@@ -2008,14 +2073,32 @@ static void render_eye_frame(Engine *e, double t) {
     e->vibe_beat   += (raw_beat - e->vibe_beat)   * (1.0f - expf(-dt * 24.0f));
     e->vibe_phase   = raw_phase;
 
-    /* Springy musical head-bob scaled by vibe_style */
+    /* Springy musical head-bob + Default Standing Animation (idle_anim 0..5) */
     float bob_mul = (cfg->vibe_style == 2) ? 1.50f : ((cfg->vibe_style == 3) ? 0.40f : ((cfg->vibe_style == 4) ? 0.55f : 1.0f));
     float bob_target = (e->vibe_beat * 0.062f + e->vibe_bass * 0.026f) * cfg->music_sensitivity * bob_mul;
+    if (cfg->idle_anim == 1) {
+        /* Floating: smooth weightless levitation */
+        bob_target += 0.040f * sinf((float)(t * 0.0020));
+    } else if (cfg->idle_anim == 2) {
+        /* Vibe Bounce: cheerful constant standing rhythm even without music */
+        float bp = fmodf((float)(t * 0.00192), 1.0f);
+        bob_target += 0.044f * expf(-bp * 5.2f);
+    } else if (cfg->idle_anim == 3) {
+        /* Cozy Sleep: slow deep slumber breath */
+        bob_target += 0.018f * sinf((float)(t * 0.0011));
+    }
     spring_step(&e->bob_y, &e->bob_vy, bob_target, (cfg->vibe_style == 2 ? 34.0f : 28.0f), dt);
 
-    /* Happy purr envelope + personality-driven living idle quirks */
-    float purr_goal = (t < e->purr_until) ? 1.0f : 0.0f;
+    /* Happy purr envelope + standing animation tilt + autonomous idle quirks */
+    float purr_goal = (t < e->purr_until || cfg->idle_anim == 5) ? 1.0f : (cfg->idle_anim == 3 ? 0.35f : 0.0f);
     e->purr_amt += (purr_goal - e->purr_amt) * (1.0f - expf(-dt * 7.5f));
+    if (cfg->idle_anim == 1) {
+        e->idle_tilt_goal = 0.055f * sinf((float)(t * 0.00135));
+    } else if (cfg->idle_anim == 2) {
+        e->idle_tilt_goal = 0.048f * sinf((float)(t * 0.0060));
+    } else if (cfg->idle_anim == 3) {
+        e->idle_tilt_goal = 0.035f + 0.015f * sinf((float)(t * 0.0008));
+    }
     if (cfg->idle_life && t >= e->next_idle_life) {
         double base_wait = (cfg->personality == 1) ? 4500.0 : ((cfg->personality == 4 || cfg->personality == 2) ? 11500.0 : 8000.0);
         e->next_idle_life = t + base_wait + (double)frand(e) * base_wait;
@@ -2040,12 +2123,12 @@ static void render_eye_frame(Engine *e, double t) {
             else { e->idle_tilt_goal = 0.0f; trigger_blink(e, t, true); }
         }
     }
-    if (!cfg->idle_life) e->idle_tilt_goal = 0.0f;
+    if (!cfg->idle_life && cfg->idle_anim == 0) e->idle_tilt_goal = 0.0f;
     e->idle_tilt += (e->idle_tilt_goal - e->idle_tilt) * (1.0f - expf(-dt * 3.5f));
 
     /* Cat-only or Custom Character desktop companion renderer */
-    if (cfg->cat_style < 0 && cfg->custom_char_id[0]) {
-        engine_sync_custom_char(e);
+    if (cfg->cat_style < 0) {
+        if (cfg->custom_char_id[0]) engine_sync_custom_char(e);
         if (e->cchar.valid) {
             render_custom_char_frame(e, t);
             return;
@@ -2459,15 +2542,30 @@ static void json_str(const char *scope, const char *key, char *out, size_t cap) 
     out[n] = '\0';
 }
 
-static void load_config_file(const char *path, Config *c) {
-    FILE *f = fopen(path, "rb");
-    if (!f) return;
+static FILE *engine_open_utf8_rb(const char *path) {
+#ifdef _WIN32
+    int len = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
+    if (len <= 0) return fopen(path, "rb");
+    wchar_t *wp = (wchar_t *)malloc((size_t)len * sizeof(wchar_t));
+    if (!wp) return fopen(path, "rb");
+    MultiByteToWideChar(CP_UTF8, 0, path, -1, wp, len);
+    FILE *f = _wfopen(wp, L"rb");
+    free(wp);
+    return f;
+#else
+    return fopen(path, "rb");
+#endif
+}
+
+static bool load_config_file(const char *path, Config *c) {
+    FILE *f = engine_open_utf8_rb(path);
+    if (!f) return false;
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
-    if (sz <= 0 || sz > 256 * 1024) { fclose(f); return; }
+    if (sz <= 0 || sz > 256 * 1024) { fclose(f); return false; }
     rewind(f);
     char *buf = (char *)malloc((size_t)sz + 1);
-    if (!buf) { fclose(f); return; }
+    if (!buf) { fclose(f); return false; }
     size_t rd = fread(buf, 1, (size_t)sz, f);
     buf[rd] = '\0';
     fclose(f);
@@ -2513,6 +2611,15 @@ static void load_config_file(const char *path, Config *c) {
         else if (strcmp(ps_str, "hunter") == 0) n.personality = 3;
         else if (strcmp(ps_str, "zen") == 0) n.personality = 4;
         else n.personality = 0;
+
+        char ia_str[24] = {0};
+        json_str(buf, "idle_anim", ia_str, sizeof(ia_str));
+        if (strcmp(ia_str, "floating") == 0) n.idle_anim = 1;
+        else if (strcmp(ia_str, "bounce") == 0) n.idle_anim = 2;
+        else if (strcmp(ia_str, "sleep") == 0) n.idle_anim = 3;
+        else if (strcmp(ia_str, "scan") == 0) n.idle_anim = 4;
+        else if (strcmp(ia_str, "purr") == 0) n.idle_anim = 5;
+        else n.idle_anim = 0;
     }
 
     char hex[16] = {0};
@@ -2604,6 +2711,110 @@ static void load_config_file(const char *path, Config *c) {
 
     *c = n;
     free(buf);
+    return true;
+}
+
+static int serialize_config_json(const Config *c, char *out, size_t cap) {
+    static const char *BG_PRESETS[6] = { "solid", "vignette", "aurora", "grid", "stars", "ember" };
+    static const char *BG_FITS[3] = { "cover", "contain", "center" };
+    static const char *VIBE_STYLES[5] = { "headbob", "groove", "rave", "lofi", "aura" };
+    static const char *PERSONALITIES[5] = { "cozy", "playful", "sleepy", "hunter", "zen" };
+    static const char *IDLE_ANIMS[6] = { "breathing", "floating", "bounce", "sleep", "scan", "purr" };
+
+    char style_val[80];
+    if (c->cat_style < 0 && c->custom_char_id[0]) {
+        snprintf(style_val, sizeof(style_val), "custom:%s", c->custom_char_id);
+    } else {
+        int si = (c->cat_style >= 0 && c->cat_style < NUM_CAT_STYLES) ? c->cat_style : 0;
+        snprintf(style_val, sizeof(style_val), "%s", CAT_STYLE_NAMES[si]);
+    }
+    int vi = (c->variant >= 0 && c->variant < NUM_EYES) ? c->variant : 10;
+    int bp = (c->bg_preset >= 0 && c->bg_preset < 6) ? c->bg_preset : 0;
+    int bf = (c->bg_image_fit >= 0 && c->bg_image_fit < 3) ? c->bg_image_fit : 0;
+    int vs = (c->vibe_style >= 0 && c->vibe_style < 5) ? c->vibe_style : 0;
+    int ps = (c->personality >= 0 && c->personality < 5) ? c->personality : 0;
+    int ia = (c->idle_anim >= 0 && c->idle_anim < 6) ? c->idle_anim : 0;
+
+    return snprintf(out, cap,
+        "{\n"
+        "  \"cat_mode\": true,\n"
+        "  \"cat_style\": \"%s\",\n"
+        "  \"custom_char_rev\": %d,\n"
+        "  \"eye\": \"%s\",\n"
+        "  \"background\": \"#%02x%02x%02x\",\n"
+        "  \"bg_preset\": \"%s\",\n"
+        "  \"bg_image_enabled\": %s,\n"
+        "  \"bg_image_blend\": \"%s\",\n"
+        "  \"bg_image_fit\": \"%s\",\n"
+        "  \"bg_image_blur\": %d,\n"
+        "  \"bg_image_dim\": %.3f,\n"
+        "  \"bg_image_rev\": %d,\n"
+        "  \"zoom\": %.3f,\n"
+        "  \"offset_x\": %.2f,\n"
+        "  \"offset_y\": %.2f,\n"
+        "  \"opacity\": %.3f,\n"
+        "  \"brightness\": %.3f,\n"
+        "  \"contrast\": %.3f,\n"
+        "  \"saturate\": %.3f,\n"
+        "  \"hue_rotate\": %.1f,\n"
+        "  \"track_mouse\": %s,\n"
+        "  \"gaze_sensitivity\": %.3f,\n"
+        "  \"invert_x\": %s,\n"
+        "  \"invert_y\": %s,\n"
+        "  \"click_action\": \"%s\",\n"
+        "  \"right_click_action\": \"%s\",\n"
+        "  \"fps\": %d,\n"
+        "  \"pause_when_fullscreen\": %s,\n"
+        "  \"music_reactive\": %s,\n"
+        "  \"music_sensitivity\": %.3f,\n"
+        "  \"music_glow\": %s,\n"
+        "  \"idle_life\": %s,\n"
+        "  \"vibe_style\": \"%s\",\n"
+        "  \"personality\": \"%s\",\n"
+        "  \"idle_anim\": \"%s\",\n"
+        "  \"effects\": {\n"
+        "    \"lamp\": %s, \"night\": %s, \"heartbeat\": %s, \"orbit\": %s, \"etch\": %s,\n"
+        "    \"squint\": %s, \"halo\": %s, \"cloudy\": %s, \"sleep\": %s, \"sparkles\": %s\n"
+        "  },\n"
+        "  \"auto_events\": {\n"
+        "    \"tear_sec\": %d, \"ripple_sec\": %d, \"comet_sec\": %d, \"beam_sec\": %d, \"twist_sec\": %d\n"
+        "  },\n"
+        "  \"custom_palette\": {\n"
+        "    \"enabled\": %s,\n"
+        "    \"lid_light\": \"#%02x%02x%02x\", \"lid_dark\": \"#%02x%02x%02x\",\n"
+        "    \"iris_light\": \"#%02x%02x%02x\", \"iris_dark\": \"#%02x%02x%02x\",\n"
+        "    \"sclera_light\": \"#%02x%02x%02x\", \"sclera_dark\": \"#%02x%02x%02x\"\n"
+        "  }\n"
+        "}\n",
+        style_val, c->custom_char_rev, EYE_NAMES[vi],
+        (unsigned)c->bg_r, (unsigned)c->bg_g, (unsigned)c->bg_b, BG_PRESETS[bp],
+        c->bg_image_enabled ? "true" : "false",
+        c->bg_image_screen ? "screen" : "overlay",
+        BG_FITS[bf], c->bg_image_blur, (double)c->bg_image_dim, c->bg_image_rev,
+        (double)c->zoom, (double)c->offset_x, (double)c->offset_y,
+        (double)c->opacity, (double)c->brightness, (double)c->contrast,
+        (double)c->saturate, (double)c->hue_rotate,
+        c->track_mouse ? "true" : "false", (double)c->gaze_sensitivity,
+        c->invert_x ? "true" : "false", c->invert_y ? "true" : "false",
+        c->click_action[0] ? c->click_action : "purr",
+        c->right_click_action[0] ? c->right_click_action : "none",
+        c->fps, c->pause_when_fullscreen ? "true" : "false",
+        c->music_reactive ? "true" : "false", (double)c->music_sensitivity,
+        c->music_glow ? "true" : "false", c->idle_life ? "true" : "false",
+        VIBE_STYLES[vs], PERSONALITIES[ps], IDLE_ANIMS[ia],
+        c->lamp ? "true" : "false", c->night ? "true" : "false",
+        c->heartbeat ? "true" : "false", c->orbit ? "true" : "false",
+        c->etch ? "true" : "false", c->squint ? "true" : "false",
+        c->halo ? "true" : "false", c->cloudy ? "true" : "false",
+        c->sleep_mode ? "true" : "false", c->sparkles ? "true" : "false",
+        c->tear_sec, c->ripple_sec, c->comet_sec, c->beam_sec, c->twist_sec,
+        c->custom_palette ? "true" : "false",
+        (unsigned)clampf(c->cp[0][0][0],0,255), (unsigned)clampf(c->cp[0][0][1],0,255), (unsigned)clampf(c->cp[0][0][2],0,255),
+        (unsigned)clampf(c->cp[0][1][0],0,255), (unsigned)clampf(c->cp[0][1][1],0,255), (unsigned)clampf(c->cp[0][1][2],0,255),
+        (unsigned)clampf(c->cp[1][0][0],0,255), (unsigned)clampf(c->cp[1][0][1],0,255), (unsigned)clampf(c->cp[1][0][2],0,255),
+        (unsigned)clampf(c->cp[1][1][0],0,255), (unsigned)clampf(c->cp[1][1][1],0,255), (unsigned)clampf(c->cp[1][1][2],0,255),
+        (unsigned)clampf(c->cp[2][0][0],0,255), (unsigned)clampf(c->cp[2][0][1],0,255), (unsigned)clampf(c->cp[2][0][2],0,255),
+        (unsigned)clampf(c->cp[2][1][0],0,255), (unsigned)clampf(c->cp[2][1][1],0,255), (unsigned)clampf(c->cp[2][1][2],0,255));
 }
 
 static void apply_config_to_engine(Engine *e, const Config *new_cfg, double t) {
@@ -2686,21 +2897,6 @@ static void engine_set_cfg_dir_from_path(Engine *e, const char *cfg_path) {
     char *s = (s1 && s2) ? (s1 > s2 ? s1 : s2) : (s1 ? s1 : s2);
     if (s) *s = '\0';
     else e->cfg_dir[0] = '\0';
-}
-
-static FILE *engine_open_utf8_rb(const char *path) {
-#ifdef _WIN32
-    int len = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-    if (len <= 0) return fopen(path, "rb");
-    wchar_t *wp = (wchar_t *)malloc((size_t)len * sizeof(wchar_t));
-    if (!wp) return fopen(path, "rb");
-    MultiByteToWideChar(CP_UTF8, 0, path, -1, wp, len);
-    FILE *f = _wfopen(wp, L"rb");
-    free(wp);
-    return f;
-#else
-    return fopen(path, "rb");
-#endif
 }
 
 static void engine_box_blur_bg(uint32_t *buf, int w, int h, int radius) {
@@ -3114,7 +3310,7 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
 
 static void check_trigger_file(Engine *e, const char *trigger_path, double t) {
     if (!trigger_path || !trigger_path[0]) return;
-    FILE *f = fopen(trigger_path, "rb");
+    FILE *f = engine_open_utf8_rb(trigger_path);
     if (!f) return;
     char cmd[64] = {0};
     if (fgets(cmd, sizeof(cmd), f)) {
@@ -3124,7 +3320,15 @@ static void check_trigger_file(Engine *e, const char *trigger_path, double t) {
         trigger_action(e, cmd, t);
     }
     fclose(f);
+#ifdef _WIN32
+    int wlen = MultiByteToWideChar(CP_UTF8, 0, trigger_path, -1, NULL, 0);
+    if (wlen > 0) {
+        wchar_t *wp = (wchar_t *)malloc((size_t)wlen * sizeof(wchar_t));
+        if (wp) { MultiByteToWideChar(CP_UTF8, 0, trigger_path, -1, wp, wlen); DeleteFileW(wp); free(wp); }
+    }
+#else
     remove(trigger_path);
+#endif
 }
 
 /* ==================== LINUX X11 BACKEND ==================== */
@@ -3841,8 +4045,12 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
         d3d.dcomp->lpVtbl->Commit(d3d.dcomp);
     }
 
-    HANDLE hStopEv = CreateEventW(NULL, TRUE, FALSE, L"Local\\GazeDeskStopEvent");
-    HANDLE hReloadEv = CreateEventW(NULL, FALSE, FALSE, L"Local\\GazeDeskReloadEvent");
+    wchar_t stop_name[64], reload_name[64];
+    DWORD my_pid = GetCurrentProcessId();
+    swprintf(stop_name, 64, L"Local\\GazeDeskStop_%lu", (unsigned long)my_pid);
+    swprintf(reload_name, 64, L"Local\\GazeDeskReload_%lu", (unsigned long)my_pid);
+    HANDLE hStopEv = CreateEventW(NULL, TRUE, FALSE, stop_name);
+    HANDLE hReloadEv = CreateEventW(NULL, FALSE, FALSE, reload_name);
     if (hStopEv) ResetEvent(hStopEv);
 
     HDC hdc = NULL, memdc = NULL;
@@ -3921,12 +4129,18 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
         if (force_reload || t0 - last_cfg_chk >= 150.0) {
             last_cfg_chk = t0;
             time_t cur_mtime = win_file_mtime(cfg_path);
-            if (cur_mtime != 0 && (force_reload || cur_mtime != last_mtime)) {
-                last_mtime = cur_mtime;
+            if (force_reload || (cur_mtime != 0 && cur_mtime != last_mtime)) {
                 Config nc;
                 set_default_config(&nc);
-                load_config_file(cfg_path, &nc);
-                apply_config_to_engine(e, &nc, t0);
+                bool loaded = false;
+                for (int tries = 0; tries < 4 && !loaded; tries++) {
+                    loaded = load_config_file(cfg_path, &nc);
+                    if (!loaded) Sleep(2);
+                }
+                if (loaded) {
+                    last_mtime = win_file_mtime(cfg_path);
+                    apply_config_to_engine(e, &nc, t0);
+                }
             }
             check_trigger_file(e, trig_path, t0);
         }
@@ -4035,6 +4249,7 @@ int main(int argc, char **argv) {
     const char *cfg_path = NULL;
     const char *trig_path = NULL;
     const char *dump_path = NULL;
+    const char *qa_prefix = NULL;
     int gx = 0, gy = 0, gw = 0, gh = 0;
     bool benchmark = false;
     bool run_wallpaper = false;
@@ -4064,7 +4279,13 @@ int main(int argc, char **argv) {
             benchmark = true;
         } else if (strcmp(argv[i], "--dump-frame") == 0 && i + 1 < argc) {
             dump_path = argv[++i];
+        } else if (strcmp(argv[i], "--qa-shots") == 0 && i + 1 < argc) {
+            qa_prefix = argv[++i];
         }
+    }
+
+    if (qa_prefix) {
+        return run_studio_screenshot_qa(qa_prefix);
     }
 
     if (do_stop) {

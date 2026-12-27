@@ -1,2020 +1,2101 @@
 /*
- * GazeDesk Studio — Unified Zero-Dependency Native Server & GUI Launcher
- * Embedded into gazedesk_engine.c so both Linux (AppImage) and Windows (.exe) ship as
- * a single self-contained native binary with zero Python or external runtime required.
+ * GazeDesk Native C11 Desktop Studio (Windows Win32 + Linux X11)
+ * 100% Native GUI — zero browser, zero HTML, zero HTTP server, true double-buffered 60 FPS.
+ *
+ * Features:
+ *   - True Double-Buffered Rendering (Linux X11 back_fb + XSync + XShm; Win32 DIB + GdiFlush)
+ *     for zero black flashing, zero tearing, and minimal CPU usage.
+ *   - Instant Live Auto-Apply (configurable in Settings): hot-reloads the live wallpaper in-place
+ *     without tearing down or removing the desktop window.
+ *   - Characters tab: pure visual ASCII-art gallery rendered directly by the native Engine
+ *     (no breed names), 11-color theme rail, Edit/Customize existing characters & remix built-ins.
+ *   - Music tab: 60 FPS 24-bar 3-band spectrum visualizer, BPM/Mood/Track, 5 Dance Styles, 5 Personalities.
+ *   - Backdrop tab: 6 Ambient Scenes, native Photo import (Win32 dialog / Linux built-in FilePicker / drag-drop),
+ *     palette matching, bokeh blur, fit/blend, and 1:1 Screen Move & Resize.
+ *   - Settings tab: App-wide settings ONLY (Engine ON/OFF/Restart, Autostart, Fullscreen Pause,
+ *     Auto-Apply toggle, 20/30/45/60 FPS target, Global Mouse/Invert/Left+Right Click, Auto-Updater,
+ *     Config Folder, Backup Config, Engine Log, Reset Defaults, Shortcuts, GPLv3).
+ *   - Character Forge: 3-mode (Build / Living Image / Paint) creator with live 60 FPS ASCII preview.
  */
 
 #ifndef GAZEDESK_STUDIO_H
 #define GAZEDESK_STUDIO_H
 
-#include "gazedesk_web_assets.h"
+#include "gazedesk_platform.h"
+#include "gazedesk_ui.h"
+#include "gazedesk_filepicker.h"
+#include "gazedesk_forge.h"
 
-#ifdef _WIN32
-typedef SOCKET ve_sock_t;
-#define VE_INVALID_SOCK INVALID_SOCKET
-#define ve_close_sock(s) closesocket(s)
-#else
-#include <netinet/tcp.h>
-typedef int ve_sock_t;
-#define VE_INVALID_SOCK (-1)
-#define ve_close_sock(s) close(s)
-#endif
+#define THUMB_W 168
+#define THUMB_H 106
+#define MAX_TOTAL_THUMBS (NUM_CAT_STYLES + STUDIO_MAX_CUSTOM_CHARS)
 
-static volatile int g_studio_server_running = 0;
-static volatile double g_studio_last_hit_ms = 0.0;
-static ve_sock_t g_studio_listen_sock = VE_INVALID_SOCK;
+static const uint32_t STUDIO_THEME_SWATCH[NUM_EYES] = {
+    0xE0485Au, 0xE3A53Bu, 0x38BDF8u, 0xC8965Au, 0x34D399u,
+    0xC084FCu, 0xFB7138u, 0xF9A8D4u, 0x7DD3FCu, 0xFACC15u, 0x8FE64Cu
+};
 
-#ifdef _WIN32
-static CRITICAL_SECTION g_studio_lock;
-static bool g_studio_lock_init = false;
-static void studio_lock_init(void) {
-    if (!g_studio_lock_init) { InitializeCriticalSection(&g_studio_lock); g_studio_lock_init = true; }
-}
-static void studio_lock(void) { studio_lock_init(); EnterCriticalSection(&g_studio_lock); }
-static void studio_unlock(void) { LeaveCriticalSection(&g_studio_lock); }
-#else
-static pthread_mutex_t g_studio_lock = PTHREAD_MUTEX_INITIALIZER;
-static void studio_lock_init(void) {}
-static void studio_lock(void) { pthread_mutex_lock(&g_studio_lock); }
-static void studio_unlock(void) { pthread_mutex_unlock(&g_studio_lock); }
-#endif
+static const int STUDIO_THEME_ORDER[NUM_EYES] = { 10, 1, 0, 2, 3, 4, 5, 6, 7, 8, 9 };
 
-#ifdef _WIN32
-static wchar_t *ve_utf8_to_wide(const char *s) {
-    if (!s) return NULL;
-    int len = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
-    if (len <= 0) return NULL;
-    wchar_t *w = (wchar_t *)malloc((size_t)len * sizeof(wchar_t));
-    if (w) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, len);
-    return w;
-}
-
-static void ve_wide_to_utf8(const wchar_t *w, char *out, size_t cap) {
-    if (!out || cap == 0) return;
-    out[0] = '\0';
-    if (!w) return;
-    WideCharToMultiByte(CP_UTF8, 0, w, -1, out, (int)cap, NULL, NULL);
-}
-
-static FILE *ve_fopen(const char *path, const char *mode) {
-    wchar_t *wp = ve_utf8_to_wide(path);
-    wchar_t *wm = ve_utf8_to_wide(mode);
-    FILE *f = (wp && wm) ? _wfopen(wp, wm) : NULL;
-    free(wp);
-    free(wm);
-    return f;
-}
-
-static bool ve_file_exists(const char *path) {
-    wchar_t *wp = ve_utf8_to_wide(path);
-    if (!wp) return false;
-    DWORD attr = GetFileAttributesW(wp);
-    free(wp);
-    return (attr != INVALID_FILE_ATTRIBUTES) && !(attr & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-static void ve_unlink(const char *path) {
-    wchar_t *wp = ve_utf8_to_wide(path);
-    if (wp) { DeleteFileW(wp); free(wp); }
-}
-
-static bool ve_replace_file(const char *tmp_path, const char *dst_path) {
-    wchar_t *wt = ve_utf8_to_wide(tmp_path);
-    wchar_t *wd = ve_utf8_to_wide(dst_path);
-    BOOL ok = (wt && wd) ? MoveFileExW(wt, wd, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) : FALSE;
-    free(wt);
-    free(wd);
-    return ok != FALSE;
-}
-
-static void ve_mkdir_p(const char *path) {
-    char tmp[1024];
-    snprintf(tmp, sizeof(tmp), "%s", path);
-    size_t len = strlen(tmp);
-    for (size_t i = 0; i < len; i++) {
-        if ((tmp[i] == '\\' || tmp[i] == '/') && i > 0) {
-            if (i == 2 && tmp[1] == ':') continue;
-            char c = tmp[i];
-            tmp[i] = '\0';
-            wchar_t *w = ve_utf8_to_wide(tmp);
-            if (w) { CreateDirectoryW(w, NULL); free(w); }
-            tmp[i] = c;
-        }
-    }
-    wchar_t *w = ve_utf8_to_wide(tmp);
-    if (w) { CreateDirectoryW(w, NULL); free(w); }
-}
-#else
-static FILE *ve_fopen(const char *path, const char *mode) { return fopen(path, mode); }
-static bool ve_file_exists(const char *path) {
-    struct stat st;
-    return stat(path, &st) == 0 && S_ISREG(st.st_mode);
-}
-static void ve_unlink(const char *path) { unlink(path); }
-static bool ve_replace_file(const char *tmp_path, const char *dst_path) {
-    return rename(tmp_path, dst_path) == 0;
-}
-static void ve_mkdir_p(const char *path) {
-    char tmp[1024];
-    snprintf(tmp, sizeof(tmp), "%s", path);
-    size_t len = strlen(tmp);
-    for (size_t i = 1; i < len; i++) {
-        if (tmp[i] == '/') {
-            tmp[i] = '\0';
-            mkdir(tmp, 0755);
-            tmp[i] = '/';
-        }
-    }
-    mkdir(tmp, 0755);
-}
-#endif
-
-static void studio_get_config_dir(char *out, size_t cap) {
-#ifdef _WIN32
-    wchar_t wbase[MAX_PATH] = {0};
-    DWORD n = GetEnvironmentVariableW(L"APPDATA", wbase, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) {
-        n = GetEnvironmentVariableW(L"USERPROFILE", wbase, MAX_PATH);
-        char base[1024] = ".";
-        if (n > 0 && n < MAX_PATH) ve_wide_to_utf8(wbase, base, sizeof(base));
-        snprintf(out, cap, "%s\\AppData\\Roaming\\gazedesk", base);
-    } else {
-        char base[1024];
-        ve_wide_to_utf8(wbase, base, sizeof(base));
-        snprintf(out, cap, "%s\\gazedesk", base);
-    }
-#else
-    const char *xdg = getenv("XDG_CONFIG_HOME");
-    if (xdg && xdg[0]) {
-        snprintf(out, cap, "%s/gazedesk", xdg);
-    } else {
-        const char *home = getenv("HOME");
-        snprintf(out, cap, "%s/.config/gazedesk", (home && home[0]) ? home : "/tmp");
-    }
-#endif
-    ve_mkdir_p(out);
-}
-
-static void studio_get_runtime_dir(char *out, size_t cap) {
-#ifdef _WIN32
-    wchar_t wbase[MAX_PATH] = {0};
-    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", wbase, MAX_PATH);
-    if (n == 0 || n >= MAX_PATH) {
-        n = GetEnvironmentVariableW(L"TEMP", wbase, MAX_PATH);
-    }
-    char base[1024] = ".";
-    if (n > 0 && n < MAX_PATH) ve_wide_to_utf8(wbase, base, sizeof(base));
-    snprintf(out, cap, "%s\\gazedesk", base);
-#else
-    const char *xdg = getenv("XDG_RUNTIME_DIR");
-    if (xdg && xdg[0]) {
-        snprintf(out, cap, "%s/gazedesk", xdg);
-    } else {
-        const char *state = getenv("XDG_STATE_HOME");
-        if (state && state[0]) {
-            snprintf(out, cap, "%s/gazedesk", state);
-        } else {
-            const char *home = getenv("HOME");
-            snprintf(out, cap, "%s/.local/state/gazedesk", (home && home[0]) ? home : "/tmp");
-        }
-    }
-#endif
-    ve_mkdir_p(out);
-}
-
-static void studio_get_config_path(char *out, size_t cap) {
-    char dir[960];
-    studio_get_config_dir(dir, sizeof(dir));
-#ifdef _WIN32
-    snprintf(out, cap, "%s\\config.json", dir);
-#else
-    snprintf(out, cap, "%s/config.json", dir);
-#endif
-}
-
-static void studio_get_bg_raw_path(char *out, size_t cap) {
-    char dir[960];
-    studio_get_config_dir(dir, sizeof(dir));
-#ifdef _WIN32
-    snprintf(out, cap, "%s\\bg_image.raw", dir);
-#else
-    snprintf(out, cap, "%s/bg_image.raw", dir);
-#endif
-}
-
-static void studio_get_bg_jpg_path(char *out, size_t cap) {
-    char dir[960];
-    studio_get_config_dir(dir, sizeof(dir));
-#ifdef _WIN32
-    snprintf(out, cap, "%s\\bg_image.jpg", dir);
-#else
-    snprintf(out, cap, "%s/bg_image.jpg", dir);
-#endif
-}
-
-static bool studio_safe_char_id(const char *id) {
-    if (!id || !id[0]) return false;
-    size_t n = 0;
-    for (const char *p = id; *p; p++, n++) {
-        if (n >= 48) return false;
-        unsigned char c = (unsigned char)*p;
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-')) return false;
-    }
-    return n > 0;
-}
-
-static void studio_query_param(const char *query, const char *key, char *out, size_t cap) {
-    out[0] = '\0';
-    if (!query || !key || !cap) return;
-    size_t klen = strlen(key);
-    const char *p = query;
-    while (*p) {
-        if (strncmp(p, key, klen) == 0 && p[klen] == '=') {
-            p += klen + 1;
-            size_t w = 0;
-            while (*p && *p != '&' && w + 1 < cap) {
-                if (*p == '%' && isxdigit((unsigned char)p[1]) && isxdigit((unsigned char)p[2])) {
-                    char hx[3] = { p[1], p[2], 0 };
-                    out[w++] = (char)strtol(hx, NULL, 16);
-                    p += 3;
-                } else if (*p == '+') {
-                    out[w++] = ' ';
-                    p++;
-                } else {
-                    out[w++] = *p++;
-                }
-            }
-            out[w] = '\0';
-            return;
-        }
-        const char *amp = strchr(p, '&');
-        if (!amp) break;
-        p = amp + 1;
-    }
-}
-
-static void studio_get_chars_index_path(char *out, size_t cap) {
-    char dir[960];
-    studio_get_config_dir(dir, sizeof(dir));
-#ifdef _WIN32
-    snprintf(out, cap, "%s\\characters.json", dir);
-#else
-    snprintf(out, cap, "%s/characters.json", dir);
-#endif
-}
-
-static void studio_get_char_data_path(const char *id, char *out, size_t cap) {
-    char dir[960], cdir[1024];
-    studio_get_config_dir(dir, sizeof(dir));
-#ifdef _WIN32
-    snprintf(cdir, sizeof(cdir), "%s\\characters", dir);
-    ve_mkdir_p(cdir);
-    snprintf(out, cap, "%s\\%s.vgch", cdir, id);
-#else
-    snprintf(cdir, sizeof(cdir), "%s/characters", dir);
-    ve_mkdir_p(cdir);
-    snprintf(out, cap, "%s/%s.vgch", cdir, id);
-#endif
-}
-
-static char *ve_read_file_alloc(const char *path, size_t *out_len);
-static bool ve_write_file_atomic(const char *path, const void *data, size_t len);
-static void ve_json_escape(const char *src, char *dst, size_t cap);
-
-static void studio_upsert_char_index(const char *id, const char *name, uint8_t color_mode, uint8_t eye_count, uint8_t eye_shape) {
-    char ip[1100];
-    studio_get_chars_index_path(ip, sizeof(ip));
-    size_t old_len = 0;
-    char *old = ve_read_file_alloc(ip, &old_len);
-
-    char ename[128];
-    ve_json_escape(name, ename, sizeof(ename));
-    char new_entry[320];
-    snprintf(new_entry, sizeof(new_entry),
-        "{\"id\":\"%s\",\"name\":\"%s\",\"color_mode\":%u,\"eye_count\":%u,\"eye_shape\":%u}",
-        id, ename, (unsigned)color_mode, (unsigned)eye_count, (unsigned)eye_shape);
-
-    size_t cap = old_len + 1024;
-    char *out = (char *)malloc(cap);
-    if (!out) { free(old); return; }
-    size_t w = 0;
-    out[w++] = '[';
-    bool first = true;
-
-    if (old) {
-        const char *p = old;
-        while ((p = strchr(p, '{')) != NULL) {
-            const char *end = strchr(p, '}');
-            if (!end) break;
-            size_t elen = (size_t)(end - p + 1);
-            char *tmp = (char *)malloc(elen + 1);
-            if (tmp) {
-                memcpy(tmp, p, elen); tmp[elen] = '\0';
-                char eid[64] = {0};
-                json_str(tmp, "id", eid, sizeof(eid));
-                if (eid[0] && strcmp(eid, id) != 0) {
-                    if (!first) out[w++] = ',';
-                    memcpy(out + w, tmp, elen); w += elen;
-                    first = false;
-                }
-                free(tmp);
-            }
-            p = end + 1;
-        }
-    }
-    if (!first) out[w++] = ',';
-    size_t nlen = strlen(new_entry);
-    memcpy(out + w, new_entry, nlen); w += nlen;
-    out[w++] = ']';
-    out[w] = '\0';
-
-    ve_write_file_atomic(ip, out, w);
-    free(out);
-    free(old);
-}
-
-static void studio_remove_char_index(const char *id) {
-    char ip[1100];
-    studio_get_chars_index_path(ip, sizeof(ip));
-    size_t old_len = 0;
-    char *old = ve_read_file_alloc(ip, &old_len);
-    if (!old) return;
-
-    char *out = (char *)malloc(old_len + 32);
-    if (!out) { free(old); return; }
-    size_t w = 0;
-    out[w++] = '[';
-    bool first = true;
-    const char *p = old;
-    while ((p = strchr(p, '{')) != NULL) {
-        const char *end = strchr(p, '}');
-        if (!end) break;
-        size_t elen = (size_t)(end - p + 1);
-        char *tmp = (char *)malloc(elen + 1);
-        if (tmp) {
-            memcpy(tmp, p, elen); tmp[elen] = '\0';
-            char eid[64] = {0};
-            json_str(tmp, "id", eid, sizeof(eid));
-            if (eid[0] && strcmp(eid, id) != 0) {
-                if (!first) out[w++] = ',';
-                memcpy(out + w, tmp, elen); w += elen;
-                first = false;
-            }
-            free(tmp);
-        }
-        p = end + 1;
-    }
-    out[w++] = ']';
-    out[w] = '\0';
-    ve_write_file_atomic(ip, out, w);
-    free(out);
-    free(old);
-}
-
-static void studio_get_state_path(char *out, size_t cap) {
-    char dir[960];
-    studio_get_runtime_dir(dir, sizeof(dir));
-#ifdef _WIN32
-    snprintf(out, cap, "%s\\daemon.json", dir);
-#else
-    snprintf(out, cap, "%s/daemon.json", dir);
-#endif
-}
-
-static void studio_get_trigger_path(char *out, size_t cap) {
-    char dir[960];
-    studio_get_runtime_dir(dir, sizeof(dir));
-#ifdef _WIN32
-    snprintf(out, cap, "%s\\trigger.cmd", dir);
-#else
-    snprintf(out, cap, "%s/trigger.cmd", dir);
-#endif
-}
-
-static void studio_get_self_exe(char *out, size_t cap) {
-#ifdef _WIN32
-    wchar_t wpath[1024] = {0};
-    GetModuleFileNameW(NULL, wpath, 1024);
-    ve_wide_to_utf8(wpath, out, cap);
-#else
-    const char *appimg = getenv("APPIMAGE");
-    if (appimg && appimg[0] && access(appimg, X_OK) == 0) {
-        snprintf(out, cap, "%s", appimg);
-        return;
-    }
-    ssize_t n = readlink("/proc/self/exe", out, cap - 1);
-    if (n > 0) out[n] = '\0';
-    else snprintf(out, cap, "gazedesk");
-#endif
-}
-
-static char *ve_read_file_alloc(const char *path, size_t *out_len) {
-    FILE *f = ve_fopen(path, "rb");
-    if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    if (sz < 0 || sz > 16 * 1024 * 1024) { fclose(f); return NULL; }
-    rewind(f);
-    char *buf = (char *)malloc((size_t)sz + 1);
-    if (!buf) { fclose(f); return NULL; }
-    size_t rd = fread(buf, 1, (size_t)sz, f);
-    buf[rd] = '\0';
-    fclose(f);
-    if (out_len) *out_len = rd;
-    return buf;
-}
-
-static bool ve_write_file_atomic(const char *path, const void *data, size_t len) {
-    char tmp[1100];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-    FILE *f = ve_fopen(tmp, "wb");
-    if (!f) return false;
-    bool ok = (len == 0) || (fwrite(data, 1, len, f) == len);
-    fclose(f);
-    if (!ok) { ve_unlink(tmp); return false; }
-    if (!ve_replace_file(tmp, path)) { ve_unlink(tmp); return false; }
-    return true;
-}
-
-static char *studio_ensure_config_text(size_t *out_len) {
-    char cfg_path[1024];
-    studio_get_config_path(cfg_path, sizeof(cfg_path));
-    size_t n = 0;
-    char *txt = ve_read_file_alloc(cfg_path, &n);
-    if (txt && n > 2) {
-        if (out_len) *out_len = n;
-        return txt;
-    }
-    free(txt);
-    ve_write_file_atomic(cfg_path, VE_DEFAULT_CONFIG_JSON, VE_DEFAULT_CONFIG_JSON_LEN);
-    char *copy = (char *)malloc(VE_DEFAULT_CONFIG_JSON_LEN + 1);
-    if (!copy) return NULL;
-    memcpy(copy, VE_DEFAULT_CONFIG_JSON, VE_DEFAULT_CONFIG_JSON_LEN);
-    copy[VE_DEFAULT_CONFIG_JSON_LEN] = '\0';
-    if (out_len) *out_len = VE_DEFAULT_CONFIG_JSON_LEN;
-    return copy;
-}
-
-static bool studio_pid_alive(long pid) {
-    if (pid <= 0) return false;
-#ifdef _WIN32
-    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
-    if (!h) return false;
-    DWORD code = 0;
-    BOOL ok = GetExitCodeProcess(h, &code);
-    CloseHandle(h);
-    return ok && code == STILL_ACTIVE;
-#else
-    return kill((pid_t)pid, 0) == 0;
-#endif
-}
-
-static long studio_get_daemon_pid(void) {
-    char sp[1024];
-    studio_get_state_path(sp, sizeof(sp));
-    size_t len = 0;
-    char *txt = ve_read_file_alloc(sp, &len);
-    if (!txt) return 0;
-    long pid = (long)json_float(txt, "pid", 0.0f);
-    free(txt);
-    if (pid > 0 && studio_pid_alive(pid)) return pid;
-    ve_unlink(sp);
-    return 0;
-}
-
-static void studio_write_daemon_state(long pid) {
-    char sp[1024], cfg_path[1024];
-    studio_get_state_path(sp, sizeof(sp));
-    studio_get_config_path(cfg_path, sizeof(cfg_path));
-
-    /* Escape backslashes for JSON on Windows */
-    char esc[2048];
-    size_t j = 0;
-    for (size_t i = 0; cfg_path[i] && j + 2 < sizeof(esc); i++) {
-        if (cfg_path[i] == '\\' || cfg_path[i] == '"') esc[j++] = '\\';
-        esc[j++] = cfg_path[i];
-    }
-    esc[j] = '\0';
-
-    char buf[2560];
-#ifdef _WIN32
-    const char *plat = "windows-native";
-#else
-    const char *plat = "linux-native";
-#endif
-    int n = snprintf(buf, sizeof(buf),
-        "{\n  \"pid\": %ld,\n  \"engine\": \"native\",\n  \"platform\": \"%s\",\n  \"config_path\": \"%s\"\n}\n",
-        pid, plat, esc);
-    if (n > 0) ve_write_file_atomic(sp, buf, (size_t)n);
-}
-
-static void studio_clear_daemon_state_if_pid(long my_pid) {
-    char sp[1024];
-    studio_get_state_path(sp, sizeof(sp));
-    size_t len = 0;
-    char *txt = ve_read_file_alloc(sp, &len);
-    if (!txt) return;
-    long pid = (long)json_float(txt, "pid", 0.0f);
-    free(txt);
-    if (pid == my_pid || pid <= 0) ve_unlink(sp);
-}
-
-static bool studio_stop_wallpaper(void) {
-    char sp[1024];
-    studio_get_state_path(sp, sizeof(sp));
-    long pid = studio_get_daemon_pid();
-    if (pid <= 0) {
-        ve_unlink(sp);
-        return false;
-    }
-#ifdef _WIN32
-    HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GazeDeskStopEvent");
-    if (hStop) {
-        SetEvent(hStop);
-        CloseHandle(hStop);
-    }
-    HANDLE hProc = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, (DWORD)pid);
-    if (hProc) {
-        if (WaitForSingleObject(hProc, 2000) == WAIT_TIMEOUT) {
-            TerminateProcess(hProc, 0);
-            WaitForSingleObject(hProc, 1000);
-        }
-        CloseHandle(hProc);
-    }
-    InvalidateRect(NULL, NULL, TRUE);
-#else
-    kill((pid_t)pid, SIGTERM);
-    double deadline = now_ms() + 2500.0;
-    while (now_ms() < deadline && studio_pid_alive(pid)) sleep_ms(50.0);
-    if (studio_pid_alive(pid)) kill((pid_t)pid, SIGKILL);
-#endif
-    ve_unlink(sp);
-    return true;
-}
-
-static bool studio_reload_wallpaper(void) {
-    long pid = studio_get_daemon_pid();
-    if (pid <= 0) return false;
-#ifdef _WIN32
-    HANDLE hRel = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GazeDeskReloadEvent");
-    if (hRel) {
-        SetEvent(hRel);
-        CloseHandle(hRel);
-    }
-    return true;
-#else
-    return kill((pid_t)pid, SIGUSR1) == 0;
-#endif
-}
-
-static long studio_spawn_wallpaper(void) {
-    char exe[1024], cfg[1024], trig[1024];
-    studio_get_self_exe(exe, sizeof(exe));
-    studio_get_config_path(cfg, sizeof(cfg));
-    studio_get_trigger_path(trig, sizeof(trig));
-    studio_stop_wallpaper();
-
-#ifdef _WIN32
-    (void)cfg;
-    (void)trig;
-    char cmd_utf8[1200];
-    snprintf(cmd_utf8, sizeof(cmd_utf8), "\"%s\" --wallpaper", exe);
-    wchar_t *wcmd = ve_utf8_to_wide(cmd_utf8);
-    if (!wcmd) return 0;
-
-    STARTUPINFOW si;
-    PROCESS_INFORMATION pi;
-    memset(&si, 0, sizeof(si));
-    memset(&pi, 0, sizeof(pi));
-    si.cb = sizeof(si);
-    BOOL ok = CreateProcessW(
-        NULL, wcmd, NULL, NULL, FALSE,
-        CREATE_NEW_PROCESS_GROUP,
-        NULL, NULL, &si, &pi
-    );
-    free(wcmd);
-    if (!ok) return 0;
-    long pid = (long)pi.dwProcessId;
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    studio_write_daemon_state(pid);
-    return pid;
-#else
-    pid_t pid = fork();
-    if (pid < 0) return 0;
-    if (pid == 0) {
-        setsid();
-        /* Double fork so parent never needs waitpid and daemon is cleanly orphaned */
-        pid_t pid2 = fork();
-        if (pid2 < 0) _exit(1);
-        if (pid2 > 0) _exit(0);
-        int devnull = open("/dev/null", O_RDWR);
-        if (devnull >= 0) {
-            dup2(devnull, 0);
-            dup2(devnull, 1);
-            dup2(devnull, 2);
-            if (devnull > 2) close(devnull);
-        }
-        /* Close listen socket if inherited */
-        if (g_studio_listen_sock >= 0) close(g_studio_listen_sock);
-        char *argv[] = { exe, (char *)"--wallpaper", (char *)"--config", cfg, (char *)"--trigger-file", trig, NULL };
-        execv(exe, argv);
-        _exit(127);
-    }
-    int status = 0;
-    waitpid(pid, &status, 0);
-    /* Wait briefly for grandchild to write daemon.json */
-    double deadline = now_ms() + 1800.0;
-    while (now_ms() < deadline) {
-        long dpid = studio_get_daemon_pid();
-        if (dpid > 0) return dpid;
-        sleep_ms(40.0);
-    }
-    return studio_get_daemon_pid();
-#endif
-}
-
-static bool studio_send_trigger(const char *action) {
-    if (!action || !action[0]) return false;
-    char trig[1024];
-    studio_get_trigger_path(trig, sizeof(trig));
-    char line[80];
-    int n = snprintf(line, sizeof(line), "%s\n", action);
-    if (n <= 0) return false;
-    return ve_write_file_atomic(trig, line, (size_t)n);
-}
-
-static bool studio_get_autostart(void) {
-#ifdef _WIN32
-    HKEY hk = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_READ, &hk) != ERROR_SUCCESS)
-        return false;
-    DWORD type = 0, cb = 0;
-    LONG rc = RegQueryValueExW(hk, L"GazeDesk", NULL, &type, NULL, &cb);
-    RegCloseKey(hk);
-    return rc == ERROR_SUCCESS && cb > 0;
-#else
-    char path[1024];
-    const char *xdg = getenv("XDG_CONFIG_HOME");
-    if (xdg && xdg[0]) snprintf(path, sizeof(path), "%s/autostart/gazedesk.desktop", xdg);
-    else {
-        const char *home = getenv("HOME");
-        snprintf(path, sizeof(path), "%s/.config/autostart/gazedesk.desktop", (home && home[0]) ? home : "/tmp");
-    }
-    return ve_file_exists(path);
-#endif
-}
-
-static bool studio_set_autostart(bool enabled) {
-#ifdef _WIN32
-    HKEY hk = NULL;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &hk) != ERROR_SUCCESS)
-        return studio_get_autostart();
-    if (!enabled) {
-        RegDeleteValueW(hk, L"GazeDesk");
-        RegCloseKey(hk);
-        return false;
-    }
-    char exe[1024], cmd[1200];
-    studio_get_self_exe(exe, sizeof(exe));
-    snprintf(cmd, sizeof(cmd), "\"%s\" --wallpaper", exe);
-    wchar_t *wcmd = ve_utf8_to_wide(cmd);
-    if (wcmd) {
-        RegSetValueExW(hk, L"GazeDesk", 0, REG_SZ, (const BYTE *)wcmd, (DWORD)((wcslen(wcmd) + 1) * sizeof(wchar_t)));
-        free(wcmd);
-    }
-    RegCloseKey(hk);
-    return true;
-#else
-    char dir[1024], path[1080];
-    const char *xdg = getenv("XDG_CONFIG_HOME");
-    if (xdg && xdg[0]) snprintf(dir, sizeof(dir), "%s/autostart", xdg);
-    else {
-        const char *home = getenv("HOME");
-        snprintf(dir, sizeof(dir), "%s/.config/autostart", (home && home[0]) ? home : "/tmp");
-    }
-    snprintf(path, sizeof(path), "%s/gazedesk.desktop", dir);
-    if (!enabled) {
-        ve_unlink(path);
-        return false;
-    }
-    ve_mkdir_p(dir);
-    char exe[1024];
-    studio_get_self_exe(exe, sizeof(exe));
-    char content[2048];
-    int n = snprintf(content, sizeof(content),
-        "[Desktop Entry]\n"
-        "Type=Application\n"
-        "Name=GazeDesk\n"
-        "Comment=Interactive cursor-tracking desktop wallpaper\n"
-        "Exec=\"%s\" --wallpaper\n"
-        "Icon=gazedesk\n"
-        "X-GNOME-Autostart-enabled=true\n",
-        exe);
-    if (n > 0) ve_write_file_atomic(path, content, (size_t)n);
-    return true;
-#endif
-}
-
-static void studio_get_screen_size(int *out_w, int *out_h) {
-    static int cached_w = 0, cached_h = 0;
-    if (cached_w > 0 && cached_h > 0) { *out_w = cached_w; *out_h = cached_h; return; }
-    int w = 1920, h = 1080;
-#ifdef _WIN32
-    int sw = GetSystemMetrics(SM_CXSCREEN);
-    int sh = GetSystemMetrics(SM_CYSCREEN);
-    if (sw >= 640 && sh >= 360) { w = sw; h = sh; }
-#else
-    Display *d = XOpenDisplay(NULL);
-    if (d) {
-        int scr = DefaultScreen(d);
-        int sw = DisplayWidth(d, scr);
-        int sh = DisplayHeight(d, scr);
-        if (sw >= 640 && sh >= 360) { w = sw; h = sh; }
-        XCloseDisplay(d);
-    }
-#endif
-    cached_w = w; cached_h = h;
-    *out_w = w; *out_h = h;
-}
-
-static void studio_format_status_json(char *out, size_t cap) {
-    long pid = studio_get_daemon_pid();
-    bool running = pid > 0;
-    bool autostart = studio_get_autostart();
-    int sw = 1920, sh = 1080;
-    studio_get_screen_size(&sw, &sh);
-#ifdef _WIN32
-    const char *plat = "windows-native";
-#else
-    const char *plat = "linux-native";
-#endif
-    if (running) {
-        snprintf(out, cap,
-            "{\"running\":true,\"pid\":%ld,\"engine\":\"native\",\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\",\"screen_w\":%d,\"screen_h\":%d}",
-            pid, plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO, sw, sh);
-    } else {
-        snprintf(out, cap,
-            "{\"running\":false,\"pid\":null,\"engine\":null,\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\",\"screen_w\":%d,\"screen_h\":%d}",
-            plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO, sw, sh);
-    }
-}
-
-/* ==================== NATIVE SELF-UPDATER (GITHUB RELEASES) ==================== */
-
-static int ve_compare_semver(const char *a, const char *b) {
-    int a1 = 0, a2 = 0, a3 = 0, b1 = 0, b2 = 0, b3 = 0;
-    if (a && (*a == 'v' || *a == 'V')) a++;
-    if (b && (*b == 'v' || *b == 'V')) b++;
-    if (a) sscanf(a, "%d.%d.%d", &a1, &a2, &a3);
-    if (b) sscanf(b, "%d.%d.%d", &b1, &b2, &b3);
-    if (a1 != b1) return a1 > b1 ? 1 : -1;
-    if (a2 != b2) return a2 > b2 ? 1 : -1;
-    if (a3 != b3) return a3 > b3 ? 1 : -1;
-    return 0;
-}
-
-static bool ve_url_is_trusted_release(const char *url) {
-    if (!url) return false;
-    char prefix1[160];
-    snprintf(prefix1, sizeof(prefix1), "https://github.com/%s/", GAZEDESK_GITHUB_REPO);
-    if (strncmp(url, prefix1, strlen(prefix1)) == 0) return true;
-    if (strncmp(url, "https://objects.githubusercontent.com/", 38) == 0) return true;
-    if (strncmp(url, "https://release-assets.githubusercontent.com/", 45) == 0) return true;
-    return false;
-}
-
-static void ve_json_escape(const char *src, char *dst, size_t cap) {
-    size_t w = 0;
-    if (!dst || cap == 0) return;
-    if (!src) { dst[0] = '\0'; return; }
-    for (size_t i = 0; src[i] && w + 6 < cap; i++) {
-        unsigned char c = (unsigned char)src[i];
-        if (c == '"' || c == '\\') { dst[w++] = '\\'; dst[w++] = (char)c; }
-        else if (c == '\n') { dst[w++] = '\\'; dst[w++] = 'n'; }
-        else if (c == '\r') { continue; }
-        else if (c == '\t') { dst[w++] = ' '; }
-        else if (c < 32) { continue; }
-        else { dst[w++] = (char)c; }
-    }
-    dst[w] = '\0';
-}
-
-#ifdef _WIN32
-static bool studio_https_fetch(const char *url, char **out_mem, size_t *out_len, const char *dst_file, char *err_buf, size_t err_cap) {
-    if (out_mem) *out_mem = NULL;
-    if (out_len) *out_len = 0;
-    wchar_t *wurl = ve_utf8_to_wide(url);
-    if (!wurl) { snprintf(err_buf, err_cap, "Invalid URL"); return false; }
-
-    URL_COMPONENTSW uc;
-    memset(&uc, 0, sizeof(uc));
-    uc.dwStructSize = sizeof(uc);
-    wchar_t host[256] = {0}, path[2048] = {0};
-    uc.lpszHostName = host; uc.dwHostNameLength = 256;
-    uc.lpszUrlPath = path; uc.dwUrlPathLength = 2048;
-    if (!WinHttpCrackUrl(wurl, 0, 0, &uc) || uc.nScheme != INTERNET_SCHEME_HTTPS) {
-        free(wurl);
-        snprintf(err_buf, err_cap, "HTTPS URL parse failed");
-        return false;
-    }
-    free(wurl);
-
-    HINTERNET hSess = WinHttpOpen(L"GazeDesk-Updater/2.1", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
-                                  WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
-    if (!hSess) { snprintf(err_buf, err_cap, "WinHttpOpen failed (%lu)", GetLastError()); return false; }
-    WinHttpSetTimeouts(hSess, 10000, 10000, 15000, 60000);
-    DWORD redir = WINHTTP_OPTION_REDIRECT_POLICY_ALWAYS;
-    WinHttpSetOption(hSess, WINHTTP_OPTION_REDIRECT_POLICY, &redir, sizeof(redir));
-
-    HINTERNET hConn = WinHttpConnect(hSess, host, uc.nPort ? uc.nPort : INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (!hConn) {
-        snprintf(err_buf, err_cap, "Connect failed (%lu)", GetLastError());
-        WinHttpCloseHandle(hSess);
-        return false;
-    }
-    HINTERNET hReq = WinHttpOpenRequest(hConn, L"GET", path[0] ? path : L"/", NULL,
-                                        WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
-    if (!hReq) {
-        snprintf(err_buf, err_cap, "Request open failed (%lu)", GetLastError());
-        WinHttpCloseHandle(hConn); WinHttpCloseHandle(hSess);
-        return false;
-    }
-    WinHttpAddRequestHeaders(hReq, L"Accept: application/vnd.github+json\r\n", (DWORD)-1, WINHTTP_ADDREQ_FLAG_ADD);
-
-    bool ok = false;
-    if (WinHttpSendRequest(hReq, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-        WinHttpReceiveResponse(hReq, NULL)) {
-        DWORD status = 0, st_sz = sizeof(status);
-        WinHttpQueryHeaders(hReq, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-                            WINHTTP_HEADER_NAME_BY_INDEX, &status, &st_sz, WINHTTP_NO_HEADER_INDEX);
-        if (status == 200) {
-            FILE *fp = NULL;
-            char *buf = NULL;
-            size_t cap = 65536, used = 0;
-            size_t limit = dst_file ? (64u * 1024u * 1024u) : (512u * 1024u);
-            if (dst_file) {
-                fp = ve_fopen(dst_file, "wb");
-                if (!fp) snprintf(err_buf, err_cap, "Cannot write staging file");
-            } else {
-                buf = (char *)malloc(cap);
-            }
-            if (fp || buf) {
-                ok = true;
-                BYTE chunk[16384];
-                DWORD got = 0;
-                while (WinHttpReadData(hReq, chunk, sizeof(chunk), &got) && got > 0) {
-                    if (used + got > limit) { ok = false; snprintf(err_buf, err_cap, "Download too large"); break; }
-                    if (fp) {
-                        if (fwrite(chunk, 1, got, fp) != got) { ok = false; snprintf(err_buf, err_cap, "Disk write error"); break; }
-                    } else {
-                        if (used + got + 1 >= cap) {
-                            while (used + got + 1 >= cap) cap *= 2;
-                            char *nb = (char *)realloc(buf, cap);
-                            if (!nb) { ok = false; break; }
-                            buf = nb;
-                        }
-                        memcpy(buf + used, chunk, got);
-                    }
-                    used += got;
-                }
-                if (fp) {
-                    fclose(fp);
-                    if (!ok) ve_unlink(dst_file);
-                } else {
-                    if (ok) { buf[used] = '\0'; *out_mem = buf; if (out_len) *out_len = used; }
-                    else free(buf);
-                }
-            }
-        } else {
-            snprintf(err_buf, err_cap, "GitHub HTTP %lu", (unsigned long)status);
-        }
-    } else {
-        snprintf(err_buf, err_cap, "Network error (%lu)", GetLastError());
-    }
-    WinHttpCloseHandle(hReq);
-    WinHttpCloseHandle(hConn);
-    WinHttpCloseHandle(hSess);
-    return ok;
-}
-#else
-static bool studio_https_fetch(const char *url, char **out_mem, size_t *out_len, const char *dst_file, char *err_buf, size_t err_cap) {
-    if (out_mem) *out_mem = NULL;
-    if (out_len) *out_len = 0;
-    if (dst_file) {
-        pid_t pid = fork();
-        if (pid < 0) { snprintf(err_buf, err_cap, "fork failed"); return false; }
-        if (pid == 0) {
-            int dn = open("/dev/null", O_RDWR);
-            if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
-            char *argv[] = {
-                (char *)"curl", (char *)"-fsSL", (char *)"--connect-timeout", (char *)"10",
-                (char *)"--max-time", (char *)"90", (char *)"-A", (char *)"GazeDesk-Updater/2.1",
-                (char *)"-o", (char *)dst_file, (char *)url, NULL
-            };
-            execvp("curl", argv);
-            _exit(127);
-        }
-        int st = 0;
-        waitpid(pid, &st, 0);
-        if (WIFEXITED(st) && WEXITSTATUS(st) == 0) return true;
-        ve_unlink(dst_file);
-        snprintf(err_buf, err_cap, "Download failed (curl exit %d)", WIFEXITED(st) ? WEXITSTATUS(st) : -1);
-        return false;
-    } else {
-        int fds[2];
-        if (pipe(fds) != 0) { snprintf(err_buf, err_cap, "pipe failed"); return false; }
-        pid_t pid = fork();
-        if (pid < 0) { close(fds[0]); close(fds[1]); snprintf(err_buf, err_cap, "fork failed"); return false; }
-        if (pid == 0) {
-            close(fds[0]);
-            dup2(fds[1], 1);
-            close(fds[1]);
-            int dn = open("/dev/null", O_RDWR);
-            if (dn >= 0) { dup2(dn, 0); dup2(dn, 2); if (dn > 2) close(dn); }
-            char *argv[] = {
-                (char *)"curl", (char *)"-fsSL", (char *)"--connect-timeout", (char *)"10",
-                (char *)"--max-time", (char *)"20", (char *)"-A", (char *)"GazeDesk-Updater/2.1",
-                (char *)"-H", (char *)"Accept: application/vnd.github+json",
-                (char *)url, NULL
-            };
-            execvp("curl", argv);
-            _exit(127);
-        }
-        close(fds[1]);
-        size_t cap = 65536, used = 0;
-        char *buf = (char *)malloc(cap);
-        bool ok = buf != NULL;
-        ssize_t n;
-        char chunk[4096];
-        while (ok && (n = read(fds[0], chunk, sizeof(chunk))) > 0) {
-            if (used + (size_t)n >= 512u * 1024u) { ok = false; break; }
-            if (used + (size_t)n + 1 >= cap) {
-                cap *= 2;
-                char *nb = (char *)realloc(buf, cap);
-                if (!nb) { ok = false; break; }
-                buf = nb;
-            }
-            memcpy(buf + used, chunk, (size_t)n);
-            used += (size_t)n;
-        }
-        close(fds[0]);
-        int st = 0;
-        waitpid(pid, &st, 0);
-        if (ok && WIFEXITED(st) && WEXITSTATUS(st) == 0 && used > 2) {
-            buf[used] = '\0';
-            *out_mem = buf;
-            if (out_len) *out_len = used;
-            return true;
-        }
-        free(buf);
-        snprintf(err_buf, err_cap, "GitHub check failed (offline or no release yet)");
-        return false;
-    }
-}
-#endif
-
-static bool ve_ends_with_ci(const char *s, const char *suffix) {
-    size_t sl = strlen(s), su = strlen(suffix);
-    if (sl < su) return false;
-    const char *p = s + (sl - su);
-    for (size_t i = 0; i < su; i++) {
-        if (tolower((unsigned char)p[i]) != tolower((unsigned char)suffix[i])) return false;
-    }
-    return true;
-}
+static const uint32_t STUDIO_BG_SWATCHES[6] = {
+    0x06070Bu, 0x0B0E17u, 0x110B18u, 0x081310u, 0x140B0Bu, 0x0C1018u
+};
 
 typedef struct {
-    bool ok;
-    bool update_available;
-    char latest_version[64];
-    char download_url[512];
-    char release_url[512];
-    char notes[2048];
-    char error[160];
-} UpdateCheckResult;
+    Config cfg;
+    Engine live_eng;
+    Engine forge_eng;
+    Engine thumb_eng;
+    ForgeState forge;
+    FilePicker picker;
 
-static void json_str_unescape(const char *scope, const char *key, char *out, size_t cap) {
-    if (!out || cap == 0) return;
-    out[0] = '\0';
-    const char *p = find_json_key(scope, key);
-    if (!p || *p != '"') return;
-    p++;
-    size_t n = 0;
-    while (*p && *p != '"' && n + 1 < cap) {
-        if (*p == '\\' && p[1]) {
-            p++;
-            if (*p == 'n') out[n++] = '\n';
-            else if (*p == 'r') { /* skip CR */ }
-            else if (*p == 't') out[n++] = ' ';
-            else if (*p == '"' || *p == '\\' || *p == '/') out[n++] = *p;
-            else out[n++] = *p;
-            p++;
-        } else {
-            out[n++] = *p++;
-        }
-    }
-    out[n] = '\0';
-}
+    /* Live 1:1 monitor preview framebuffer */
+    uint32_t *stage_fb;
+    int *stage_xmap;
+    int stage_w, stage_h;
 
-static void studio_check_github_update(UpdateCheckResult *res) {
-    memset(res, 0, sizeof(*res));
-    char api_url[256];
-    snprintf(api_url, sizeof(api_url), "https://api.github.com/repos/%s/releases/latest", GAZEDESK_GITHUB_REPO);
+    /* Pre-rendered real ASCII-art thumbnails for built-in (0..11) + custom chars */
+    uint32_t thumbs[MAX_TOTAL_THUMBS][THUMB_W * THUMB_H];
+    bool thumbs_valid[MAX_TOTAL_THUMBS];
+    int thumbs_variant;
+    bool thumbs_custom_pal;
+    CustomCharMeta custom_chars[STUDIO_MAX_CUSTOM_CHARS];
+    int custom_count;
 
-    char *json = NULL;
-    size_t jlen = 0;
-    if (!studio_https_fetch(api_url, &json, &jlen, NULL, res->error, sizeof(res->error))) {
-        return;
-    }
+    /* Ambient scene mini preview thumbnails (6 x 96x52) */
+    uint32_t scene_thumbs[6][96 * 52];
+    bool scene_thumbs_ready;
 
-    char tag[64] = {0};
-    json_str(json, "tag_name", tag, sizeof(tag));
-    const char *ver = (tag[0] == 'v' || tag[0] == 'V') ? tag + 1 : tag;
-    snprintf(res->latest_version, sizeof(res->latest_version), "%s", ver[0] ? ver : GAZEDESK_VERSION);
-    json_str(json, "html_url", res->release_url, sizeof(res->release_url));
-    json_str_unescape(json, "body", res->notes, sizeof(res->notes));
+    /* Navigation & UI state */
+    int tab;          /* 0=Gallery, 1=Behavior, 2=Backdrop, 3=Settings */
+    int behavior_sub; /* 0=Music, 1=Animations */
+    int char_filter;  /* 0=All, 1=Soft (0..5), 2=Sharp (6..11), 3=Custom */
+    bool look_open;
+    bool move_mode;
+    bool adapt_photo_colors;
+    bool auto_apply;  /* default true: every edit syncs live to desktop automatically */
+    float scroll_y[4];
+    float scroll_max[4];
 
-    /* Find matching platform asset download URL in release assets */
-#ifdef _WIN32
-    const char *want_suffix = "GazeDesk.exe";
-#else
-    const char *want_suffix = "GazeDesk-x86_64.AppImage";
-#endif
-    const char *scan = json;
-    while ((scan = strstr(scan, "\"browser_download_url\"")) != NULL) {
-        const char *val = find_json_key(scan, "browser_download_url");
-        if (val && *val == '"') {
-            val++;
-            char candidate[512];
-            size_t n = 0;
-            while (*val && *val != '"' && n + 1 < sizeof(candidate)) candidate[n++] = *val++;
-            candidate[n] = '\0';
-            if (ve_ends_with_ci(candidate, want_suffix)) {
-                snprintf(res->download_url, sizeof(res->download_url), "%s", candidate);
-                break;
-            }
-        }
-        scan += 22;
-    }
+    /* Dragging state on 1:1 stage */
+    int stage_drag;   /* 0=none, 1=move, 2=resize */
+    int drag_start_mx, drag_start_my;
+    float drag_orig_ox, drag_orig_oy, drag_orig_zoom;
 
-    free(json);
-    res->ok = true;
-    res->update_available = (ve_compare_semver(res->latest_version, GAZEDESK_VERSION) > 0) && (res->download_url[0] != '\0');
-}
+    /* Wallpaper daemon & live auto-apply state */
+    bool wp_running;
+    long wp_pid;
+    bool user_disabled_wp;
+    bool autostart;
+    int screen_w, screen_h;
+    bool dirty_cfg;
+    bool pending_manual_sync;
+    double dirty_since_ms;
+    double last_status_poll_ms;
 
-typedef struct {
-    char exe_path[1024];
-    char new_path[1100];
-    bool was_running;
-} UpdateApplyJob;
+    /* Toast feedback */
+    char toast_msg[128];
+    double toast_until_ms;
+
+    /* Background auto-updater state */
+    volatile int upd_checking;      /* 0=idle, 1=checking, 2=done */
+    volatile int upd_installing;    /* 0=idle, 1=downloading, 2=restarting, -1=error */
+    UpdateCheckResult upd_res;
+    char upd_install_err[160];
+    bool upd_popup_dismissed;
+
+    /* Live audio spectrum smoothing */
+    float eq_bars[24];
+    bool quit_requested;
+} StudioApp;
+
+/* ==================== BACKGROUND UPDATE CHECK THREAD ==================== */
 
 #ifdef _WIN32
-static DWORD WINAPI studio_apply_update_thread(LPVOID arg) {
-    UpdateApplyJob *job = (UpdateApplyJob *)arg;
-    sleep_ms(400.0);
-    studio_stop_wallpaper();
-    sleep_ms(250.0);
-
-    char rdir[1024], bat[1100];
-    studio_get_runtime_dir(rdir, sizeof(rdir));
-    snprintf(bat, sizeof(bat), "%s\\apply_update.cmd", rdir);
-
-    FILE *f = ve_fopen(bat, "wb");
-    if (f) {
-        fprintf(f,
-            "@echo off\r\n"
-            "chcp 65001 >nul\r\n"
-            "setlocal\r\n"
-            "set \"TARGET=%s\"\r\n"
-            "set \"NEWFILE=%s\"\r\n"
-            "timeout /t 1 /nobreak >nul\r\n"
-            "for /L %%%%i in (1,1,25) do (\r\n"
-            "  move /Y \"%%NEWFILE%%\" \"%%TARGET%%\" >nul 2>&1\r\n"
-            "  if not exist \"%%NEWFILE%%\" goto launched\r\n"
-            "  ping 127.0.0.1 -n 2 >nul\r\n"
-            ")\r\n"
-            ":launched\r\n"
-            "%s"
-            "start \"\" \"%%TARGET%%\"\r\n"
-            "del \"%%~f0\" >nul 2>&1\r\n",
-            job->exe_path, job->new_path,
-            job->was_running ? "start \"\" \"%TARGET%\" --wallpaper\r\n" : "");
-        fclose(f);
-
-        char cmd[1300];
-        snprintf(cmd, sizeof(cmd), "cmd.exe /c \"\"%s\"\"", bat);
-        wchar_t *wcmd = ve_utf8_to_wide(cmd);
-        if (wcmd) {
-            STARTUPINFOW si;
-            PROCESS_INFORMATION pi;
-            memset(&si, 0, sizeof(si));
-            memset(&pi, 0, sizeof(pi));
-            si.cb = sizeof(si);
-            si.dwFlags = STARTF_USESHOWWINDOW;
-            si.wShowWindow = SW_HIDE;
-            if (CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, NULL, NULL, &si, &pi)) {
-                CloseHandle(pi.hThread);
-                CloseHandle(pi.hProcess);
-            }
-            free(wcmd);
-        }
-    }
-    free(job);
-    ExitProcess(0);
+static DWORD WINAPI studio_upd_check_thread(LPVOID arg) {
+    StudioApp *app = (StudioApp *)arg;
+    UpdateCheckResult r;
+    studio_check_github_update(&r);
+    app->upd_res = r;
+    app->upd_checking = 2;
     return 0;
 }
 #else
-static void *studio_apply_update_thread(void *arg) {
-    UpdateApplyJob *job = (UpdateApplyJob *)arg;
-    sleep_ms(400.0);
-    studio_stop_wallpaper();
-    sleep_ms(200.0);
-
-    chmod(job->new_path, 0755);
-    if (rename(job->new_path, job->exe_path) == 0) {
-        if (job->was_running) {
-            pid_t p1 = fork();
-            if (p1 == 0) {
-                setsid();
-                if (g_studio_listen_sock >= 0) close(g_studio_listen_sock);
-                int dn = open("/dev/null", O_RDWR);
-                if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
-                char *argv[] = { job->exe_path, (char *)"--wallpaper", NULL };
-                execv(job->exe_path, argv);
-                _exit(127);
-            }
-            sleep_ms(250.0);
-        }
-        pid_t p2 = fork();
-        if (p2 == 0) {
-            setsid();
-            if (g_studio_listen_sock >= 0) close(g_studio_listen_sock);
-            int dn = open("/dev/null", O_RDWR);
-            if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
-            char *argv[] = { job->exe_path, NULL };
-            execv(job->exe_path, argv);
-            _exit(127);
-        }
-    }
-    free(job);
-    _exit(0);
+static void *studio_upd_check_thread(void *arg) {
+    StudioApp *app = (StudioApp *)arg;
+    UpdateCheckResult r;
+    studio_check_github_update(&r);
+    app->upd_res = r;
+    app->upd_checking = 2;
     return NULL;
 }
 #endif
 
-static bool studio_verify_staged_binary(const char *path, char *err_buf, size_t err_cap) {
-    FILE *f = ve_fopen(path, "rb");
-    if (!f) { snprintf(err_buf, err_cap, "Staged file missing"); return false; }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    rewind(f);
-    unsigned char hdr[4] = {0};
-    size_t rd = fread(hdr, 1, 4, f);
-    fclose(f);
-    if (sz < 150000 || rd < 4) {
-        snprintf(err_buf, err_cap, "Downloaded file too small (%ld bytes)", sz);
-        return false;
-    }
+static void studio_start_update_check(StudioApp *app) {
+    if (app->upd_checking == 1) return;
+    app->upd_checking = 1;
 #ifdef _WIN32
-    if (hdr[0] != 'M' || hdr[1] != 'Z') {
-        snprintf(err_buf, err_cap, "Invalid Windows executable header");
-        return false;
-    }
-#else
-    if (!(hdr[0] == 0x7f && hdr[1] == 'E' && hdr[2] == 'L' && hdr[3] == 'F')) {
-        snprintf(err_buf, err_cap, "Invalid Linux AppImage/ELF header");
-        return false;
-    }
-#endif
-    return true;
-}
-
-/* ==================== EMBEDDED LOOPBACK HTTP SERVER ==================== */
-
-static int ve_send_all(ve_sock_t sock, const void *buf, size_t len) {
-    const char *p = (const char *)buf;
-    size_t sent = 0;
-    while (sent < len) {
-        int n = (int)send(sock, p + sent, (int)(len - sent), 0);
-        if (n <= 0) return -1;
-        sent += (size_t)n;
-    }
-    return 0;
-}
-
-static void ve_http_send(ve_sock_t sock, int status, const char *reason, const char *ctype, const void *body, size_t len) {
-    char hdr[512];
-    int hn = snprintf(hdr, sizeof(hdr),
-        "HTTP/1.1 %d %s\r\n"
-        "Content-Type: %s\r\n"
-        "Content-Length: %zu\r\n"
-        "Cache-Control: no-store\r\n"
-        "Connection: close\r\n\r\n",
-        status, reason, ctype, len);
-    if (hn <= 0) return;
-    if (body && len > 0 && len <= 4096) {
-        char combined[4608];
-        memcpy(combined, hdr, (size_t)hn);
-        memcpy(combined + hn, body, len);
-        ve_send_all(sock, combined, (size_t)hn + len);
-    } else {
-        ve_send_all(sock, hdr, (size_t)hn);
-        if (body && len > 0) ve_send_all(sock, body, len);
-    }
-}
-
-static int ve_strncasecmp_ascii(const char *a, const char *b, size_t n) {
-    for (size_t i = 0; i < n; i++) {
-        int ca = tolower((unsigned char)a[i]);
-        int cb = tolower((unsigned char)b[i]);
-        if (ca != cb || ca == 0) return ca - cb;
-    }
-    return 0;
-}
-
-static size_t parse_content_length(const char *hdrs) {
-    const char *p = hdrs;
-    while (*p) {
-        if (ve_strncasecmp_ascii(p, "content-length:", 15) == 0) {
-            p += 15;
-            while (*p == ' ' || *p == '\t') p++;
-            long v = strtol(p, NULL, 10);
-            return (v > 0 && v <= 16 * 1024 * 1024) ? (size_t)v : 0;
-        }
-        const char *nl = strchr(p, '\n');
-        if (!nl) break;
-        p = nl + 1;
-    }
-    return 0;
-}
-
-static void handle_http_client(ve_sock_t sock) {
-    g_studio_last_hit_ms = now_ms();
-
-    size_t cap = 16384, used = 0;
-    char *req = (char *)malloc(cap);
-    if (!req) { ve_close_sock(sock); return; }
-
-    char *hdr_end = NULL;
-    size_t content_len = 0;
-    size_t header_bytes = 0;
-
-    while (used < 16 * 1024 * 1024 + 8192) {
-        if (used + 4096 >= cap) {
-            size_t need = hdr_end ? (header_bytes + content_len + 16) : (cap * 2);
-            if (need < cap * 2) need = cap * 2;
-            if (need > 16 * 1024 * 1024 + 16384) need = 16 * 1024 * 1024 + 16384;
-            cap = need;
-            char *nb = (char *)realloc(req, cap);
-            if (!nb) { free(req); ve_close_sock(sock); return; }
-            req = nb;
-        }
-        int r = (int)recv(sock, req + used, (int)(cap - used - 1), 0);
-        if (r <= 0) break;
-        used += (size_t)r;
-        req[used] = '\0';
-
-        if (!hdr_end) {
-            hdr_end = strstr(req, "\r\n\r\n");
-            if (hdr_end) {
-                header_bytes = (size_t)(hdr_end - req) + 4;
-                content_len = parse_content_length(req);
-            }
-        }
-        if (hdr_end && used >= header_bytes + content_len) break;
-    }
-
-    if (!hdr_end) {
-        free(req);
-        ve_close_sock(sock);
-        return;
-    }
-
-    char method[16] = {0}, raw_path[256] = {0};
-    sscanf(req, "%15s %255s", method, raw_path);
-    const char *query = "";
-    char *q = strchr(raw_path, '?');
-    if (q) { *q = '\0'; query = q + 1; }
-
-    const char *body = req + header_bytes;
-    size_t body_len = used > header_bytes ? (used - header_bytes) : 0;
-    if (body_len > content_len && content_len > 0) body_len = content_len;
-
-    if (strcmp(method, "GET") == 0) {
-        if (strcmp(raw_path, "/") == 0 || strcmp(raw_path, "/studio") == 0) {
-            ve_http_send(sock, 200, "OK", "text/html; charset=utf-8", VE_STUDIO_HTML, VE_STUDIO_HTML_LEN);
-        } else if (strcmp(raw_path, "/preview") == 0 || strcmp(raw_path, "/eye.html") == 0) {
-            ve_http_send(sock, 200, "OK", "text/html; charset=utf-8", VE_EYE_HTML, VE_EYE_HTML_LEN);
-        } else if (strcmp(raw_path, "/favicon.ico") == 0) {
-            ve_http_send(sock, 204, "No Content", "image/x-icon", NULL, 0);
-        } else if (strcmp(raw_path, "/api/meta") == 0) {
-            ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", VE_META_JSON, VE_META_JSON_LEN);
-        } else if (strcmp(raw_path, "/api/config") == 0) {
-            studio_lock();
-            size_t clen = 0;
-            char *cfg = studio_ensure_config_text(&clen);
-            studio_unlock();
-            if (cfg) {
-                ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", cfg, clen);
-                free(cfg);
-            } else {
-                ve_http_send(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"read failed\"}", 23);
-            }
-        } else if (strcmp(raw_path, "/api/status") == 0) {
-            char st[512];
-            studio_lock();
-            studio_format_status_json(st, sizeof(st));
-            studio_unlock();
-            ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", st, strlen(st));
-        } else if (strcmp(raw_path, "/api/audio") == 0) {
-            char e_trk[256], ab[512];
-            ve_json_escape(g_audio_vibe.track, e_trk, sizeof(e_trk));
-            int rn = snprintf(ab, sizeof(ab),
-                "{\"active\":%s,\"level\":%.4f,\"bass\":%.4f,\"mid\":%.4f,\"treble\":%.4f,"
-                "\"beat\":%.4f,\"phase\":%.4f,\"bpm\":%.1f,\"mood\":\"%s\",\"track\":\"%s\"}",
-                g_audio_vibe.active ? "true" : "false",
-                (double)g_audio_vibe.level, (double)g_audio_vibe.bass,
-                (double)g_audio_vibe.mid, (double)g_audio_vibe.treble,
-                (double)g_audio_vibe.beat, (double)g_audio_vibe.phase,
-                (double)g_audio_vibe.bpm, audio_mood_name(g_audio_vibe.mood), e_trk);
-            ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", ab, (size_t)rn);
-        } else if (strcmp(raw_path, "/api/audio/stream") == 0) {
-            const char *sse_hdr =
-                "HTTP/1.1 200 OK\r\n"
-                "Content-Type: text/event-stream\r\n"
-                "Cache-Control: no-cache\r\n"
-                "Connection: keep-alive\r\n\r\n";
-            if (ve_send_all(sock, sse_hdr, strlen(sse_hdr)) == 0) {
-                while (g_studio_server_running) {
-                    char e_trk[256], ab[544];
-                    ve_json_escape(g_audio_vibe.track, e_trk, sizeof(e_trk));
-                    int rn = snprintf(ab, sizeof(ab),
-                        "data: {\"active\":%s,\"level\":%.4f,\"bass\":%.4f,\"mid\":%.4f,\"treble\":%.4f,"
-                        "\"beat\":%.4f,\"phase\":%.4f,\"bpm\":%.1f,\"mood\":\"%s\",\"track\":\"%s\"}\n\n",
-                        g_audio_vibe.active ? "true" : "false",
-                        (double)g_audio_vibe.level, (double)g_audio_vibe.bass,
-                        (double)g_audio_vibe.mid, (double)g_audio_vibe.treble,
-                        (double)g_audio_vibe.beat, (double)g_audio_vibe.phase,
-                        (double)g_audio_vibe.bpm, audio_mood_name(g_audio_vibe.mood), e_trk);
-                    if (rn <= 0 || ve_send_all(sock, ab, (size_t)rn) != 0) break;
-                    g_studio_last_hit_ms = now_ms();
-                    sleep_ms(75.0);
-                }
-            }
-        } else if (strcmp(raw_path, "/api/update/check") == 0) {
-            UpdateCheckResult ur;
-            studio_check_github_update(&ur);
-            char e_dl[640], e_rel[640], e_notes[3072], e_err[256], resp[5120];
-            ve_json_escape(ur.download_url, e_dl, sizeof(e_dl));
-            ve_json_escape(ur.release_url, e_rel, sizeof(e_rel));
-            ve_json_escape(ur.notes, e_notes, sizeof(e_notes));
-            ve_json_escape(ur.error, e_err, sizeof(e_err));
-            int rn = snprintf(resp, sizeof(resp),
-                "{\"ok\":%s,\"current_version\":\"%s\",\"latest_version\":\"%s\","
-                "\"update_available\":%s,\"download_url\":\"%s\",\"release_url\":\"%s\","
-                "\"notes\":\"%s\",\"error\":\"%s\",\"repo\":\"%s\"}",
-                ur.ok ? "true" : "false", GAZEDESK_VERSION,
-                ur.latest_version[0] ? ur.latest_version : GAZEDESK_VERSION,
-                ur.update_available ? "true" : "false",
-                e_dl, e_rel, e_notes, e_err, GAZEDESK_GITHUB_REPO);
-            ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", resp, (size_t)rn);
-        } else if (strcmp(raw_path, "/api/characters") == 0) {
-            char cp[1100];
-            studio_lock();
-            studio_get_chars_index_path(cp, sizeof(cp));
-            size_t clen = 0;
-            char *cj = ve_read_file_alloc(cp, &clen);
-            studio_unlock();
-            if (cj && clen > 0) {
-                ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", cj, clen);
-                free(cj);
-            } else {
-                free(cj);
-                ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", "[]", 2);
-            }
-        } else if (strcmp(raw_path, "/api/characters/data") == 0) {
-            char cid[64] = {0};
-            studio_query_param(query, "id", cid, sizeof(cid));
-            if (!studio_safe_char_id(cid)) {
-                ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"bad id\"}", 18);
-            } else {
-                char dp[1150];
-                studio_lock();
-                studio_get_char_data_path(cid, dp, sizeof(dp));
-                size_t dlen = 0;
-                char *dat = ve_read_file_alloc(dp, &dlen);
-                studio_unlock();
-                if (dat && dlen >= 64) {
-                    ve_http_send(sock, 200, "OK", "application/octet-stream", dat, dlen);
-                    free(dat);
-                } else {
-                    free(dat);
-                    ve_http_send(sock, 404, "Not Found", "application/json", "{\"error\":\"not found\"}", 21);
-                }
-            }
-        } else if (strcmp(raw_path, "/api/bg-image") == 0) {
-            char jp[1024];
-            studio_lock();
-            studio_get_bg_jpg_path(jp, sizeof(jp));
-            size_t jlen = 0;
-            char *jpg = ve_read_file_alloc(jp, &jlen);
-            studio_unlock();
-            if (jpg && jlen > 0) {
-                ve_http_send(sock, 200, "OK", "image/jpeg", jpg, jlen);
-                free(jpg);
-            } else {
-                free(jpg);
-                ve_http_send(sock, 404, "Not Found", "application/json", "{\"error\":\"no image\"}", 20);
-            }
-        } else if (strcmp(raw_path, "/api/events") == 0) {
-            studio_lock();
-            size_t clen = 0;
-            char *cfg = studio_ensure_config_text(&clen);
-            studio_unlock();
-            const char *sse_hdr =
-                "HTTP/1.1 200 OK\r\n"
-                "Content-Type: text/event-stream\r\n"
-                "Cache-Control: no-cache\r\n"
-                "Connection: close\r\n\r\n";
-            ve_send_all(sock, sse_hdr, strlen(sse_hdr));
-            if (cfg) {
-                /* Flatten newlines for valid SSE data line */
-                char *flat = (char *)malloc(clen + 32);
-                if (flat) {
-                    size_t w = 0;
-                    memcpy(flat, "event: config\ndata: ", 20);
-                    w = 20;
-                    for (size_t i = 0; i < clen; i++) {
-                        if (cfg[i] != '\r' && cfg[i] != '\n') flat[w++] = cfg[i];
-                    }
-                    flat[w++] = '\n';
-                    flat[w++] = '\n';
-                    ve_send_all(sock, flat, w);
-                    free(flat);
-                }
-                free(cfg);
-            }
-        } else {
-            const char *nf = "{\"error\":\"not found\"}";
-            ve_http_send(sock, 404, "Not Found", "application/json", nf, strlen(nf));
-        }
-    } else if (strcmp(method, "POST") == 0) {
-        char *body_str = (char *)malloc(body_len + 1);
-        if (body_str) { memcpy(body_str, body, body_len); body_str[body_len] = '\0'; }
-
-        if (strcmp(raw_path, "/api/apply") == 0 && body_str) {
-            /* Trim leading whitespace and verify JSON object */
-            const char *p = body_str;
-            while (*p && isspace((unsigned char)*p)) p++;
-            if (*p != '{') {
-                const char *err = "{\"error\":\"invalid json\"}";
-                ve_http_send(sock, 400, "Bad Request", "application/json", err, strlen(err));
-            } else {
-                char cfg_path[1024];
-                studio_lock();
-                studio_get_config_path(cfg_path, sizeof(cfg_path));
-                ve_write_file_atomic(cfg_path, body_str, body_len);
-                if (studio_get_daemon_pid() > 0) {
-                    studio_reload_wallpaper();
-                } else {
-                    studio_spawn_wallpaper();
-                }
-                char st[512];
-                studio_format_status_json(st, sizeof(st));
-                studio_unlock();
-
-                size_t resp_cap = body_len + strlen(st) + 64;
-                char *resp = (char *)malloc(resp_cap);
-                if (resp) {
-                    int rn = snprintf(resp, resp_cap, "{\"config\":%s,\"status\":%s}", body_str, st);
-                    ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", resp, (size_t)rn);
-                    free(resp);
-                }
-            }
-        } else if (strcmp(raw_path, "/api/stop") == 0) {
-            char st[512];
-            studio_lock();
-            studio_stop_wallpaper();
-            studio_format_status_json(st, sizeof(st));
-            studio_unlock();
-            ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", st, strlen(st));
-        } else if (strcmp(raw_path, "/api/trigger") == 0 && body_str) {
-            char action[48] = {0};
-            json_str(body_str, "action", action, sizeof(action));
-            studio_lock();
-            studio_send_trigger(action);
-            studio_unlock();
-            const char *ok = "{\"ok\":true}";
-            ve_http_send(sock, 200, "OK", "application/json", ok, strlen(ok));
-        } else if (strcmp(raw_path, "/api/bg-image") == 0 && body_len >= 12 && memcmp(body, "VEBG", 4) == 0) {
-            const uint8_t *ub = (const uint8_t *)body;
-            uint32_t iw = (uint32_t)ub[4] | ((uint32_t)ub[5] << 8) | ((uint32_t)ub[6] << 16) | ((uint32_t)ub[7] << 24);
-            uint32_t ih = (uint32_t)ub[8] | ((uint32_t)ub[9] << 8) | ((uint32_t)ub[10] << 16) | ((uint32_t)ub[11] << 24);
-            size_t expect = 12u + (size_t)iw * (size_t)ih * 3u;
-            if (iw >= 16 && iw <= 4096 && ih >= 16 && ih <= 4096 && body_len >= expect) {
-                char rp[1024];
-                studio_lock();
-                studio_get_bg_raw_path(rp, sizeof(rp));
-                bool ok = ve_write_file_atomic(rp, body, expect);
-                studio_unlock();
-                if (ok) {
-                    char resp[96];
-                    int rn = snprintf(resp, sizeof(resp), "{\"ok\":true,\"width\":%u,\"height\":%u}", iw, ih);
-                    ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
-                } else {
-                    ve_http_send(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"write failed\"}", 24);
-                }
-            } else {
-                ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"invalid image\"}", 25);
-            }
-        } else if (strcmp(raw_path, "/api/bg-image-jpg") == 0 && body_len > 32 && body_len <= 8 * 1024 * 1024) {
-            char jp[1024];
-            studio_lock();
-            studio_get_bg_jpg_path(jp, sizeof(jp));
-            bool ok = ve_write_file_atomic(jp, body, body_len);
-            studio_unlock();
-            if (ok) ve_http_send(sock, 200, "OK", "application/json", "{\"ok\":true}", 11);
-            else ve_http_send(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"write failed\"}", 24);
-        } else if (strcmp(raw_path, "/api/characters/save") == 0 && body_len >= 64 && body_len <= 1024 * 1024 && memcmp(body, "VGCH", 4) == 0) {
-            char cid[64] = {0}, cname[80] = {0};
-            studio_query_param(query, "id", cid, sizeof(cid));
-            studio_query_param(query, "name", cname, sizeof(cname));
-            if (!studio_safe_char_id(cid)) {
-                ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"bad id\"}", 18);
-            } else {
-                if (!cname[0]) snprintf(cname, sizeof(cname), "My Character");
-                const uint8_t *ub = (const uint8_t *)body;
-                uint16_t cw = (uint16_t)ub[4] | ((uint16_t)ub[5] << 8);
-                uint16_t ch = (uint16_t)ub[6] | ((uint16_t)ub[7] << 8);
-                size_t expect = 64u + (size_t)cw * (size_t)ch * 6u;
-                if (cw >= 32 && cw <= 256 && ch >= 32 && ch <= 256 && body_len >= expect) {
-                    char dp[1150];
-                    studio_lock();
-                    studio_get_char_data_path(cid, dp, sizeof(dp));
-                    bool ok = ve_write_file_atomic(dp, body, expect);
-                    if (ok) studio_upsert_char_index(cid, cname, ub[8], ub[9], ub[10]);
-                    studio_unlock();
-                    if (ok) {
-                        char resp[192], ecname[128];
-                        ve_json_escape(cname, ecname, sizeof(ecname));
-                        int rn = snprintf(resp, sizeof(resp), "{\"ok\":true,\"id\":\"%s\",\"name\":\"%s\"}", cid, ecname);
-                        ve_http_send(sock, 200, "OK", "application/json; charset=utf-8", resp, (size_t)rn);
-                    } else {
-                        ve_http_send(sock, 500, "Internal Server Error", "application/json", "{\"error\":\"write failed\"}", 24);
-                    }
-                } else {
-                    ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"invalid vgch\"}", 24);
-                }
-            }
-        } else if (strcmp(raw_path, "/api/characters/delete") == 0) {
-            char cid[64] = {0};
-            studio_query_param(query, "id", cid, sizeof(cid));
-            if (!studio_safe_char_id(cid)) {
-                ve_http_send(sock, 400, "Bad Request", "application/json", "{\"error\":\"bad id\"}", 18);
-            } else {
-                char dp[1150];
-                studio_lock();
-                studio_get_char_data_path(cid, dp, sizeof(dp));
-                ve_unlink(dp);
-                studio_remove_char_index(cid);
-                studio_unlock();
-                ve_http_send(sock, 200, "OK", "application/json", "{\"ok\":true}", 11);
-            }
-        } else if (strcmp(raw_path, "/api/bg-image/clear") == 0) {
-            char rp[1024], jp[1024];
-            studio_lock();
-            studio_get_bg_raw_path(rp, sizeof(rp));
-            studio_get_bg_jpg_path(jp, sizeof(jp));
-            ve_unlink(rp);
-            ve_unlink(jp);
-            studio_unlock();
-            ve_http_send(sock, 200, "OK", "application/json", "{\"ok\":true}", 11);
-        } else if (strcmp(raw_path, "/api/autostart") == 0 && body_str) {
-            bool en = json_bool(body_str, "enabled", false);
-            studio_lock();
-            bool actual = studio_set_autostart(en);
-            studio_unlock();
-            char resp[64];
-            int rn = snprintf(resp, sizeof(resp), "{\"autostart\":%s}", actual ? "true" : "false");
-            ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
-        } else if (strcmp(raw_path, "/api/update/install") == 0) {
-            char dl_url[512] = {0}, target_ver[64] = {0}, err_msg[192] = {0};
-            if (body_str) {
-                json_str(body_str, "download_url", dl_url, sizeof(dl_url));
-                json_str(body_str, "version", target_ver, sizeof(target_ver));
-            }
-            if (!dl_url[0]) {
-                UpdateCheckResult ur;
-                studio_check_github_update(&ur);
-                if (!ur.ok || !ur.download_url[0]) {
-                    char e_err[256], resp[384];
-                    ve_json_escape(ur.error[0] ? ur.error : "No release binary found", e_err, sizeof(e_err));
-                    int rn = snprintf(resp, sizeof(resp), "{\"ok\":false,\"error\":\"%s\"}", e_err);
-                    ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
-                    free(body_str); free(req); ve_close_sock(sock); return;
-                }
-                snprintf(dl_url, sizeof(dl_url), "%s", ur.download_url);
-                snprintf(target_ver, sizeof(target_ver), "%s", ur.latest_version);
-            }
-            if (!ve_url_is_trusted_release(dl_url)) {
-                const char *err = "{\"ok\":false,\"error\":\"Untrusted update URL\"}";
-                ve_http_send(sock, 400, "Bad Request", "application/json", err, strlen(err));
-            } else {
-                UpdateApplyJob *job = (UpdateApplyJob *)calloc(1, sizeof(UpdateApplyJob));
-                studio_get_self_exe(job->exe_path, sizeof(job->exe_path));
-                snprintf(job->new_path, sizeof(job->new_path), "%s.new", job->exe_path);
-                job->was_running = (studio_get_daemon_pid() > 0);
-
-                bool dl_ok = studio_https_fetch(dl_url, NULL, NULL, job->new_path, err_msg, sizeof(err_msg));
-                if (dl_ok) dl_ok = studio_verify_staged_binary(job->new_path, err_msg, sizeof(err_msg));
-                if (!dl_ok) {
-                    ve_unlink(job->new_path);
-                    free(job);
-                    char e_err[256], resp[384];
-                    ve_json_escape(err_msg[0] ? err_msg : "Download failed", e_err, sizeof(e_err));
-                    int rn = snprintf(resp, sizeof(resp), "{\"ok\":false,\"error\":\"%s\"}", e_err);
-                    ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
-                } else {
-                    char resp[192];
-                    int rn = snprintf(resp, sizeof(resp),
-                        "{\"ok\":true,\"restarting\":true,\"version\":\"%s\"}",
-                        target_ver[0] ? target_ver : "latest");
-                    ve_http_send(sock, 200, "OK", "application/json", resp, (size_t)rn);
-#ifdef _WIN32
-                    HANDLE th = CreateThread(NULL, 0, studio_apply_update_thread, job, 0, NULL);
-                    if (th) CloseHandle(th);
-#else
-                    pthread_t th;
-                    if (pthread_create(&th, NULL, studio_apply_update_thread, job) == 0) pthread_detach(th);
-#endif
-                }
-            }
-        } else {
-            const char *nf = "{\"error\":\"not found\"}";
-            ve_http_send(sock, 404, "Not Found", "application/json", nf, strlen(nf));
-        }
-        free(body_str);
-    } else {
-        const char *bad = "{\"error\":\"method not allowed\"}";
-        ve_http_send(sock, 405, "Method Not Allowed", "application/json", bad, strlen(bad));
-    }
-
-    free(req);
-    ve_close_sock(sock);
-}
-
-#ifdef _WIN32
-static DWORD WINAPI client_thread_proc(LPVOID arg) {
-    ve_sock_t sock = (ve_sock_t)(intptr_t)arg;
-    handle_http_client(sock);
-    return 0;
-}
-
-static DWORD WINAPI server_accept_proc(LPVOID arg) {
-    (void)arg;
-    while (g_studio_server_running) {
-        ve_sock_t client = accept(g_studio_listen_sock, NULL, NULL);
-        if (client == VE_INVALID_SOCK) {
-            if (!g_studio_server_running) break;
-            sleep_ms(10.0);
-            continue;
-        }
-        int nd = 1;
-        setsockopt(client, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
-        HANDLE th = CreateThread(NULL, 0, client_thread_proc, (LPVOID)(intptr_t)client, 0, NULL);
-        if (th) CloseHandle(th);
-        else handle_http_client(client);
-    }
-    return 0;
-}
-#else
-static void *client_thread_proc(void *arg) {
-    ve_sock_t sock = (ve_sock_t)(intptr_t)arg;
-    handle_http_client(sock);
-    return NULL;
-}
-
-static void *server_accept_proc(void *arg) {
-    (void)arg;
-    while (g_studio_server_running) {
-        ve_sock_t client = accept(g_studio_listen_sock, NULL, NULL);
-        if (client < 0) {
-            if (!g_studio_server_running) break;
-            if (errno == EINTR) continue;
-            sleep_ms(10.0);
-            continue;
-        }
-        int nd = 1;
-        setsockopt(client, IPPROTO_TCP, TCP_NODELAY, (const char *)&nd, sizeof(nd));
-        pthread_t th;
-        if (pthread_create(&th, NULL, client_thread_proc, (void *)(intptr_t)client) == 0) {
-            pthread_detach(th);
-        } else {
-            handle_http_client(client);
-        }
-    }
-    return NULL;
-}
-#endif
-
-static int studio_start_http_server(void) {
-    studio_lock_init();
-#ifdef _WIN32
-    WSADATA wsa;
-    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) return 0;
-#else
-    signal(SIGPIPE, SIG_IGN);
-#endif
-
-    ve_sock_t ls = socket(AF_INET, SOCK_STREAM, 0);
-    if (ls == VE_INVALID_SOCK) return 0;
-
-    int opt = 1;
-    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, (const char *)&opt, sizeof(opt));
-
-    struct sockaddr_in addr;
-    memset(&addr, 0, sizeof(addr));
-    addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    addr.sin_port = 0; /* ephemeral free port */
-
-    if (bind(ls, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(ls, 32) != 0) {
-        ve_close_sock(ls);
-        return 0;
-    }
-
-    socklen_t alen = sizeof(addr);
-    if (getsockname(ls, (struct sockaddr *)&addr, &alen) != 0) {
-        ve_close_sock(ls);
-        return 0;
-    }
-    int port = (int)ntohs(addr.sin_port);
-
-    g_studio_listen_sock = ls;
-    g_studio_server_running = 1;
-    g_studio_last_hit_ms = now_ms();
-
-#ifdef _WIN32
-    HANDLE th = CreateThread(NULL, 0, server_accept_proc, NULL, 0, NULL);
-    if (th) CloseHandle(th);
+    HANDLE th = CreateThread(NULL, 0, studio_upd_check_thread, app, 0, NULL);
+    if (th) CloseHandle(th); else app->upd_checking = 0;
 #else
     pthread_t th;
-    if (pthread_create(&th, NULL, server_accept_proc, NULL) == 0) pthread_detach(th);
-#endif
-    return port;
-}
-
-static void studio_stop_http_server(void) {
-    g_studio_server_running = 0;
-    if (g_studio_listen_sock != VE_INVALID_SOCK) {
-        ve_close_sock(g_studio_listen_sock);
-        g_studio_listen_sock = VE_INVALID_SOCK;
-    }
-#ifdef _WIN32
-    WSACleanup();
+    if (pthread_create(&th, NULL, studio_upd_check_thread, app) == 0) pthread_detach(th);
+    else app->upd_checking = 0;
 #endif
 }
 
-static void studio_wait_for_browser_heartbeat(void) {
-    /* Used when browser handed off to an existing instance or via default browser open */
-    double start = now_ms();
-    bool saw_hit = false;
-    while (1) {
-        sleep_ms(300.0);
-        double now = now_ms();
-        if (g_studio_last_hit_ms > start + 50.0) saw_hit = true;
-        if (!saw_hit && (now - start) > 15000.0) break;
-        if (saw_hit && (now - g_studio_last_hit_ms) > 9500.0) break;
+static void studio_begin_update_install(StudioApp *app) {
+    if (app->upd_installing == 1 || app->upd_installing == 2) return;
+    if (!app->upd_res.download_url[0]) return;
+    app->upd_installing = 1;
+    app->upd_install_err[0] = '\0';
+
+    UpdateInstallTask *t = (UpdateInstallTask *)calloc(1, sizeof(UpdateInstallTask));
+    if (!t) { app->upd_installing = -1; return; }
+    snprintf(t->download_url, sizeof(t->download_url), "%s", app->upd_res.download_url);
+    studio_get_self_exe(t->exe_path, sizeof(t->exe_path));
+    snprintf(t->new_path, sizeof(t->new_path), "%s.new", t->exe_path);
+    t->was_running = (studio_get_daemon_pid() > 0);
+    t->status_flag = &app->upd_installing;
+    t->err_out = app->upd_install_err;
+    t->err_cap = sizeof(app->upd_install_err);
+
+#ifdef _WIN32
+    HANDLE th = CreateThread(NULL, 0, studio_install_update_thread, t, 0, NULL);
+    if (th) CloseHandle(th); else { free(t); app->upd_installing = -1; }
+#else
+    pthread_t th;
+    if (pthread_create(&th, NULL, studio_install_update_thread, t) == 0) pthread_detach(th);
+    else { free(t); app->upd_installing = -1; }
+#endif
+}
+
+/* ==================== LIVE AUTO-APPLY, IMAGE PICKING & THUMBNAILS ==================== */
+
+static void studio_toast(StudioApp *app, const char *msg, double dur_ms) {
+    snprintf(app->toast_msg, sizeof(app->toast_msg), "%s", msg);
+    app->toast_until_ms = now_ms() + dur_ms;
+}
+
+static void studio_mark_dirty(StudioApp *app, bool immediate) {
+    double t = now_ms();
+    apply_config_to_engine(&app->live_eng, &app->cfg, t);
+    app->dirty_cfg = true;
+    app->pending_manual_sync = !app->auto_apply;
+    app->dirty_since_ms = immediate ? (t - 500.0) : t;
+}
+
+static void studio_commit_to_desktop(StudioApp *app) {
+    app->dirty_cfg = false;
+    app->pending_manual_sync = false;
+    if (!studio_save_config(&app->cfg)) return;
+
+    long pid = studio_get_daemon_pid();
+    if (pid > 0) {
+        studio_reload_wallpaper();
+        app->wp_running = true;
+        app->wp_pid = pid;
+    } else if (!app->user_disabled_wp) {
+        long npid = studio_spawn_wallpaper();
+        app->wp_pid = npid;
+        app->wp_running = (npid > 0);
+        if (app->wp_running) studio_toast(app, "Wallpaper active on desktop", 2200.0);
     }
 }
 
-/* ==================== STUDIO GUI WINDOW LAUNCHERS ==================== */
+static void studio_flush_auto_apply(StudioApp *app, double t) {
+    if (!app->dirty_cfg || !app->auto_apply) return;
+    if (t - app->dirty_since_ms < 75.0) return;
+    studio_commit_to_desktop(app);
+}
 
+static void studio_invalidate_thumbs(StudioApp *app) {
+    memset(app->thumbs_valid, 0, sizeof(app->thumbs_valid));
+}
+
+static void studio_refresh_custom_list(StudioApp *app) {
+    app->custom_count = studio_list_custom_chars(app->custom_chars, STUDIO_MAX_CUSTOM_CHARS);
+    for (int i = NUM_CAT_STYLES; i < MAX_TOTAL_THUMBS; i++) app->thumbs_valid[i] = false;
+}
+
+static void studio_handle_dropped_file(StudioApp *app, const char *path) {
+    if (!path || !path[0]) return;
+    if (app->forge.open) {
+        if (forge_load_image_path(&app->forge, path)) {
+            studio_toast(app, "Image loaded — customize extraction & Living FX!", 2400.0);
+        } else {
+            studio_toast(app, "Unsupported image (use PNG/JPG/BMP/GIF)", 2400.0);
+        }
+    } else {
+        if (studio_import_backdrop_photo(path, &app->cfg, app->adapt_photo_colors)) {
+            studio_invalidate_thumbs(app);
+            studio_mark_dirty(app, true);
+            app->tab = 2;
+            studio_toast(app, "Custom photo applied to desktop", 2400.0);
+        } else {
+            studio_toast(app, "Unsupported image file (use PNG/JPG/BMP)", 2600.0);
+        }
+    }
+}
+
+/* Open native Windows dialog OR built-in fast dark Linux FilePicker (never freezes or fails silently!) */
+static void studio_request_image_pick(StudioApp *app, int target) {
 #ifdef _WIN32
-static bool find_windows_app_browser(char *out, size_t cap) {
-    const wchar_t *env_vars[3] = { L"PROGRAMFILES(X86)", L"PROGRAMFILES", L"LOCALAPPDATA" };
-    const char *rels[3] = {
-        "Microsoft\\Edge\\Application\\msedge.exe",
-        "Google\\Chrome\\Application\\chrome.exe",
-        "BraveSoftware\\Brave-Browser\\Application\\brave.exe"
-    };
-    for (int r = 0; r < 3; r++) {
-        for (int e = 0; e < 3; e++) {
-            wchar_t wroot[MAX_PATH] = {0};
-            DWORD n = GetEnvironmentVariableW(env_vars[e], wroot, MAX_PATH);
-            if (n > 0 && n < MAX_PATH) {
-                char root[1024];
-                ve_wide_to_utf8(wroot, root, sizeof(root));
-                snprintf(out, cap, "%s\\%s", root, rels[r]);
-                if (ve_file_exists(out)) return true;
+    char picked[1024];
+    if (studio_pick_image_file(picked, sizeof(picked))) {
+        if (target == 2) forge_load_image_path(&app->forge, picked);
+        else studio_handle_dropped_file(app, picked);
+    }
+#else
+    fp_open(&app->picker, target);
+#endif
+}
+
+/* Render ONE vivid ASCII-art character thumbnail using peak-preserving area downsampling */
+static void studio_bake_one_thumb(StudioApp *app, int slot) {
+    if (slot < 0 || slot >= MAX_TOTAL_THUMBS) return;
+    Config tc;
+    set_default_config(&tc);
+    tc.variant = app->cfg.variant;
+    tc.custom_palette = app->cfg.custom_palette;
+    memcpy(tc.cp, app->cfg.cp, sizeof(tc.cp));
+    tc.bg_r = 7; tc.bg_g = 9; tc.bg_b = 14;
+    tc.bg_preset = 0;
+    tc.bg_image_enabled = false;
+    tc.music_reactive = false;
+    tc.idle_life = false;
+    tc.brightness = 1.38f;
+    tc.contrast = 1.18f;
+    tc.zoom = 1.04f;
+
+    if (slot < NUM_CAT_STYLES) {
+        tc.cat_style = slot;
+        tc.custom_char_id[0] = '\0';
+    } else {
+        int ci = slot - NUM_CAT_STYLES;
+        if (ci >= app->custom_count) return;
+        tc.cat_style = -1;
+        snprintf(tc.custom_char_id, sizeof(tc.custom_char_id), "%s", app->custom_chars[ci].id);
+        tc.custom_char_rev = app->cfg.custom_char_rev + 1;
+    }
+
+    double t = 4200.0;
+    app->thumb_eng.blink_start = -5000.0;
+    app->thumb_eng.next_blink = 999999.0;
+    app->thumb_eng.lid = 0.0f;
+    app->thumb_eng.yaw = 0.0f;
+    app->thumb_eng.pitch = 0.0f;
+    app->thumb_eng.target_x = 0.0f;
+    app->thumb_eng.target_y = 0.0f;
+    app->thumb_eng.vibe_lvl = app->thumb_eng.vibe_bass = app->thumb_eng.vibe_beat = 0.0f;
+    app->thumb_eng.last_t = t - 16.0;
+    apply_config_to_engine(&app->thumb_eng, &tc, t);
+    render_eye_frame(&app->thumb_eng, t);
+
+    uint32_t *dst = app->thumbs[slot];
+    float sx_step = (float)EYE_W / (float)THUMB_W;
+    float sy_step = (float)EYE_H / (float)THUMB_H;
+    for (int y = 0; y < THUMB_H; y++) {
+        int y0 = (int)((float)y * sy_step);
+        int y1 = (int)((float)(y + 1) * sy_step);
+        if (y1 <= y0) y1 = y0 + 1;
+        if (y1 > EYE_H) y1 = EYE_H;
+        for (int x = 0; x < THUMB_W; x++) {
+            int x0 = (int)((float)x * sx_step);
+            int x1 = (int)((float)(x + 1) * sx_step);
+            if (x1 <= x0) x1 = x0 + 1;
+            if (x1 > EYE_W) x1 = EYE_W;
+            uint32_t sr = 0, sg = 0, sb = 0, mr = 0, mg = 0, mb = 0, cnt = 0;
+            for (int sy = y0; sy < y1; sy++) {
+                const uint32_t *srow = app->thumb_eng.eye_buf + (size_t)sy * EYE_W;
+                for (int sx = x0; sx < x1; sx++) {
+                    uint32_t p = srow[sx];
+                    uint32_t r = (p >> 16) & 255u, g = (p >> 8) & 255u, b = p & 255u;
+                    sr += r; sg += g; sb += b; cnt++;
+                    if (r > mr) mr = r;
+                    if (g > mg) mg = g;
+                    if (b > mb) mb = b;
+                }
+            }
+            if (cnt == 0) cnt = 1;
+            uint32_t ar = (sr / cnt * 55u + mr * 45u) / 100u;
+            uint32_t ag = (sg / cnt * 55u + mg * 45u) / 100u;
+            uint32_t ab = (sb / cnt * 55u + mb * 45u) / 100u;
+            dst[(size_t)y * THUMB_W + (size_t)x] = (0xFFu << 24) | (ar << 16) | (ag << 8) | ab;
+        }
+    }
+    app->thumbs_valid[slot] = true;
+}
+
+static void studio_bake_scene_thumbs(StudioApp *app) {
+    Config saved = app->thumb_eng.cfg;
+    for (int p = 0; p < 6; p++) {
+        Config c;
+        set_default_config(&c);
+        c.variant = app->cfg.variant;
+        c.bg_r = app->cfg.bg_r; c.bg_g = app->cfg.bg_g; c.bg_b = app->cfg.bg_b;
+        c.bg_preset = p;
+        app->thumb_eng.cfg = c;
+        if (p == 0) {
+            uint32_t px = (0xFFu << 24) | ((uint32_t)c.bg_r << 16) | ((uint32_t)c.bg_g << 8) | c.bg_b;
+            for (int i = 0; i < 96 * 52; i++) app->scene_thumbs[p][i] = px;
+        } else {
+            engine_render_ambient_bg(&app->thumb_eng, 96, 52);
+            if (app->thumb_eng.bg_scaled) {
+                memcpy(app->scene_thumbs[p], app->thumb_eng.bg_scaled, 96u * 52u * sizeof(uint32_t));
             }
         }
     }
-    return false;
+    app->thumb_eng.cfg = saved;
+    app->scene_thumbs_ready = true;
+}
+
+static void studio_init(StudioApp *app) {
+    memset(app, 0, sizeof(*app));
+    studio_get_screen_size(&app->screen_w, &app->screen_h);
+
+    char cfg_path[1024];
+    size_t clen = 0;
+    char *ensure = studio_ensure_config_text(&clen);
+    free(ensure);
+    studio_get_config_path(cfg_path, sizeof(cfg_path));
+
+    set_default_config(&app->cfg);
+    load_config_file(cfg_path, &app->cfg);
+    app->cfg.cat_mode = true;
+
+    engine_init(&app->live_eng);
+    engine_set_cfg_dir_from_path(&app->live_eng, cfg_path);
+    apply_config_to_engine(&app->live_eng, &app->cfg, now_ms());
+
+    engine_init(&app->thumb_eng);
+    engine_set_cfg_dir_from_path(&app->thumb_eng, cfg_path);
+
+    engine_init(&app->forge_eng);
+    engine_set_cfg_dir_from_path(&app->forge_eng, cfg_path);
+    forge_init(&app->forge);
+
+    app->adapt_photo_colors = true;
+    app->auto_apply = true;
+    app->thumbs_variant = app->cfg.variant;
+    app->thumbs_custom_pal = app->cfg.custom_palette;
+    studio_refresh_custom_list(app);
+
+    app->wp_pid = studio_get_daemon_pid();
+    app->wp_running = (app->wp_pid > 0);
+    app->autostart = studio_get_autostart();
+    app->last_status_poll_ms = now_ms();
+
+    studio_start_update_check(app);
+}
+
+static void studio_free(StudioApp *app) {
+    free(app->stage_fb);
+    free(app->stage_xmap);
+    forge_free(&app->forge);
+    engine_free(&app->live_eng);
+    engine_free(&app->thumb_eng);
+    engine_free(&app->forge_eng);
+}
+
+/* ==================== TOP CHROME ==================== */
+
+static void studio_draw_top_bar(UiCtx *u, StudioApp *app) {
+    int bar_h = 54;
+    ui_fill_rect(u, 0, 0, u->w, bar_h, UCOL_BG_CHROME, 255);
+    ui_fill_rect(u, 0, bar_h, u->w, 1, UCOL_LINE_SOFT, 255);
+
+    ui_round_rect(u, 16, 12, 30, 30, 8.0f, UCOL_ACCENT_BG, 255, UCOL_ACCENT_LINE, 255);
+    ui_draw_icon(u, UI_ICON_LOGO, 31.0f, 27.0f, 16.0f, UCOL_ACCENT, 255);
+    ui_text(u, UI_FONT_MD, 56, 17, "GazeDesk", UCOL_TEXT, 255);
+
+    char ver[32];
+    snprintf(ver, sizeof(ver), "v%s", GAZEDESK_VERSION);
+    ui_text(u, UI_FONT_MONO, 134, 21, ver, UCOL_TEXT_DIM, 255);
+
+    const char *tabs[4] = { "Gallery", "Behavior", "Backdrop", "Settings" };
+    int tw = 420;
+    if (u->w < 1120) tw = 356;
+    int tx = (u->w - tw) / 2;
+    if (tx < 196) tx = 196;
+    int old_tab = app->tab;
+    ui_segmented(u, 100, tx, 10, tw, 34, tabs, 4, &app->tab);
+    if (app->tab != old_tab && app->tab == 2 && !app->scene_thumbs_ready) {
+        studio_bake_scene_thumbs(app);
+    }
+
+    int right_x = u->w - 16;
+
+    /* Single Clean Wallpaper ON/OFF Toggle Pill */
+    int pill_w = app->wp_running ? 148 : 154;
+    int px = right_x - pill_w;
+    bool hov = ui_in_rect(u, px, 11, pill_w, 32);
+    if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 120; }
+    if (u->active_id == 120 && u->released && hov) {
+        if (app->wp_running) {
+            studio_stop_wallpaper();
+            app->wp_running = false;
+            app->wp_pid = 0;
+            app->user_disabled_wp = true;
+            studio_toast(app, "Desktop wallpaper paused", 1800.0);
+        } else {
+            studio_save_config(&app->cfg);
+            long npid = studio_spawn_wallpaper();
+            app->wp_pid = npid;
+            app->wp_running = (npid > 0);
+            app->user_disabled_wp = !app->wp_running;
+            studio_toast(app, app->wp_running ? "Desktop wallpaper active" : "Could not start wallpaper", 2000.0);
+        }
+    }
+    if (app->wp_running) {
+        ui_round_rect(u, px, 11, pill_w, 32, 9.0f, hov ? 0x13301Eu : UCOL_LIVE_BG, 255, UCOL_LIVE_LINE, 255);
+        ui_circle(u, (float)(px + 16), 27.0f, 4.2f, UCOL_LIVE, 255, 0, 0, 0);
+        ui_text(u, UI_FONT_SB, px + 28, 19, "Wallpaper ON", UCOL_LIVE, 255);
+    } else {
+        ui_round_rect(u, px, 11, pill_w, 32, 9.0f, hov ? UCOL_BG_SURF_ACT : UCOL_BG_SURF, 255, UCOL_LINE_STRONG, 255);
+        ui_circle(u, (float)(px + 16), 27.0f, 4.0f, UCOL_TEXT_DIM, 255, 0, 0, 0);
+        ui_text(u, UI_FONT_SB, px + 28, 19, "Wallpaper OFF", UCOL_TEXT_SUB, 255);
+    }
+    right_x = px - 8;
+
+    /* Manual Sync button only appears if user explicitly turned off Auto-Apply in Settings */
+    if (!app->auto_apply && app->pending_manual_sync) {
+        if (ui_btn(u, 118, right_x - 88, 11, 88, 32, "Sync Now", UI_BTN_PRIMARY, false)) {
+            studio_commit_to_desktop(app);
+            studio_toast(app, "Synced to desktop", 1600.0);
+        }
+        right_x -= 96;
+    }
+
+    if (app->upd_res.ok && app->upd_res.update_available && app->tab != 3 && right_x - 102 > tx + tw + 8) {
+        if (ui_btn(u, 115, right_x - 98, 13, 98, 28, "Update Ready", UI_BTN_ACCENT_OUTLINE, true)) {
+            app->tab = 3;
+            app->upd_popup_dismissed = false;
+        }
+    }
+}
+
+/* ==================== LEFT 1:1 MONITOR PREVIEW STAGE ==================== */
+
+static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, int sh, double t) {
+    ui_fill_rect(u, sx, sy, sw, sh, UCOL_BG_APP, 255);
+
+    int top_y = sy + 14;
+    char res_lbl[48];
+    snprintf(res_lbl, sizeof(res_lbl), "%d \xc3\x97 %d", app->screen_w, app->screen_h);
+    int rw = ui_text_w(UI_FONT_MONO, res_lbl) + 22;
+    ui_round_rect(u, sx + 22, top_y, rw, 26, 7.0f, UCOL_BG_CHROME, 255, UCOL_LINE, 255);
+    ui_text_center(u, UI_FONT_MONO, sx + 22, top_y, rw, 26, res_lbl, UCOL_TEXT_SUB, 255);
+
+    int ax = sx + 22 + rw + 8;
+    const char *auto_lbl = app->auto_apply ? (app->wp_running ? "Auto-Sync Live" : "Auto-Sync Ready") : "Manual Sync";
+    int aw = ui_text_w(UI_FONT_XS, auto_lbl) + 28;
+    ui_round_rect(u, ax, top_y, aw, 26, 7.0f, UCOL_BG_CHROME, 255, UCOL_LINE_SOFT, 255);
+    ui_circle(u, (float)(ax + 12), (float)(top_y + 13), 3.2f,
+              (app->auto_apply && app->wp_running) ? UCOL_ACCENT : UCOL_TEXT_DIM, 255, 0, 0, 0);
+    ui_text(u, UI_FONT_XS, ax + 21, top_y + 6, auto_lbl, app->wp_running ? UCOL_TEXT_SUB : UCOL_TEXT_DIM, 255);
+
+    if (app->cfg.music_reactive && g_audio_vibe.bpm > 35.0f) {
+        char bpm_s[32];
+        snprintf(bpm_s, sizeof(bpm_s), "%d BPM", (int)lrintf(g_audio_vibe.bpm));
+        int bw = ui_text_w(UI_FONT_MONO, bpm_s) + 32;
+        int bx = sx + sw - bw - 22;
+        ui_round_rect(u, bx, top_y, bw, 26, 7.0f, UCOL_ACCENT_BG, 255, UCOL_ACCENT_LINE, 255);
+        ui_circle(u, (float)(bx + 12), (float)(top_y + 13), 3.3f, UCOL_ACCENT, 255, 0, 0, 0);
+        ui_text(u, UI_FONT_MONO, bx + 22, top_y + 7, bpm_s, UCOL_ACCENT, 255);
+    }
+
+    /* Compute EXACT 1:1 monitor aspect ratio frame */
+    int pad_x = 22, top_area = 52, bot_area = 74;
+    int avail_w = sw - pad_x * 2;
+    int avail_h = sh - top_area - bot_area;
+    if (avail_w < 280) avail_w = 280;
+    if (avail_h < 180) avail_h = 180;
+
+    float mon_ar = (float)app->screen_w / (float)(app->screen_h > 0 ? app->screen_h : 1080);
+    int fw = avail_w;
+    int fh = (int)lrintf((float)fw / mon_ar);
+    if (fh > avail_h) { fh = avail_h; fw = (int)lrintf((float)fh * mon_ar); }
+    if (fw < 220) fw = 220;
+    if (fh < 130) fh = 130;
+    int fx = sx + (sw - fw) / 2;
+    int fy = sy + top_area + (avail_h - fh) / 2;
+
+    if (app->stage_w != fw || app->stage_h != fh || !app->stage_fb) {
+        free(app->stage_fb);
+        free(app->stage_xmap);
+        app->stage_fb = (uint32_t *)malloc((size_t)fw * (size_t)fh * sizeof(uint32_t));
+        app->stage_xmap = (int *)malloc((size_t)fw * sizeof(int));
+        app->stage_w = fw;
+        app->stage_h = fh;
+    }
+
+    bool over_stage = !app->picker.open && ui_in_rect(u, fx, fy, fw, fh);
+    if (!app->picker.open) {
+        float cnx = clamp01((float)(u->mx - fx) / (float)fw);
+        float cny = clamp01((float)(u->my - fy) / (float)fh);
+        int click_btn = 0;
+        if (over_stage && !app->move_mode && u->pressed) click_btn = 1;
+        else if (over_stage && !app->move_mode && u->rmb_pressed) click_btn = 3;
+        engine_set_cursor(&app->live_eng, cnx, cny, click_btn, t);
+    }
+    if (app->stage_fb && app->stage_xmap) {
+        render_eye_frame(&app->live_eng, t);
+        blit_to_screen(&app->live_eng, app->stage_fb, fw, fh, app->stage_xmap);
+        ui_blit_rounded(u, fx, fy, fw, fh, 12.0f, app->stage_fb, fw, fh);
+    }
+
+    ui_round_rect(u, fx - 1, fy - 1, fw + 2, fh + 2, 13.0f, 0, 0,
+                  app->move_mode ? UCOL_ACCENT : UCOL_LINE_STRONG, app->move_mode ? 210 : 255);
+
+    /* Direct Drag & Scroll Move/Resize Overlay */
+    if (app->move_mode && !app->picker.open) {
+        float bs_x = (float)fw / (float)EYE_W;
+        float bs_y = (float)fh / (float)EYE_H;
+        float base_sc = (bs_x > bs_y ? bs_x : bs_y) * 1.04f * app->cfg.zoom;
+        float box_w = (float)EYE_W * base_sc * 0.62f;
+        float box_h = (float)EYE_H * base_sc * 0.72f;
+        float cx = (float)fx + (float)fw * (0.5f + app->cfg.offset_x / 100.0f);
+        float cy = (float)fy + (float)fh * (0.5f + app->cfg.offset_y / 100.0f);
+        int bx = (int)lrintf(cx - box_w * 0.5f);
+        int by = (int)lrintf(cy - box_h * 0.5f);
+        int bw = (int)lrintf(box_w);
+        int bh = (int)lrintf(box_h);
+
+        bool out_of_bounds = (bx < fx + 4 || by < fy + 4 || bx + bw > fx + fw - 4 || by + bh > fy + fh - 4);
+        uint32_t guide_col = out_of_bounds ? UCOL_WARN : UCOL_ACCENT;
+
+        ui_clip_push(u, fx + 1, fy + 1, fw - 2, fh - 2);
+        ui_fill_rect(u, fx + fw / 2, fy, 1, fh, UCOL_ACCENT, 55);
+        ui_fill_rect(u, fx, fy + fh / 2, fw, 1, UCOL_ACCENT, 55);
+
+        int tb_h = (int)lrintf((float)fh * 0.045f);
+        if (tb_h < 18) tb_h = 18;
+        ui_fill_rect(u, fx, fy + fh - tb_h, fw, tb_h, UCOL_BG_CHROME, 185);
+        ui_fill_rect(u, fx, fy + fh - tb_h, fw, 1, UCOL_LINE_STRONG, 200);
+        ui_text_center(u, UI_FONT_MONO, fx, fy + fh - tb_h, fw, tb_h, "TASKBAR AREA (SAFE ZONE)", UCOL_TEXT_DIM, 230);
+
+        ui_round_rect(u, bx, by, bw, bh, 8.0f, 0, 0, guide_col, 230);
+        int corners[4][2] = { {bx, by}, {bx + bw, by}, {bx, by + bh}, {bx + bw, by + bh} };
+        bool over_corner = false;
+        for (int c = 0; c < 4; c++) {
+            ui_circle(u, (float)corners[c][0], (float)corners[c][1], 5.5f, guide_col, 255, UCOL_BG_WELL, 255, 1.5f);
+            if (hypotf((float)(u->mx - corners[c][0]), (float)(u->my - corners[c][1])) <= 12.0f) over_corner = true;
+        }
+        ui_clip_pop(u);
+
+        char pos_txt[64];
+        if (out_of_bounds) snprintf(pos_txt, sizeof(pos_txt), "Outside frame! \xc2\xb7 %d%%", (int)lrintf(app->cfg.zoom * 100.0f));
+        else if (fabsf(app->cfg.offset_x) < 1.2f && fabsf(app->cfg.offset_y) < 1.2f)
+            snprintf(pos_txt, sizeof(pos_txt), "Center \xc2\xb7 %d%%", (int)lrintf(app->cfg.zoom * 100.0f));
+        else snprintf(pos_txt, sizeof(pos_txt), "%+d%%, %+d%% \xc2\xb7 %d%%",
+                      (int)lrintf(app->cfg.offset_x), (int)lrintf(app->cfg.offset_y), (int)lrintf(app->cfg.zoom * 100.0f));
+        int plw = ui_text_w(UI_FONT_MONO, pos_txt) + 24;
+        int plx = fx + (fw - plw) / 2, ply = fy + 12;
+        ui_round_rect(u, plx, ply, plw, 26, 13.0f,
+                      out_of_bounds ? UCOL_WARN_BG : UCOL_BG_CHROME, 238,
+                      out_of_bounds ? UCOL_WARN : UCOL_ACCENT_LINE, 255);
+        ui_text_center(u, UI_FONT_MONO, plx, ply, plw, 26, pos_txt, out_of_bounds ? UCOL_WARN : UCOL_TEXT, 255);
+
+        if (over_stage) {
+            u->cursor = over_corner ? UI_CURSOR_NWSE : UI_CURSOR_MOVE;
+            if (u->double_clicked) {
+                app->cfg.offset_x = 0.0f; app->cfg.offset_y = 0.0f; app->cfg.zoom = 1.0f;
+                studio_mark_dirty(app, true);
+                studio_toast(app, "Centered at 100%", 1500.0);
+            } else if (u->pressed) {
+                app->stage_drag = over_corner ? 2 : 1;
+                app->drag_start_mx = u->mx; app->drag_start_my = u->my;
+                app->drag_orig_ox = app->cfg.offset_x; app->drag_orig_oy = app->cfg.offset_y;
+                app->drag_orig_zoom = app->cfg.zoom;
+                u->active_id = 190;
+            }
+            if (u->wheel != 0) {
+                app->cfg.zoom = clampf(app->cfg.zoom + (float)u->wheel * 0.08f, 0.25f, 2.5f);
+                studio_mark_dirty(app, false);
+            }
+        }
+        if (app->stage_drag > 0) {
+            if (u->down) {
+                if (app->stage_drag == 1) {
+                    u->cursor = UI_CURSOR_MOVE;
+                    float nx = clampf(app->drag_orig_ox + (float)(u->mx - app->drag_start_mx) / (float)fw * 100.0f, -50.0f, 50.0f);
+                    float ny = clampf(app->drag_orig_oy + (float)(u->my - app->drag_start_my) / (float)fh * 100.0f, -50.0f, 50.0f);
+                    if (fabsf(nx) < 2.0f) nx = 0.0f;
+                    if (fabsf(ny) < 2.0f) ny = 0.0f;
+                    app->cfg.offset_x = nx; app->cfg.offset_y = ny;
+                    studio_mark_dirty(app, false);
+                } else {
+                    u->cursor = UI_CURSOR_NWSE;
+                    float d0 = hypotf((float)app->drag_start_mx - cx, (float)app->drag_start_my - cy);
+                    float d1 = hypotf((float)u->mx - cx, (float)u->my - cy);
+                    if (d0 > 8.0f) {
+                        app->cfg.zoom = clampf(app->drag_orig_zoom * (d1 / d0), 0.25f, 2.5f);
+                        studio_mark_dirty(app, false);
+                    }
+                }
+            } else {
+                app->stage_drag = 0;
+                studio_mark_dirty(app, true);
+            }
+        }
+    }
+
+    /* Floating Update Ready Pop-up (bottom-right of stage) */
+    if (!app->picker.open && app->upd_res.ok && app->upd_res.update_available && !app->upd_popup_dismissed) {
+        int uw = 326, uh = 170;
+        int ux = fx + fw - uw - 14, uy = fy + fh - uh - 14;
+        ui_round_rect(u, ux, uy, uw, uh, 12.0f, UCOL_BG_PANEL, 246, UCOL_ACCENT_LINE, 255);
+
+        char badge[80];
+        snprintf(badge, sizeof(badge), "NEW v%s", app->upd_res.latest_version);
+        int bw = ui_text_w(UI_FONT_MONO, badge) + 26;
+        ui_round_rect(u, ux + 14, uy + 14, bw, 22, 11.0f, UCOL_ACCENT_BG, 255, UCOL_ACCENT_LINE, 255);
+        ui_circle(u, (float)(ux + 23), (float)(uy + 25), 3.2f, UCOL_ACCENT, 255, 0, 0, 0);
+        ui_text(u, UI_FONT_MONO, ux + 31, uy + 19, badge, UCOL_ACCENT, 255);
+
+        if (ui_btn(u, 195, ux + uw - 34, uy + 10, 24, 24, NULL, UI_BTN_GHOST, false)) app->upd_popup_dismissed = true;
+        ui_draw_icon(u, UI_ICON_CLOSE, (float)(ux + uw - 22), (float)(uy + 22), 11.0f, UCOL_TEXT_DIM, 255);
+
+        ui_text(u, UI_FONT_MD, ux + 14, uy + 44, "Update ready to install", UCOL_TEXT, 255);
+        const char *notes = app->upd_res.notes[0] ? app->upd_res.notes : "Bug fixes, performance upgrades & polish.";
+        char line1[96] = {0}, line2[96] = {0};
+        const char *nl = strchr(notes, '\n');
+        if (nl) {
+            size_t n1 = (size_t)(nl - notes); if (n1 > 90) n1 = 90;
+            memcpy(line1, notes, n1); line1[n1] = '\0';
+            while (*nl == '\n' || *nl == ' ') nl++;
+            const char *nl2 = strchr(nl, '\n');
+            size_t n2 = nl2 ? (size_t)(nl2 - nl) : strlen(nl); if (n2 > 90) n2 = 90;
+            memcpy(line2, nl, n2); line2[n2] = '\0';
+        } else snprintf(line1, sizeof(line1), "%.90s", notes);
+        ui_text_ellip(u, UI_FONT_XS, ux + 14, uy + 70, uw - 28, line1, UCOL_TEXT_SUB, 255);
+        if (line2[0]) ui_text_ellip(u, UI_FONT_XS, ux + 14, uy + 88, uw - 28, line2, UCOL_TEXT_SUB, 255);
+
+        const char *ubtn = (app->upd_installing == 1) ? "Downloading..." :
+                           (app->upd_installing == 2) ? "Restarting..." : "Update & Restart";
+        if (ui_btn(u, 196, ux + 14, uy + uh - 46, 184, 32, ubtn, UI_BTN_PRIMARY, false)) studio_begin_update_install(app);
+        if (ui_btn(u, 197, ux + 206, uy + uh - 46, 106, 32, "Later", UI_BTN_SECONDARY, false)) app->upd_popup_dismissed = true;
+    }
+
+    /* Bottom Floating Dock */
+    int dock_w = 408, dock_h = 44;
+    int dx = sx + (sw - dock_w) / 2;
+    int dy = sy + sh - dock_h - 14;
+    ui_round_rect(u, dx, dy, dock_w, dock_h, 12.0f, UCOL_BG_CHROME, 255, UCOL_LINE, 255);
+
+    if (ui_btn(u, 200, dx + 6, dy + 6, 76, 32, "Purr", UI_BTN_GHOST, false)) {
+        trigger_action(&app->live_eng, "purr", t);
+        if (app->wp_running) studio_send_trigger("purr");
+    }
+    if (ui_btn(u, 201, dx + 86, dy + 6, 72, 32, "Beat", UI_BTN_GHOST, false)) {
+        trigger_action(&app->live_eng, "beat", t);
+        if (app->wp_running) studio_send_trigger("beat");
+    }
+    if (ui_btn(u, 202, dx + 162, dy + 6, 72, 32, "Wink", UI_BTN_GHOST, false)) {
+        trigger_action(&app->live_eng, "wink", t);
+        if (app->wp_running) studio_send_trigger("wink");
+    }
+    ui_fill_rect(u, dx + 242, dy + 12, 1, 20, UCOL_LINE, 255);
+    if (ui_btn(u, 203, dx + 252, dy + 6, 150, 32, app->move_mode ? "Done Moving (M)" : "Move & Size (M)",
+               UI_BTN_ACCENT_OUTLINE, app->move_mode)) {
+        app->move_mode = !app->move_mode;
+    }
+
+    if (app->toast_msg[0] && t < app->toast_until_ms) {
+        int tsw = ui_text_w(UI_FONT_SB, app->toast_msg) + 28;
+        int tsx = sx + (sw - tsw) / 2;
+        int tsy = dy - 38;
+        ui_round_rect(u, tsx, tsy, tsw, 30, 15.0f, UCOL_BG_SURF_HI, 245, UCOL_ACCENT_LINE, 255);
+        ui_text_center(u, UI_FONT_SB, tsx, tsy, tsw, 30, app->toast_msg, UCOL_TEXT, 255);
+    }
+}
+
+/* ==================== TAB 0: GALLERY (VISUAL ASCII LOOKS + CRISP EDIT!) ==================== */
+
+static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, int w, double t) {
+    int cy = y;
+    ui_text(u, UI_FONT_LG, x, cy, "Gallery", UCOL_TEXT, 255);
+    cy += 25;
+    ui_text(u, UI_FONT_XS, x, cy, "Pick any look — changes sync live to your desktop.", UCOL_TEXT_SUB, 255);
+    cy += 22;
+
+    /* Clean, spacious full-width action row (zero crowding with title!) */
+    int abw = (w - 10) / 2;
+    if (ui_btn(u, 300, x, cy, abw, 34, "+ New", UI_BTN_PRIMARY, false)) {
+        app->forge.edit_id[0] = '\0';
+        app->forge.mode = 0;
+        app->forge.build_tab = 0;
+        app->forge.left_scroll = 0.0f;
+        app->forge.right_scroll = 0.0f;
+        app->forge.open = true;
+        app->forge.dirty = true;
+    }
+    if (ui_btn(u, 301, x + abw + 10, cy, abw, 34, "Edit Selected", UI_BTN_SECONDARY, false)) {
+        if (app->cfg.cat_style < 0 && app->cfg.custom_char_id[0]) {
+            if (!forge_open_existing_vgch(&app->forge, app->cfg.custom_char_id)) {
+                forge_open_builtin_style(&app->forge, 0, app->cfg.variant);
+            }
+        } else {
+            forge_open_builtin_style(&app->forge, app->cfg.cat_style, app->cfg.variant);
+        }
+    }
+    cy += 44;
+
+    const char *flts[4] = { "All", "Soft", "Sharp", "Custom" };
+    ui_segmented(u, 310, x, cy, w, 30, flts, 4, &app->char_filter);
+    cy += 38;
+
+    /* Color Theme Swatch Rail (always visible right above the ASCII gallery) */
+    ui_round_rect(u, x, cy, w, 40, 10.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+    for (int i = 0; i < NUM_EYES; i++) {
+        int vi = STUDIO_THEME_ORDER[i];
+        float sx = (float)x + 18.0f + (float)i * ((float)(w - 36) / (float)(NUM_EYES - 1));
+        float sy = (float)cy + 20.0f;
+        bool sel = (!app->cfg.custom_palette && app->cfg.variant == vi);
+        bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 11.5f;
+        if (hov) {
+            u->cursor = UI_CURSOR_HAND;
+            if (u->pressed) u->active_id = 530 + i;
+            if (u->active_id == 530 + i && u->released) {
+                app->cfg.variant = vi;
+                app->cfg.custom_palette = false;
+                app->scene_thumbs_ready = false;
+                studio_mark_dirty(app, true);
+            }
+        }
+        ui_circle(u, sx, sy, sel ? 10.0f : (hov ? 9.0f : 8.0f), STUDIO_THEME_SWATCH[vi], 255,
+                  UCOL_TEXT, sel ? 255 : 0, 2.0f);
+    }
+    cy += 50;
+
+    if (app->thumbs_variant != app->cfg.variant || app->thumbs_custom_pal != app->cfg.custom_palette) {
+        app->thumbs_variant = app->cfg.variant;
+        app->thumbs_custom_pal = app->cfg.custom_palette;
+        studio_invalidate_thumbs(app);
+    }
+    int baked_this_frame = 0;
+
+    int slots[MAX_TOTAL_THUMBS];
+    int nslots = 0;
+    if (app->char_filter == 0 || app->char_filter == 1) for (int i = 0; i < 6; i++) slots[nslots++] = i;
+    if (app->char_filter == 0 || app->char_filter == 2) for (int i = 6; i < 12; i++) slots[nslots++] = i;
+    if (app->char_filter == 0 || app->char_filter == 3) for (int i = 0; i < app->custom_count; i++) slots[nslots++] = NUM_CAT_STYLES + i;
+
+    if (nslots == 0 && app->char_filter == 3) {
+        ui_round_rect(u, x, cy, w, 118, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        ui_text_center(u, UI_FONT_SB, x, cy + 20, w, 20, "No custom characters yet", UCOL_TEXT, 255);
+        ui_text_center(u, UI_FONT_XS, x, cy + 44, w, 18, "Build, turn any image alive, or paint.", UCOL_TEXT_SUB, 255);
+        if (ui_btn(u, 319, x + (w - 150) / 2, cy + 72, 150, 32, "+ Open Forge", UI_BTN_PRIMARY, false)) {
+            app->forge.edit_id[0] = '\0'; app->forge.open = true; app->forge.dirty = true;
+        }
+        cy += 132;
+    } else {
+        int gap = 10;
+        int cw = (w - gap) / 2;
+        int ch = (int)lrintf((float)cw * (float)THUMB_H / (float)THUMB_W);
+
+        for (int k = 0; k < nslots; k++) {
+            int slot = slots[k];
+            if (!app->thumbs_valid[slot] && baked_this_frame < 4) {
+                studio_bake_one_thumb(app, slot);
+                baked_this_frame++;
+            }
+            int col = k % 2, row = k / 2;
+            int tx = x + col * (cw + gap);
+            int ty = cy + row * (ch + gap);
+
+            bool is_custom = (slot >= NUM_CAT_STYLES);
+            bool selected = is_custom
+                ? (app->cfg.cat_style < 0 && strcmp(app->cfg.custom_char_id, app->custom_chars[slot - NUM_CAT_STYLES].id) == 0)
+                : (app->cfg.cat_style == slot);
+
+            bool hov = ui_in_rect(u, tx, ty, cw, ch);
+            bool edit_hov = is_custom && hov && ui_in_rect(u, tx + 6, ty + 6, 42, 20);
+            bool del_hov  = is_custom && hov && ui_in_rect(u, tx + cw - 26, ty + 6, 20, 20);
+
+            if (hov && !del_hov && !edit_hov) {
+                u->cursor = UI_CURSOR_HAND;
+                if (u->pressed) u->active_id = 400 + k;
+            }
+            if (u->active_id == 400 + k && u->released && hov && !del_hov && !edit_hov) {
+                if (is_custom) {
+                    app->cfg.cat_style = -1;
+                    snprintf(app->cfg.custom_char_id, sizeof(app->cfg.custom_char_id), "%s", app->custom_chars[slot - NUM_CAT_STYLES].id);
+                } else {
+                    app->cfg.cat_style = slot;
+                    app->cfg.custom_char_id[0] = '\0';
+                }
+                studio_mark_dirty(app, true);
+            }
+
+            ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0x07090Eu, 255,
+                          selected ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
+            if (app->thumbs_valid[slot]) {
+                ui_blit_rounded(u, tx + 2, ty + 2, cw - 4, ch - 4, 9.0f, app->thumbs[slot], THUMB_W, THUMB_H);
+            }
+            if (selected) {
+                ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0, 0, UCOL_ACCENT, 255);
+                ui_round_rect(u, tx + 1, ty + 1, cw - 2, ch - 2, 10.0f, 0, 0, UCOL_ACCENT, 130);
+                if (!hov || !is_custom) {
+                    ui_circle(u, (float)(tx + cw - 12), (float)(ty + 12), 4.0f, UCOL_ACCENT, 255, UCOL_BG_WELL, 255, 1.5f);
+                }
+            }
+
+            /* Custom characters: hover Edit + Delete pills so users can customize any created character! */
+            if (is_custom && hov) {
+                ui_round_rect(u, tx + 6, ty + 6, 42, 20, 6.0f, edit_hov ? UCOL_ACCENT_BG : UCOL_BG_CHROME, 238,
+                              edit_hov ? UCOL_ACCENT : UCOL_LINE_STRONG, 255);
+                ui_text_center(u, UI_FONT_XS, tx + 6, ty + 6, 42, 20, "Edit", edit_hov ? UCOL_ACCENT : UCOL_TEXT, 255);
+                if (edit_hov) {
+                    u->cursor = UI_CURSOR_HAND;
+                    if (u->pressed) u->active_id = 440 + k;
+                    if (u->active_id == 440 + k && u->released) {
+                        forge_open_existing_vgch(&app->forge, app->custom_chars[slot - NUM_CAT_STYLES].id);
+                        break;
+                    }
+                }
+
+                ui_round_rect(u, tx + cw - 26, ty + 6, 20, 20, 6.0f, del_hov ? UCOL_DANGER_BG : UCOL_BG_CHROME, 238,
+                              del_hov ? UCOL_DANGER : UCOL_LINE_STRONG, 255);
+                ui_draw_icon(u, UI_ICON_CLOSE, (float)(tx + cw - 16), (float)(ty + 16), 9.0f,
+                             del_hov ? UCOL_DANGER : UCOL_TEXT_SUB, 255);
+                if (del_hov) {
+                    u->cursor = UI_CURSOR_HAND;
+                    if (u->pressed) u->active_id = 470 + k;
+                    if (u->active_id == 470 + k && u->released) {
+                        const char *del_id = app->custom_chars[slot - NUM_CAT_STYLES].id;
+                        char dp[1150];
+                        studio_get_char_data_path(del_id, dp, sizeof(dp));
+                        ve_unlink(dp);
+                        studio_remove_char_index(del_id);
+                        if (app->cfg.cat_style < 0 && strcmp(app->cfg.custom_char_id, del_id) == 0) {
+                            app->cfg.cat_style = 0; app->cfg.custom_char_id[0] = '\0';
+                            studio_mark_dirty(app, true);
+                        }
+                        studio_refresh_custom_list(app);
+                        studio_toast(app, "Custom character deleted", 1800.0);
+                        break;
+                    }
+                }
+            }
+        }
+        int rows = (nslots + 1) / 2;
+        cy += rows * (ch + gap) + 8;
+    }
+
+    /* Collapsible Look & Effects Drawer */
+    bool dhov = ui_in_rect(u, x, cy, w, 38);
+    if (dhov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 560; }
+    if (u->active_id == 560 && u->released && dhov) app->look_open = !app->look_open;
+    ui_round_rect(u, x, cy, w, 38, 10.0f, dhov ? UCOL_BG_SURF_HI : UCOL_BG_SURF, 255, UCOL_LINE, 255);
+    ui_text(u, UI_FONT_SB, x + 14, cy + 11, "Look & Effects", UCOL_TEXT, 255);
+    ui_draw_icon(u, app->look_open ? UI_ICON_CHEVRON_DOWN : UI_ICON_CHEVRON_RIGHT,
+                 (float)(x + w - 20), (float)(cy + 19), 11.0f, UCOL_TEXT_SUB, 255);
+    cy += 46;
+
+    if (app->look_open) {
+        ui_round_rect(u, x, cy, w, 252, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        int ix = x + 14, iw = w - 28, iy = cy + 14;
+        char vb[24];
+
+        ui_text(u, UI_FONT_XS, ix, iy, "Brightness", UCOL_TEXT_SUB, 255);
+        snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(app->cfg.brightness * 100.0f));
+        ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
+        iy += 18;
+        if (ui_slider(u, 570, ix, iy, iw, &app->cfg.brightness, 0.4f, 1.8f)) studio_mark_dirty(app, false);
+        iy += 28;
+
+        ui_text(u, UI_FONT_XS, ix, iy, "Contrast", UCOL_TEXT_SUB, 255);
+        snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(app->cfg.contrast * 100.0f));
+        ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
+        iy += 18;
+        if (ui_slider(u, 571, ix, iy, iw, &app->cfg.contrast, 0.5f, 2.0f)) studio_mark_dirty(app, false);
+        iy += 28;
+
+        ui_text(u, UI_FONT_XS, ix, iy, "Opacity", UCOL_TEXT_SUB, 255);
+        snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(app->cfg.opacity * 100.0f));
+        ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
+        iy += 18;
+        if (ui_slider(u, 572, ix, iy, iw, &app->cfg.opacity, 0.2f, 1.0f)) studio_mark_dirty(app, false);
+        iy += 28;
+
+        ui_text(u, UI_FONT_XS, ix, iy, "Hue Shift", UCOL_TEXT_SUB, 255);
+        snprintf(vb, sizeof(vb), "%+d\xc2\xb0", (int)lrintf(app->cfg.hue_rotate));
+        ui_text(u, UI_FONT_MONO, ix + iw - 42, iy, vb, UCOL_TEXT, 255);
+        iy += 18;
+        if (ui_slider(u, 573, ix, iy, iw, &app->cfg.hue_rotate, -180.0f, 180.0f)) studio_mark_dirty(app, false);
+        iy += 32;
+
+        int bw = (iw - 12) / 3;
+        if (ui_btn(u, 580, ix, iy, bw, 28, "Sparkles", UI_BTN_ACCENT_OUTLINE, app->cfg.sparkles)) { app->cfg.sparkles = !app->cfg.sparkles; studio_mark_dirty(app, true); }
+        if (ui_btn(u, 581, ix + bw + 6, iy, bw, 28, "Halo", UI_BTN_ACCENT_OUTLINE, app->cfg.halo)) { app->cfg.halo = !app->cfg.halo; studio_mark_dirty(app, true); }
+        if (ui_btn(u, 582, ix + (bw + 6) * 2, iy, bw, 28, "Night", UI_BTN_ACCENT_OUTLINE, app->cfg.night)) { app->cfg.night = !app->cfg.night; studio_mark_dirty(app, true); }
+        cy += 264;
+    }
+
+    (void)t;
+    return cy - y + 16;
+}
+
+/* ==================== TAB 1: BEHAVIOR (SPLIT: MUSIC | ANIMATIONS) ==================== */
+
+static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, double t) {
+    int cy = y;
+    ui_text(u, UI_FONT_LG, x, cy, "Behavior", UCOL_TEXT, 255);
+    cy += 25;
+    ui_text(u, UI_FONT_XS, x, cy, "Music reactivity, standing animations & living habits.", UCOL_TEXT_SUB, 255);
+    cy += 22;
+
+    /* Clean 2-Section Switcher: Music | Animations */
+    const char *bsecs[2] = { "Music", "Animations" };
+    if (ui_segmented(u, 595, x, cy, w, 34, bsecs, 2, &app->behavior_sub)) {
+        app->scroll_y[1] = 0.0f;
+    }
+    cy += 46;
+
+    int ix = x + 14, iw = w - 28;
+    char ib[24];
+
+    if (app->behavior_sub == 0) {
+        /* ==================== SECTION 1: MUSIC REACTIVITY ==================== */
+        ui_round_rect(u, x, cy, w, 178, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        bool live_audio = g_audio_vibe.active && g_audio_vibe.level > 0.015f;
+        ui_circle(u, (float)(ix + 5), (float)(cy + 22), 4.0f, live_audio ? UCOL_ACCENT : UCOL_TEXT_DIM, 255, 0, 0, 0);
+        ui_text(u, UI_FONT_SB, ix + 16, cy + 14, live_audio ? "Audio locked \xc2\xb7 Vibing live" : "Listening to system audio", UCOL_TEXT, 255);
+
+        if (ui_btn(u, 600, x + w - 98, cy + 10, 84, 26, "Test Beat", UI_BTN_SECONDARY, false)) {
+            trigger_action(&app->live_eng, "beat", t);
+            if (app->wp_running) studio_send_trigger("beat");
+        }
+
+        ui_round_rect(u, ix, cy + 44, iw, 28, 7.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
+        ui_fill_rect(u, ix + 10, cy + 56, 2, 7, UCOL_ACCENT, 255);
+        ui_fill_rect(u, ix + 14, cy + 52, 2, 11, UCOL_ACCENT, 255);
+        ui_fill_rect(u, ix + 18, cy + 54, 2, 9, UCOL_ACCENT, 255);
+
+        const char *trk = g_audio_vibe.track[0] ? g_audio_vibe.track : "Play any music or video...";
+        ui_text_ellip(u, UI_FONT_XS, ix + 28, cy + 51, iw - 134, trk, g_audio_vibe.track[0] ? UCOL_TEXT : UCOL_TEXT_DIM, 255);
+
+        char mood_s[24];
+        snprintf(mood_s, sizeof(mood_s), "%s", audio_mood_name(g_audio_vibe.mood));
+        for (int k = 0; mood_s[k]; k++) mood_s[k] = (char)toupper((unsigned char)mood_s[k]);
+        ui_round_rect(u, ix + iw - 100, cy + 48, 52, 20, 5.0f, UCOL_ACCENT_BG, 255, 0, 0);
+        ui_text_center(u, UI_FONT_MONO, ix + iw - 100, cy + 48, 52, 20, mood_s, UCOL_ACCENT, 255);
+
+        char bpm_s[20];
+        if (g_audio_vibe.bpm > 35.0f) snprintf(bpm_s, sizeof(bpm_s), "%d", (int)lrintf(g_audio_vibe.bpm));
+        else snprintf(bpm_s, sizeof(bpm_s), "--");
+        ui_round_rect(u, ix + iw - 44, cy + 48, 40, 20, 5.0f, UCOL_BG_SURF_HI, 255, 0, 0);
+        ui_text_center(u, UI_FONT_MONO, ix + iw - 44, cy + 48, 40, 20, bpm_s, UCOL_TEXT_SUB, 255);
+
+        int eq_y = cy + 80, eq_h = 44;
+        ui_round_rect(u, ix, eq_y, iw, eq_h, 8.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
+        float b_val = clamp01(g_audio_vibe.bass * app->cfg.music_sensitivity);
+        float m_val = clamp01(g_audio_vibe.mid * app->cfg.music_sensitivity);
+        float t_val = clamp01(g_audio_vibe.treble * app->cfg.music_sensitivity);
+        float bt_val = clamp01(g_audio_vibe.beat);
+
+        for (int i = 0; i < 24; i++) {
+            float u_pos = (float)i / 23.0f;
+            float target = (u_pos < 0.35f) ? b_val : (u_pos < 0.72f ? m_val : t_val);
+            float wave = 0.65f + 0.35f * sinf((float)(t * 0.011) + (float)i * 0.72f);
+            target = clamp01(target * wave + bt_val * (u_pos < 0.4f ? 0.35f : 0.15f));
+            app->eq_bars[i] += (target - app->eq_bars[i]) * 0.32f;
+            int bh = 4 + (int)(app->eq_bars[i] * (float)(eq_h - 12));
+            int bx = ix + 10 + i * ((iw - 20) / 24);
+            int by = eq_y + (eq_h - bh) / 2;
+            uint32_t col = (i < 8) ? UCOL_ACCENT : (i < 17 ? 0x5CE676u : UCOL_CYAN);
+            if (app->eq_bars[i] < 0.06f) col = UCOL_BG_SURF_ACT;
+            ui_round_rect(u, bx, by, 5, bh, 2.5f, col, 255, 0, 0);
+        }
+
+        const char *tl[4] = { "BASS", "MID", "TREBLE", "BEAT" };
+        float tv[4] = { g_audio_vibe.bass, g_audio_vibe.mid, g_audio_vibe.treble, g_audio_vibe.beat };
+        int tw = (iw - 18) / 4;
+        for (int i = 0; i < 4; i++) {
+            int tx = ix + i * (tw + 6), ty = cy + 132;
+            ui_round_rect(u, tx, ty, tw, 36, 7.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
+            ui_text(u, UI_FONT_XS, tx + 8, ty + 4, tl[i], UCOL_TEXT_DIM, 255);
+            char pv[16]; snprintf(pv, sizeof(pv), "%d%%", (int)lrintf(clamp01(tv[i]) * 100.0f));
+            ui_text(u, UI_FONT_MONO, tx + 8, ty + 18, pv, (i == 3 && tv[3] > 0.35f) ? UCOL_ACCENT : UCOL_TEXT, 255);
+        }
+        cy += 192;
+
+        /* Audio Controls Card */
+        ui_round_rect(u, x, cy, w, 192, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        ui_text(u, UI_FONT_SB, ix, cy + 14, "React to System Audio", UCOL_TEXT, 255);
+        ui_text(u, UI_FONT_XS, ix, cy + 32, "3-band bass, melody & BPM sync", UCOL_TEXT_DIM, 255);
+        if (ui_toggle(u, 610, x + w - 52, cy + 18, &app->cfg.music_reactive)) studio_mark_dirty(app, true);
+
+        ui_text(u, UI_FONT_XS, ix, cy + 58, "Beat Intensity", UCOL_TEXT_SUB, 255);
+        snprintf(ib, sizeof(ib), "%.2fx", (double)app->cfg.music_sensitivity);
+        ui_text(u, UI_FONT_MONO, x + w - 54, cy + 58, ib, UCOL_TEXT, 255);
+        if (ui_slider(u, 611, ix, cy + 74, iw, &app->cfg.music_sensitivity, 0.2f, 2.5f)) studio_mark_dirty(app, false);
+
+        ui_fill_rect(u, ix, cy + 100, iw, 1, UCOL_LINE_SOFT, 255);
+        ui_text(u, UI_FONT_SM, ix, cy + 110, "Beat Rim Glow", UCOL_TEXT, 255);
+        if (ui_toggle(u, 612, x + w - 52, cy + 107, &app->cfg.music_glow)) studio_mark_dirty(app, true);
+
+        ui_text(u, UI_FONT_SM, ix, cy + 138, "Music Sparkle Burst", UCOL_TEXT, 255);
+        if (ui_toggle(u, 613, x + w - 52, cy + 135, &app->cfg.sparkles)) studio_mark_dirty(app, true);
+
+        ui_text(u, UI_FONT_SM, ix, cy + 166, "Heartbeat Pulse", UCOL_TEXT, 255);
+        if (ui_toggle(u, 614, x + w - 52, cy + 163, &app->cfg.heartbeat)) studio_mark_dirty(app, true);
+        cy += 206;
+
+        /* Dance Style Cards */
+        ui_text(u, UI_FONT_XS, x, cy, "DANCE STYLE", UCOL_TEXT_DIM, 255);
+        cy += 18;
+        const char *dnames[5] = { "Headbob", "Sway & Groove", "Hyper Rave", "Chill Lo-Fi", "Soundwave Aura" };
+        const char *ddesc[5]  = { "Bass bounce & ears", "BPM sway & smile", "Max punch & sparks", "Soft float & drift", "Radiating beat rings around silhouette" };
+        for (int i = 0; i < 5; i++) {
+            bool full = (i == 4);
+            int bw = full ? w : (w - 8) / 2;
+            int bx = full ? x : (x + (i % 2) * (bw + 8));
+            int by = cy + (i / 2) * 56;
+            bool act = (app->cfg.vibe_style == i);
+            bool hov = ui_in_rect(u, bx, by, bw, 48);
+            if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 620 + i; }
+            if (u->active_id == 620 + i && u->released && hov) { app->cfg.vibe_style = i; studio_mark_dirty(app, true); }
+            ui_round_rect(u, bx, by, bw, 48, 10.0f,
+                          act ? UCOL_ACCENT_BG : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
+                          act ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
+            ui_text(u, UI_FONT_SB, bx + 12, by + 9, dnames[i], act ? UCOL_ACCENT : UCOL_TEXT, 255);
+            ui_text_ellip(u, UI_FONT_XS, bx + 12, by + 27, bw - 22, ddesc[i], UCOL_TEXT_DIM, 255);
+        }
+        cy += 176;
+    } else {
+        /* ==================== SECTION 2: STANDING ANIMATIONS & LIVING LIFE ==================== */
+        ui_text(u, UI_FONT_XS, x, cy, "DEFAULT STANDING ANIMATION", UCOL_TEXT_DIM, 255);
+        cy += 18;
+        const char *inames[6] = { "Breathing", "Floating", "Vibe Bounce", "Cozy Sleep", "Alert Scan", "Happy Purr" };
+        const char *idesc[6]  = { "Natural calm breath", "Weightless hover", "Upbeat standing bob", "Drowsy snooze & purr", "Curious look-around", "Always smiling & warm" };
+        for (int i = 0; i < 6; i++) {
+            int bw = (w - 8) / 2;
+            int bx = x + (i % 2) * (bw + 8);
+            int by = cy + (i / 2) * 56;
+            bool act = (app->cfg.idle_anim == i);
+            bool hov = ui_in_rect(u, bx, by, bw, 48);
+            if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 670 + i; }
+            if (u->active_id == 670 + i && u->released && hov) {
+                app->cfg.idle_anim = i;
+                studio_mark_dirty(app, true);
+            }
+            ui_round_rect(u, bx, by, bw, 48, 10.0f,
+                          act ? UCOL_ACCENT_BG : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
+                          act ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
+            ui_text(u, UI_FONT_SB, bx + 12, by + 9, inames[i], act ? UCOL_ACCENT : UCOL_TEXT, 255);
+            ui_text_ellip(u, UI_FONT_XS, bx + 12, by + 27, bw - 22, idesc[i], UCOL_TEXT_DIM, 255);
+        }
+        cy += 180;
+
+        /* Personality & Mood */
+        ui_text(u, UI_FONT_XS, x, cy, "PERSONALITY & TEMPERAMENT", UCOL_TEXT_DIM, 255);
+        cy += 18;
+        const char *pers[5] = { "Cozy", "Playful", "Sleepy", "Hunter", "Zen" };
+        if (ui_segmented(u, 640, x, cy, w, 32, pers, 5, &app->cfg.personality)) studio_mark_dirty(app, true);
+        cy += 46;
+
+        /* Living Habits & Ambient Auras */
+        ui_text(u, UI_FONT_XS, x, cy, "LIVING HABITS & AURAS", UCOL_TEXT_DIM, 255);
+        cy += 18;
+        ui_round_rect(u, x, cy, w, 198, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        ui_text(u, UI_FONT_SM, ix, cy + 14, "Spontaneous Idle Quirks", UCOL_TEXT, 255);
+        if (ui_toggle(u, 651, x + w - 52, cy + 11, &app->cfg.idle_life)) studio_mark_dirty(app, true);
+
+        ui_text(u, UI_FONT_SM, ix, cy + 44, "Ambient Halo Ring", UCOL_TEXT, 255);
+        if (ui_toggle(u, 653, x + w - 52, cy + 41, &app->cfg.halo)) studio_mark_dirty(app, true);
+
+        ui_text(u, UI_FONT_SM, ix, cy + 74, "Orbiting Firefly Orb", UCOL_TEXT, 255);
+        if (ui_toggle(u, 654, x + w - 52, cy + 71, &app->cfg.orbit)) studio_mark_dirty(app, true);
+
+        ui_text(u, UI_FONT_SM, ix, cy + 104, "Night Glow Eyes", UCOL_TEXT, 255);
+        if (ui_toggle(u, 655, x + w - 52, cy + 101, &app->cfg.night)) studio_mark_dirty(app, true);
+
+        ui_fill_rect(u, ix, cy + 134, iw, 1, UCOL_LINE_SOFT, 255);
+        ui_text(u, UI_FONT_XS, ix, cy + 146, "Gaze Follow Speed", UCOL_TEXT_SUB, 255);
+        snprintf(ib, sizeof(ib), "%.2fx", (double)app->cfg.gaze_sensitivity);
+        ui_text(u, UI_FONT_MONO, x + w - 54, cy + 146, ib, UCOL_TEXT, 255);
+        if (ui_slider(u, 652, ix, cy + 164, iw, &app->cfg.gaze_sensitivity, 0.2f, 2.2f)) studio_mark_dirty(app, false);
+        cy += 212;
+
+        /* Periodic Autonomous Animations */
+        ui_text(u, UI_FONT_XS, x, cy, "PERIODIC AUTO-ANIMATIONS", UCOL_TEXT_DIM, 255);
+        cy += 18;
+        ui_round_rect(u, x, cy, w, 114, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        const char *rlbl[4] = { "Off", "10s", "25s", "60s" };
+        const int rvals[4]  = { 0, 10, 25, 60 };
+        int ri = 0; for (int i = 0; i < 4; i++) if (app->cfg.ripple_sec == rvals[i]) ri = i;
+        ui_text(u, UI_FONT_XS, ix, cy + 12, "Auto Ripple Pulse", UCOL_TEXT_SUB, 255);
+        if (ui_segmented(u, 680, ix, cy + 28, iw, 26, rlbl, 4, &ri)) { app->cfg.ripple_sec = rvals[ri]; studio_mark_dirty(app, true); }
+
+        const char *blbl[4] = { "Off", "15s", "30s", "60s" };
+        const int bvals[4]  = { 0, 15, 30, 60 };
+        int bi = 0; for (int i = 0; i < 4; i++) if (app->cfg.beam_sec == bvals[i]) bi = i;
+        ui_text(u, UI_FONT_XS, ix, cy + 62, "Auto Light Sweep", UCOL_TEXT_SUB, 255);
+        if (ui_segmented(u, 685, ix, cy + 78, iw, 26, blbl, 4, &bi)) { app->cfg.beam_sec = bvals[bi]; studio_mark_dirty(app, true); }
+        cy += 128;
+
+        /* Instant Animation Triggers */
+        ui_text(u, UI_FONT_XS, x, cy, "TRIGGER ANIMATION NOW", UCOL_TEXT_DIM, 255);
+        cy += 18;
+        const char *tr_lbl[6] = { "Purr", "Wink", "Bounce", "Ripple", "Sweep", "Blink" };
+        const char *tr_cmd[6] = { "purr", "wink", "beat", "ripple", "beam", "blink" };
+        int bw3 = (w - 12) / 3;
+        for (int i = 0; i < 6; i++) {
+            if (ui_btn(u, 690 + i, x + (i % 3) * (bw3 + 6), cy + (i / 3) * 36, bw3, 30, tr_lbl[i], UI_BTN_SECONDARY, false)) {
+                trigger_action(&app->live_eng, tr_cmd[i], t);
+                if (app->wp_running) studio_send_trigger(tr_cmd[i]);
+            }
+        }
+        cy += 78;
+    }
+    return cy - y + 12;
+}
+
+/* ==================== TAB 2: BACKDROP & 1:1 SCREEN POSITION ==================== */
+
+static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int w) {
+    if (!app->scene_thumbs_ready) studio_bake_scene_thumbs(app);
+
+    int cy = y;
+    ui_text(u, UI_FONT_LG, x, cy, "Backdrop", UCOL_TEXT, 255);
+    cy += 26;
+    ui_text(u, UI_FONT_XS, x, cy, "Ambient scenes, custom wallpaper photos & screen bounds.", UCOL_TEXT_SUB, 255);
+    cy += 24;
+
+    ui_text(u, UI_FONT_XS, x, cy, "AMBIENT SCENES", UCOL_TEXT_DIM, 255);
+    cy += 18;
+    const char *snames[6] = { "Solid", "Spotlight", "Aurora", "Grid", "Starfield", "Ember" };
+    int gap = 8, cw = (w - gap * 2) / 3, ch = 76;
+    for (int i = 0; i < 6; i++) {
+        int bx = x + (i % 3) * (cw + gap), by = cy + (i / 3) * (ch + gap);
+        bool act = (!app->cfg.bg_image_enabled && app->cfg.bg_preset == i);
+        bool hov = ui_in_rect(u, bx, by, cw, ch);
+        if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 700 + i; }
+        if (u->active_id == 700 + i && u->released && hov) {
+            app->cfg.bg_image_enabled = false; app->cfg.bg_preset = i;
+            studio_mark_dirty(app, true);
+        }
+        ui_round_rect(u, bx, by, cw, ch, 10.0f,
+                      act ? UCOL_ACCENT_BG : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
+                      act ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
+        ui_blit_rounded(u, bx + 5, by + 5, cw - 10, 44, 6.0f, app->scene_thumbs[i], 96, 52);
+        ui_text_center(u, act ? UI_FONT_SB : UI_FONT_XS, bx, by + 51, cw, 20, snames[i], act ? UCOL_ACCENT : UCOL_TEXT_SUB, 255);
+    }
+    cy += ch * 2 + gap + 14;
+
+    ui_text(u, UI_FONT_XS, x, cy + 4, "BASE TINT", UCOL_TEXT_DIM, 255);
+    for (int i = 0; i < 6; i++) {
+        uint32_t c = STUDIO_BG_SWATCHES[i];
+        uint8_t cr = (uint8_t)((c >> 16) & 255), cg = (uint8_t)((c >> 8) & 255), cb = (uint8_t)(c & 255);
+        bool sel = (app->cfg.bg_r == cr && app->cfg.bg_g == cg && app->cfg.bg_b == cb);
+        float sx = (float)(x + 88 + i * 32), sy = (float)(cy + 10);
+        bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 12.0f;
+        if (hov) {
+            u->cursor = UI_CURSOR_HAND;
+            if (u->pressed) {
+                app->cfg.bg_r = cr; app->cfg.bg_g = cg; app->cfg.bg_b = cb;
+                app->scene_thumbs_ready = false; studio_mark_dirty(app, true);
+            }
+        }
+        ui_circle(u, sx, sy, sel ? 10.0f : 8.5f, c, 255, sel ? UCOL_ACCENT : UCOL_LINE_STRONG, 255, sel ? 2.0f : 1.2f);
+    }
+    cy += 34;
+
+    ui_text(u, UI_FONT_XS, x, cy, "CUSTOM WALLPAPER PHOTO", UCOL_TEXT_DIM, 255);
+    cy += 18;
+    bool phov = ui_in_rect(u, x, cy, w, 92);
+    if (phov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 720; }
+    if (u->active_id == 720 && u->released && phov) {
+        studio_request_image_pick(app, 1);
+    }
+    ui_round_rect(u, x, cy, w, 92, 12.0f, phov ? UCOL_BG_SURF_HI : UCOL_BG_SURF, 255,
+                  app->cfg.bg_image_enabled ? UCOL_ACCENT_LINE : (phov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
+    ui_circle(u, (float)(x + w / 2), (float)(cy + 28), 15.0f, UCOL_BG_SURF_ACT, 255, UCOL_LINE_STRONG, 255, 1.0f);
+    ui_draw_icon(u, UI_ICON_UPLOAD, (float)(x + w / 2), (float)(cy + 28), 14.0f,
+                 app->cfg.bg_image_enabled ? UCOL_ACCENT : UCOL_TEXT, 255);
+    ui_text_center(u, UI_FONT_SB, x, cy + 48, w, 18,
+                   app->cfg.bg_image_enabled ? "Photo active \xc2\xb7 Click to replace" : "Click to choose or drop a photo",
+                   UCOL_TEXT, 255);
+    ui_text_center(u, UI_FONT_XS, x, cy + 68, w, 16, "PNG, JPG, BMP \xc2\xb7 Auto-palette & Bokeh Blur", UCOL_TEXT_DIM, 255);
+    cy += 104;
+
+    ui_round_rect(u, x, cy, w, 198, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+    int ix = x + 14, iw = w - 28, iy = cy + 14;
+
+    ui_text(u, UI_FONT_SB, ix, iy + 2, "Match Colors to Photo", UCOL_TEXT, 255);
+    if (ui_toggle(u, 730, x + w - 52, iy, &app->adapt_photo_colors)) {
+        if (!app->adapt_photo_colors && app->cfg.custom_palette) {
+            app->cfg.custom_palette = false; studio_mark_dirty(app, true);
+        }
+    }
+    iy += 36;
+
+    ui_text(u, UI_FONT_XS, ix, iy + 6, "Fit", UCOL_TEXT_SUB, 255);
+    const char *fits[3] = { "Fill", "Fit", "Center" };
+    if (ui_segmented(u, 735, ix + 56, iy, iw - 56, 28, fits, 3, &app->cfg.bg_image_fit)) studio_mark_dirty(app, true);
+    iy += 38;
+
+    ui_text(u, UI_FONT_XS, ix, iy + 6, "Blend", UCOL_TEXT_SUB, 255);
+    const char *blends[2] = { "Float", "Hologram" };
+    int bmode = app->cfg.bg_image_screen ? 1 : 0;
+    if (ui_segmented(u, 740, ix + 56, iy, iw - 56, 28, blends, 2, &bmode)) {
+        app->cfg.bg_image_screen = (bmode == 1); studio_mark_dirty(app, true);
+    }
+    iy += 38;
+
+    char vb[24];
+    ui_text(u, UI_FONT_XS, ix, iy, "Bokeh Blur", UCOL_TEXT_SUB, 255);
+    snprintf(vb, sizeof(vb), "%d px", app->cfg.bg_image_blur);
+    ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
+    float blurf = (float)app->cfg.bg_image_blur;
+    if (ui_slider(u, 745, ix + 84, iy - 3, iw - 128, &blurf, 0.0f, 12.0f)) {
+        app->cfg.bg_image_blur = (int)lrintf(blurf); studio_mark_dirty(app, false);
+    }
+    iy += 32;
+
+    ui_text(u, UI_FONT_XS, ix, iy, "Darken", UCOL_TEXT_SUB, 255);
+    snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(app->cfg.bg_image_dim * 100.0f));
+    ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
+    if (ui_slider(u, 746, ix + 84, iy - 3, iw - 128, &app->cfg.bg_image_dim, 0.0f, 0.85f)) studio_mark_dirty(app, false);
+    cy += 210;
+
+    if (app->cfg.bg_image_enabled) {
+        if (ui_btn(u, 750, x, cy, w, 32, "Remove Custom Photo", UI_BTN_DANGER, false)) {
+            char rp[1024]; studio_get_bg_raw_path(rp, sizeof(rp)); ve_unlink(rp);
+            app->cfg.bg_image_enabled = false; studio_mark_dirty(app, true);
+            studio_toast(app, "Photo removed", 1800.0);
+        }
+        cy += 42;
+    }
+
+    int bw = (w - 8) / 2;
+    if (ui_btn(u, 755, x, cy, bw, 34, app->move_mode ? "Finish Moving" : "Move & Resize (M)", UI_BTN_ACCENT_OUTLINE, app->move_mode)) {
+        app->move_mode = !app->move_mode;
+    }
+    if (ui_btn(u, 756, x + bw + 8, cy, bw, 34, "Reset Center", UI_BTN_SECONDARY, false)) {
+        app->cfg.offset_x = 0.0f; app->cfg.offset_y = 0.0f; app->cfg.zoom = 1.0f;
+        studio_mark_dirty(app, true);
+        studio_toast(app, "Reset to Center \xc2\xb7 100%", 1600.0);
+    }
+    cy += 48;
+    return cy - y + 12;
+}
+
+/* ==================== TAB 3: SETTINGS (RICH APP-WIDE CONTROLS ONLY!) ==================== */
+
+static int studio_draw_tab_settings(UiCtx *u, StudioApp *app, int x, int y, int w) {
+    int cy = y;
+    ui_text(u, UI_FONT_LG, x, cy, "Settings", UCOL_TEXT, 255);
+    cy += 26;
+    ui_text(u, UI_FONT_XS, x, cy, "Engine, performance, desktop input, updates & data.", UCOL_TEXT_SUB, 255);
+    cy += 24;
+
+    int ix = x + 14, iw = w - 28;
+    int bw = (iw - 8) / 2;
+
+    /* 1. Wallpaper Engine Status & Lifecycle */
+    ui_round_rect(u, x, cy, w, 134, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+    ui_circle(u, (float)(ix + 5), (float)(cy + 22), 4.2f, app->wp_running ? UCOL_LIVE : UCOL_TEXT_DIM, 255, 0, 0, 0);
+    ui_text(u, UI_FONT_SB, ix + 16, cy + 14, app->wp_running ? "Wallpaper Engine Running" : "Wallpaper Engine Stopped", UCOL_TEXT, 255);
+
+#ifdef _WIN32
+    const char *backend = "Direct3D 11 + DirectComposition (Win11)";
+#else
+    const char *backend = "Native X11 MIT-SHM Desktop Engine";
+#endif
+    ui_text(u, UI_FONT_XS, ix, cy + 36, backend, UCOL_TEXT_SUB, 255);
+    char meta[96];
+    snprintf(meta, sizeof(meta), "Display: %d \xc3\x97 %d  \xc2\xb7  PID: %ld", app->screen_w, app->screen_h, app->wp_pid);
+    ui_text(u, UI_FONT_MONO, ix, cy + 56, meta, UCOL_TEXT_DIM, 255);
+
+    if (ui_btn(u, 900, ix, cy + 84, bw, 34, app->wp_running ? "Turn Off" : "Turn On",
+               app->wp_running ? UI_BTN_DANGER : UI_BTN_PRIMARY, false)) {
+        if (app->wp_running) {
+            studio_stop_wallpaper();
+            app->wp_running = false; app->wp_pid = 0; app->user_disabled_wp = true;
+            studio_toast(app, "Wallpaper stopped", 1800.0);
+        } else {
+            studio_save_config(&app->cfg);
+            app->wp_pid = studio_spawn_wallpaper();
+            app->wp_running = (app->wp_pid > 0);
+            app->user_disabled_wp = !app->wp_running;
+            studio_toast(app, app->wp_running ? "Wallpaper started" : "Start failed", 1800.0);
+        }
+    }
+    if (ui_btn(u, 901, ix + bw + 8, cy + 84, bw, 34, "Restart Engine", UI_BTN_SECONDARY, false)) {
+        studio_save_config(&app->cfg);
+        app->wp_pid = studio_spawn_wallpaper();
+        app->wp_running = (app->wp_pid > 0);
+        app->user_disabled_wp = false;
+        studio_toast(app, "Wallpaper engine restarted", 1800.0);
+    }
+    cy += 148;
+
+    /* 2. Startup, Sync & Performance */
+    ui_text(u, UI_FONT_XS, x, cy, "STARTUP & PERFORMANCE", UCOL_TEXT_DIM, 255);
+    cy += 18;
+    ui_round_rect(u, x, cy, w, 212, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+
+    ui_text(u, UI_FONT_SM, ix, cy + 12, "Launch on Login", UCOL_TEXT, 255);
+    ui_text(u, UI_FONT_XS, ix, cy + 30, "Start wallpaper automatically on boot", UCOL_TEXT_DIM, 255);
+    bool as = app->autostart;
+    if (ui_toggle(u, 910, x + w - 52, cy + 16, &as)) {
+        app->autostart = studio_set_autostart(as);
+        studio_toast(app, app->autostart ? "Autostart enabled" : "Autostart disabled", 1800.0);
+    }
+
+    ui_fill_rect(u, ix, cy + 52, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_SM, ix, cy + 62, "Auto-Pause in Games", UCOL_TEXT, 255);
+    ui_text(u, UI_FONT_XS, ix, cy + 80, "0% CPU when fullscreen apps run", UCOL_TEXT_DIM, 255);
+    if (ui_toggle(u, 911, x + w - 52, cy + 66, &app->cfg.pause_when_fullscreen)) studio_mark_dirty(app, true);
+
+    ui_fill_rect(u, ix, cy + 102, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_SM, ix, cy + 112, "Auto-Apply Edits Live", UCOL_TEXT, 255);
+    ui_text(u, UI_FONT_XS, ix, cy + 130, "Sync changes instantly without clicking Apply", UCOL_TEXT_DIM, 255);
+    if (ui_toggle(u, 912, x + w - 52, cy + 116, &app->auto_apply)) {
+        if (app->auto_apply && app->dirty_cfg) studio_commit_to_desktop(app);
+    }
+
+    ui_fill_rect(u, ix, cy + 152, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_XS, ix, cy + 160, "Target Wallpaper Frame Rate", UCOL_TEXT_SUB, 255);
+    const char *fps_lbl[4] = { "20", "30", "45", "60 FPS" };
+    const int fps_vals[4] = { 20, 30, 45, 60 };
+    int fps_i = 3;
+    if (app->cfg.fps <= 22) fps_i = 0;
+    else if (app->cfg.fps <= 35) fps_i = 1;
+    else if (app->cfg.fps <= 50) fps_i = 2;
+    if (ui_segmented(u, 915, ix, cy + 178, iw, 26, fps_lbl, 4, &fps_i)) {
+        app->cfg.fps = fps_vals[fps_i];
+        studio_mark_dirty(app, true);
+    }
+    cy += 226;
+
+    /* 3. Desktop Input & Mouse Control */
+    ui_text(u, UI_FONT_XS, x, cy, "DESKTOP INPUT & MOUSE", UCOL_TEXT_DIM, 255);
+    cy += 18;
+    ui_round_rect(u, x, cy, w, 224, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+
+    ui_text(u, UI_FONT_SM, ix, cy + 14, "Global Mouse Tracking", UCOL_TEXT, 255);
+    if (ui_toggle(u, 940, x + w - 52, cy + 11, &app->cfg.track_mouse)) studio_mark_dirty(app, true);
+
+    ui_fill_rect(u, ix, cy + 44, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_SM, ix, cy + 54, "Invert Horizontal (X)", UCOL_TEXT, 255);
+    if (ui_toggle(u, 941, x + w - 52, cy + 51, &app->cfg.invert_x)) studio_mark_dirty(app, true);
+
+    ui_fill_rect(u, ix, cy + 84, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_SM, ix, cy + 94, "Invert Vertical (Y)", UCOL_TEXT, 255);
+    if (ui_toggle(u, 942, x + w - 52, cy + 91, &app->cfg.invert_y)) studio_mark_dirty(app, true);
+
+    ui_fill_rect(u, ix, cy + 124, iw, 1, UCOL_LINE_SOFT, 255);
+    const char *acts[5] = { "purr", "wink", "beat", "blink", "none" };
+    const char *albl[5] = { "Purr", "Wink", "Beat", "Blink", "Off" };
+    int lc = 0;
+    for (int i = 0; i < 5; i++) if (strcmp(app->cfg.click_action, acts[i]) == 0) lc = i;
+    ui_text(u, UI_FONT_XS, ix, cy + 132, "Desktop Left-Click", UCOL_TEXT_SUB, 255);
+    if (ui_segmented(u, 945, ix, cy + 148, iw, 26, albl, 5, &lc)) {
+        snprintf(app->cfg.click_action, sizeof(app->cfg.click_action), "%s", acts[lc]);
+        studio_mark_dirty(app, true);
+    }
+
+    int rc = 4;
+    for (int i = 0; i < 5; i++) if (strcmp(app->cfg.right_click_action, acts[i]) == 0) rc = i;
+    ui_text(u, UI_FONT_XS, ix, cy + 178, "Desktop Right-Click", UCOL_TEXT_SUB, 255);
+    if (ui_segmented(u, 955, ix, cy + 194, iw, 24, albl, 5, &rc)) {
+        snprintf(app->cfg.right_click_action, sizeof(app->cfg.right_click_action), "%s", acts[rc]);
+        studio_mark_dirty(app, true);
+    }
+    cy += 238;
+
+    /* 4. Updates & Releases */
+    ui_text(u, UI_FONT_XS, x, cy, "UPDATES & RELEASES", UCOL_TEXT_DIM, 255);
+    cy += 18;
+    bool has_upd = app->upd_res.ok && app->upd_res.update_available;
+    ui_round_rect(u, x, cy, w, 138, 12.0f, UCOL_BG_SURF, 255, has_upd ? UCOL_ACCENT_LINE : UCOL_LINE, 255);
+
+    char cv[48];
+    snprintf(cv, sizeof(cv), "GazeDesk v%s", GAZEDESK_VERSION);
+    ui_text(u, UI_FONT_SB, ix, cy + 14, cv, UCOL_TEXT, 255);
+
+    const char *ust = "Up to date";
+    uint32_t ust_col = UCOL_TEXT_SUB;
+    char ubuf[96];
+    if (app->upd_installing == 1) { ust = "Downloading update..."; ust_col = UCOL_ACCENT; }
+    else if (app->upd_installing == 2) { ust = "Installing & restarting..."; ust_col = UCOL_ACCENT; }
+    else if (app->upd_installing == -1) { ust = app->upd_install_err[0] ? app->upd_install_err : "Update failed"; ust_col = UCOL_DANGER; }
+    else if (app->upd_checking == 1) { ust = "Checking GitHub Releases..."; ust_col = UCOL_TEXT_SUB; }
+    else if (has_upd) { snprintf(ubuf, sizeof(ubuf), "v%s ready to install!", app->upd_res.latest_version); ust = ubuf; ust_col = UCOL_ACCENT; }
+    else if (app->upd_checking == 2 && !app->upd_res.ok) { ust = app->upd_res.error[0] ? app->upd_res.error : "Offline / check failed"; ust_col = UCOL_TEXT_DIM; }
+    ui_text_ellip(u, UI_FONT_XS, ix, cy + 36, iw, ust, ust_col, 255);
+    ui_text_ellip(u, UI_FONT_XS, ix, cy + 56, iw, (has_upd && app->upd_res.notes[0]) ? app->upd_res.notes : "github.com/Tuxler2/GazeDesk", UCOL_TEXT_DIM, 255);
+
+    if (has_upd) {
+        if (ui_btn(u, 920, ix, cy + 88, bw + 12, 34, "Update & Restart", UI_BTN_PRIMARY, false)) studio_begin_update_install(app);
+        if (ui_btn(u, 921, ix + bw + 20, cy + 88, bw - 12, 34, "Re-Check", UI_BTN_SECONDARY, false)) studio_start_update_check(app);
+    } else {
+        if (ui_btn(u, 921, ix, cy + 88, iw, 34, app->upd_checking == 1 ? "Checking..." : "Check for Updates", UI_BTN_SECONDARY, false)) studio_start_update_check(app);
+    }
+    cy += 152;
+
+    /* 5. Data, Backup, Logs & Shortcuts */
+    ui_text(u, UI_FONT_XS, x, cy, "DATA, BACKUP & DIAGNOSTICS", UCOL_TEXT_DIM, 255);
+    cy += 18;
+    int bw2 = (w - 8) / 2;
+    if (ui_btn(u, 930, x, cy, bw2, 32, "Config Folder", UI_BTN_SECONDARY, false)) {
+        char dir[1024]; studio_get_config_dir(dir, sizeof(dir));
+        studio_open_path_in_os(dir);
+    }
+    if (ui_btn(u, 932, x + bw2 + 8, cy, bw2, 32, "Backup Config", UI_BTN_SECONDARY, false)) {
+        char dir[960], bp[1100], jbuf[4096];
+        studio_get_config_dir(dir, sizeof(dir));
+#ifdef _WIN32
+        snprintf(bp, sizeof(bp), "%s\\config.backup.json", dir);
+#else
+        snprintf(bp, sizeof(bp), "%s/config.backup.json", dir);
+#endif
+        int jn = serialize_config_json(&app->cfg, jbuf, sizeof(jbuf));
+        if (jn > 0 && ve_write_file_atomic(bp, jbuf, (size_t)jn)) studio_toast(app, "Saved config.backup.json", 2000.0);
+    }
+    cy += 40;
+    if (ui_btn(u, 933, x, cy, bw2, 32, "Runtime / Logs", UI_BTN_SECONDARY, false)) {
+        char rdir[1024]; studio_get_runtime_dir(rdir, sizeof(rdir));
+        studio_open_path_in_os(rdir);
+    }
+    if (ui_btn(u, 931, x + bw2 + 8, cy, bw2, 32, "Reset Defaults", UI_BTN_DANGER, false)) {
+        set_default_config(&app->cfg);
+        app->scene_thumbs_ready = false;
+        studio_invalidate_thumbs(app);
+        studio_mark_dirty(app, true);
+        studio_toast(app, "All settings reset to defaults", 2000.0);
+    }
+    cy += 44;
+
+    ui_round_rect(u, x, cy, w, 60, 10.0f, UCOL_BG_CHROME, 255, UCOL_LINE_SOFT, 255);
+    ui_text(u, UI_FONT_XS, x + 12, cy + 10, "Shortcuts:  M = Move & Size   1-4 = Tabs   Esc = Close", UCOL_TEXT_SUB, 255);
+    ui_text(u, UI_FONT_XS, x + 12, cy + 32, "GazeDesk v" GAZEDESK_VERSION " \xc2\xb7 Native C11 \xc2\xb7 GPLv3 Open Source", UCOL_TEXT_DIM, 255);
+    cy += 74;
+    return cy - y + 12;
+}
+
+/* ==================== FULL FRAME RENDERER ==================== */
+
+static void studio_render_frame(UiCtx *u, StudioApp *app, double t) {
+    if (t - app->last_status_poll_ms >= 1200.0) {
+        app->last_status_poll_ms = t;
+        app->wp_pid = studio_get_daemon_pid();
+        app->wp_running = (app->wp_pid > 0);
+    }
+    studio_flush_auto_apply(app, t);
+
+    /* When Character Forge is open, render ONLY Forge (zero double-engine waste, zero background flashing!) */
+    if (app->forge.open) {
+        char saved_id[64] = {0};
+        if (forge_draw_modal(u, &app->forge, &app->forge_eng, app->cfg.variant, t, saved_id, sizeof(saved_id))) {
+            app->cfg.cat_style = -1;
+            snprintf(app->cfg.custom_char_id, sizeof(app->cfg.custom_char_id), "%s", saved_id);
+            app->cfg.custom_char_rev++;
+            studio_refresh_custom_list(app);
+            app->tab = 0;
+            app->char_filter = 0;
+            studio_mark_dirty(app, true);
+            studio_toast(app, "Character saved & synced live!", 2400.0);
+        }
+        if (app->forge.want_pick_image) {
+            app->forge.want_pick_image = false;
+            studio_request_image_pick(app, 2);
+        }
+    } else {
+        int bar_h = 55;
+        int panel_w = 376;
+        if (u->w < 1160) panel_w = 344;
+        int stage_w = u->w - panel_w;
+        int body_h = u->h - bar_h;
+
+        studio_draw_top_bar(u, app);
+        studio_draw_stage(u, app, 0, bar_h, stage_w, body_h, t);
+
+        int px = stage_w;
+        ui_fill_rect(u, px, bar_h, panel_w, body_h, UCOL_BG_PANEL, 255);
+        ui_fill_rect(u, px, bar_h, 1, body_h, UCOL_LINE_SOFT, 255);
+
+        if (!app->picker.open && ui_in_rect(u, px, bar_h, panel_w, body_h) && u->wheel != 0) {
+            app->scroll_y[app->tab] -= (float)u->wheel * 42.0f;
+        }
+        if (app->scroll_y[app->tab] < 0.0f) app->scroll_y[app->tab] = 0.0f;
+        if (app->scroll_y[app->tab] > app->scroll_max[app->tab]) app->scroll_y[app->tab] = app->scroll_max[app->tab];
+
+        ui_clip_push(u, px + 1, bar_h, panel_w - 1, body_h);
+        int content_x = px + 18;
+        int content_w = panel_w - 36;
+        int content_y = bar_h + 18 - (int)lrintf(app->scroll_y[app->tab]);
+        int content_h = 0;
+
+        if (app->tab == 0)      content_h = studio_draw_tab_characters(u, app, content_x, content_y, content_w, t);
+        else if (app->tab == 1) content_h = studio_draw_tab_music(u, app, content_x, content_y, content_w, t);
+        else if (app->tab == 2) content_h = studio_draw_tab_backdrop(u, app, content_x, content_y, content_w);
+        else                    content_h = studio_draw_tab_settings(u, app, content_x, content_y, content_w);
+
+        float max_sc = (float)(content_h + 24 - body_h);
+        app->scroll_max[app->tab] = max_sc > 0.0f ? max_sc : 0.0f;
+        if (app->scroll_y[app->tab] > app->scroll_max[app->tab]) app->scroll_y[app->tab] = app->scroll_max[app->tab];
+
+        if (app->scroll_max[app->tab] > 2.0f) {
+            float ratio = (float)body_h / (float)(content_h + 24);
+            int sb_h = (int)((float)(body_h - 16) * ratio); if (sb_h < 32) sb_h = 32;
+            int sb_y = bar_h + 8 + (int)((app->scroll_y[app->tab] / app->scroll_max[app->tab]) * (float)(body_h - 16 - sb_h));
+            ui_round_rect(u, px + panel_w - 7, sb_y, 4, sb_h, 2.0f, UCOL_LINE_STRONG, 180, 0, 0);
+        }
+        ui_clip_pop(u);
+    }
+
+    /* Built-in Native File Picker Modal (overlays cleanly over either Studio or Forge!) */
+    if (app->picker.open) {
+        char picked[1280] = {0};
+        if (fp_draw_modal(u, &app->picker, picked, sizeof(picked))) {
+            if (app->picker.target == 2) {
+                forge_load_image_path(&app->forge, picked);
+            } else {
+                studio_handle_dropped_file(app, picked);
+            }
+        }
+    }
+
+    if (u->released) u->active_id = 0;
+}
+
+/* ==================== HEADLESS SCREENSHOT HELPER FOR VISUAL QA ==================== */
+
+static int run_studio_screenshot_qa(const char *out_prefix) {
+    StudioApp *app = (StudioApp *)calloc(1, sizeof(StudioApp));
+    if (!app) return 1;
+    studio_init(app);
+    int w = 1360, h = 820;
+    uint32_t *fb = (uint32_t *)malloc((size_t)w * (size_t)h * sizeof(uint32_t));
+    UiCtx u;
+    memset(&u, 0, sizeof(u));
+    u.mx = 480; u.my = 410;
+
+    for (int i = 0; i < NUM_CAT_STYLES; i++) studio_bake_one_thumb(app, i);
+    studio_bake_scene_thumbs(app);
+
+    const char *names[6] = { "gallery", "behavior_music", "behavior_anims", "forge_build", "forge_head", "forge_builtin" };
+    for (int k = 0; k < 6; k++) {
+        app->forge.open = (k >= 3);
+        app->move_mode = false;
+        if (k == 0) { app->tab = 0; }
+        else if (k == 1) {
+            app->tab = 1; app->behavior_sub = 0;
+            g_audio_vibe.active = 1; g_audio_vibe.level = 0.72f; g_audio_vibe.bass = 0.78f;
+            g_audio_vibe.mid = 0.56f; g_audio_vibe.treble = 0.45f; g_audio_vibe.beat = 0.82f;
+            g_audio_vibe.bpm = 124.0f; g_audio_vibe.mood = 2;
+            snprintf(g_audio_vibe.track, sizeof(g_audio_vibe.track), "Daft Punk - Instant Crush");
+        } else if (k == 2) {
+            app->tab = 1; app->behavior_sub = 1; app->cfg.idle_anim = 1;
+        } else if (k == 3) {
+            forge_apply_preset(&app->forge, 0); app->forge.mode = 0; app->forge.build_tab = 0; app->forge.dirty = true;
+        } else if (k == 4) {
+            forge_apply_preset(&app->forge, 0); app->forge.mode = 0; app->forge.build_tab = 1; app->forge.dirty = true;
+        } else if (k == 5) {
+            forge_open_builtin_style(&app->forge, 0, 10);
+        }
+        for (int f = 0; f < 4; f++) {
+            ui_begin(&u, fb, w, h);
+            u.now_ms = 5000.0 + f * 16.0;
+            studio_render_frame(&u, app, u.now_ms);
+        }
+        char path[1024];
+        snprintf(path, sizeof(path), "%s_%s.ppm", out_prefix, names[k]);
+        FILE *fp = ve_fopen(path, "wb");
+        if (fp) {
+            fprintf(fp, "P6\n%d %d\n255\n", w, h);
+            for (int i = 0; i < w * h; i++) {
+                uint32_t px = fb[i];
+                uint8_t rgb[3] = { (uint8_t)((px >> 16) & 255), (uint8_t)((px >> 8) & 255), (uint8_t)(px & 255) };
+                fwrite(rgb, 1, 3, fp);
+            }
+            fclose(fp);
+        }
+    }
+    free(fb);
+    studio_free(app);
+    free(app);
+    return 0;
+}
+
+/* ==================== NATIVE OS WINDOW BACKENDS (WIN32 & LINUX X11) ==================== */
+
+#ifdef _WIN32
+
+typedef struct {
+    StudioApp *app;
+    UiCtx ui;
+    HWND hwnd;
+    HDC memdc;
+    HBITMAP hbmp;
+    HGDIOBJ old_bmp;
+    uint32_t *fb;
+    int w, h;
+    double last_click_ms;
+    int last_click_x, last_click_y;
+    bool running;
+} WinStudioHost;
+
+static void win_studio_resize_dib(WinStudioHost *host, int nw, int nh) {
+    if (nw < 640) nw = 640;
+    if (nh < 480) nh = 480;
+    if (host->fb && host->w == nw && host->h == nh) return;
+    if (host->old_bmp && host->memdc) SelectObject(host->memdc, host->old_bmp);
+    if (host->hbmp) DeleteObject(host->hbmp);
+    if (!host->memdc) {
+        HDC sdc = GetDC(host->hwnd);
+        host->memdc = CreateCompatibleDC(sdc);
+        ReleaseDC(host->hwnd, sdc);
+    }
+    BITMAPINFO bmi;
+    memset(&bmi, 0, sizeof(bmi));
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = nw;
+    bmi.bmiHeader.biHeight = -nh;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void *bits = NULL;
+    host->hbmp = CreateDIBSection(host->memdc, &bmi, DIB_RGB_COLORS, &bits, NULL, 0);
+    host->old_bmp = host->hbmp ? SelectObject(host->memdc, host->hbmp) : NULL;
+    host->fb = (uint32_t *)bits;
+    host->w = nw;
+    host->h = nh;
+}
+
+static LRESULT CALLBACK win_studio_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    WinStudioHost *h = (WinStudioHost *)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    if (msg == WM_ERASEBKGND) return 1;
+    if (msg == WM_GETMINMAXINFO) {
+        MINMAXINFO *mmi = (MINMAXINFO *)lp;
+        mmi->ptMinTrackSize.x = 1000;
+        mmi->ptMinTrackSize.y = 660;
+        return 0;
+    }
+    if (!h) return DefWindowProcW(hwnd, msg, wp, lp);
+
+    switch (msg) {
+        case WM_SIZE: {
+            int nw = LOWORD(lp), nh = HIWORD(lp);
+            if (nw > 100 && nh > 100) win_studio_resize_dib(h, nw, nh);
+            return 0;
+        }
+        case WM_MOUSEMOVE:
+            h->ui.mx = (int)(short)LOWORD(lp);
+            h->ui.my = (int)(short)HIWORD(lp);
+            return 0;
+        case WM_LBUTTONDOWN: {
+            SetCapture(hwnd);
+            h->ui.mx = (int)(short)LOWORD(lp);
+            h->ui.my = (int)(short)HIWORD(lp);
+            h->ui.down = true;
+            h->ui.pressed = true;
+            double now = now_ms();
+            if (now - h->last_click_ms < 360.0 &&
+                abs(h->ui.mx - h->last_click_x) < 8 && abs(h->ui.my - h->last_click_y) < 8) {
+                h->ui.double_clicked = true;
+            }
+            h->last_click_ms = now; h->last_click_x = h->ui.mx; h->last_click_y = h->ui.my;
+            return 0;
+        }
+        case WM_LBUTTONUP:
+            ReleaseCapture();
+            h->ui.mx = (int)(short)LOWORD(lp);
+            h->ui.my = (int)(short)HIWORD(lp);
+            h->ui.down = false;
+            h->ui.released = true;
+            return 0;
+        case WM_RBUTTONDOWN:
+            h->ui.mx = (int)(short)LOWORD(lp);
+            h->ui.my = (int)(short)HIWORD(lp);
+            h->ui.rmb_pressed = true;
+            return 0;
+        case WM_MOUSEWHEEL: {
+            int delta = GET_WHEEL_DELTA_WPARAM(wp);
+            h->ui.wheel += (delta > 0 ? 1 : (delta < 0 ? -1 : 0));
+            return 0;
+        }
+        case WM_KEYDOWN:
+            if (wp == 'M' && !h->app->forge.open) h->app->move_mode = !h->app->move_mode;
+            else if (wp == VK_ESCAPE) { h->app->picker.open = false; h->app->move_mode = false; h->app->forge.open = false; }
+            else if (wp >= '1' && wp <= '4' && !h->app->forge.open) h->app->tab = (int)(wp - '1');
+            return 0;
+        case WM_DROPFILES: {
+            HDROP hdrop = (HDROP)wp;
+            wchar_t wpath[1024] = {0};
+            if (DragQueryFileW(hdrop, 0, wpath, 1024) > 0) {
+                char u8[1024];
+                ve_wide_to_utf8(wpath, u8, sizeof(u8));
+                studio_handle_dropped_file(h->app, u8);
+            }
+            DragFinish(hdrop);
+            return 0;
+        }
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT) {
+                LPCSTR cid = IDC_ARROW;
+                if (h->ui.cursor == UI_CURSOR_HAND) cid = IDC_HAND;
+                else if (h->ui.cursor == UI_CURSOR_MOVE) cid = IDC_SIZEALL;
+                else if (h->ui.cursor == UI_CURSOR_CROSS) cid = IDC_CROSS;
+                else if (h->ui.cursor == UI_CURSOR_NWSE) cid = IDC_SIZENWSE;
+                SetCursor(LoadCursorA(NULL, cid));
+                return TRUE;
+            }
+            break;
+        case WM_PAINT: {
+            PAINTSTRUCT ps;
+            HDC dc = BeginPaint(hwnd, &ps);
+            if (h->memdc && h->fb) BitBlt(dc, 0, 0, h->w, h->h, h->memdc, 0, 0, SRCCOPY);
+            EndPaint(hwnd, &ps);
+            return 0;
+        }
+        case WM_CLOSE:
+        case WM_DESTROY:
+            h->running = false;
+            PostQuitMessage(0);
+            return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 static int run_studio_gui_native(void) {
     enable_win_dpi_awareness();
-    int port = studio_start_http_server();
-    if (port <= 0) return 1;
+    StudioApp *app = (StudioApp *)calloc(1, sizeof(StudioApp));
+    if (!app) return 1;
+    studio_init(app);
 
-    char url[128];
-    snprintf(url, sizeof(url), "http://127.0.0.1:%d/", port);
+    WinStudioHost host;
+    memset(&host, 0, sizeof(host));
+    host.app = app;
+    host.running = true;
 
-    char browser[1024];
-    if (find_windows_app_browser(browser, sizeof(browser))) {
-        char rdir[1024], prof[1100], cmd[3000];
-        studio_get_runtime_dir(rdir, sizeof(rdir));
-        snprintf(prof, sizeof(prof), "%s\\studio-gui-profile", rdir);
-        ve_mkdir_p(prof);
-        snprintf(cmd, sizeof(cmd),
-            "\"%s\" --app=%s --window-size=1320,780 --new-window --no-first-run "
-            "--no-default-browser-check --disable-extensions --disable-sync "
-            "--disable-background-networking --user-data-dir=\"%s\"",
-            browser, url, prof);
-        wchar_t *wcmd = ve_utf8_to_wide(cmd);
-        if (wcmd) {
-            STARTUPINFOW si;
-            PROCESS_INFORMATION pi;
-            memset(&si, 0, sizeof(si));
-            memset(&pi, 0, sizeof(pi));
-            si.cb = sizeof(si);
-            double t0 = now_ms();
-            if (CreateProcessW(NULL, wcmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi)) {
-                WaitForSingleObject(pi.hProcess, INFINITE);
-                CloseHandle(pi.hThread);
-                CloseHandle(pi.hProcess);
-                if (now_ms() - t0 < 2500.0) {
-                    /* Browser launcher delegated to an existing browser process; track via page heartbeat */
-                    studio_wait_for_browser_heartbeat();
-                }
-                free(wcmd);
-                studio_stop_http_server();
-                return 0;
-            }
-            free(wcmd);
+    HINSTANCE hInst = GetModuleHandleW(NULL);
+    WNDCLASSEXW wc;
+    memset(&wc, 0, sizeof(wc));
+    wc.cbSize = sizeof(wc);
+    wc.style = 0; /* zero flicker on resize */
+    wc.lpfnWndProc = win_studio_wndproc;
+    wc.hInstance = hInst;
+    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+    wc.hIconSm = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+    wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
+    wc.lpszClassName = L"GazeDeskNativeStudio";
+    RegisterClassExW(&wc);
+
+    int init_w = 1360, init_h = 820;
+    int sw = GetSystemMetrics(SM_CXSCREEN), sh = GetSystemMetrics(SM_CYSCREEN);
+    if (init_w > sw - 40) init_w = sw - 40;
+    if (init_h > sh - 60) init_h = sh - 60;
+    RECT rc = { 0, 0, init_w, init_h };
+    AdjustWindowRectEx(&rc, WS_OVERLAPPEDWINDOW, FALSE, 0);
+    int win_w = rc.right - rc.left, win_h = rc.bottom - rc.top;
+    int wx = (sw - win_w) / 2; if (wx < 10) wx = 10;
+    int wy = (sh - win_h) / 2; if (wy < 10) wy = 10;
+
+    host.hwnd = CreateWindowExW(
+        WS_EX_ACCEPTFILES, wc.lpszClassName, L"GazeDesk",
+        WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+        wx, wy, win_w, win_h, NULL, NULL, hInst, NULL);
+    if (!host.hwnd) { studio_free(app); free(app); return 1; }
+
+    HMODULE hdwm = LoadLibraryW(L"dwmapi.dll");
+    if (hdwm) {
+        typedef HRESULT (WINAPI *DwmSetAttrFn)(HWND, DWORD, LPCVOID, DWORD);
+        DwmSetAttrFn fn = (DwmSetAttrFn)GetProcAddress(hdwm, "DwmSetWindowAttribute");
+        if (fn) {
+            BOOL dark = TRUE;
+            fn(host.hwnd, 20, &dark, sizeof(dark));
+            COLORREF cap_col = RGB(12, 14, 20);
+            fn(host.hwnd, 35, &cap_col, sizeof(cap_col));
         }
+        FreeLibrary(hdwm);
     }
 
-    /* Fallback: open default system browser and stay alive while tab polls /api/status */
-    wchar_t *wurl = ve_utf8_to_wide(url);
-    if (wurl) {
-        ShellExecuteW(NULL, L"open", wurl, NULL, NULL, SW_SHOWNORMAL);
-        free(wurl);
+    SetWindowLongPtrW(host.hwnd, GWLP_USERDATA, (LONG_PTR)&host);
+    RECT crc; GetClientRect(host.hwnd, &crc);
+    win_studio_resize_dib(&host, crc.right - crc.left, crc.bottom - crc.top);
+    ShowWindow(host.hwnd, SW_SHOW);
+    UpdateWindow(host.hwnd);
+
+    MSG msg;
+    while (host.running && !app->quit_requested) {
+        double t0 = now_ms();
+        host.ui.pressed = false;
+        host.ui.released = false;
+        host.ui.rmb_pressed = false;
+        host.ui.double_clicked = false;
+        host.ui.wheel = 0;
+
+        while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) host.running = false;
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        if (!host.running) break;
+
+        if (!IsIconic(host.hwnd) && host.fb && host.w > 0 && host.h > 0) {
+            ui_begin(&host.ui, host.fb, host.w, host.h);
+            host.ui.now_ms = t0;
+            studio_render_frame(&host.ui, app, t0);
+            HDC dc = GetDC(host.hwnd);
+            if (dc) {
+                BitBlt(dc, 0, 0, host.w, host.h, host.memdc, 0, 0, SRCCOPY);
+                ReleaseDC(host.hwnd, dc);
+                GdiFlush();
+            }
+        }
+        double el = now_ms() - t0;
+        if (el < 16.0) sleep_ms(16.0 - el);
     }
-    studio_wait_for_browser_heartbeat();
-    studio_stop_http_server();
+
+    if (app->dirty_cfg && app->auto_apply) studio_commit_to_desktop(app);
+    if (host.old_bmp && host.memdc) SelectObject(host.memdc, host.old_bmp);
+    if (host.hbmp) DeleteObject(host.hbmp);
+    if (host.memdc) DeleteDC(host.memdc);
+    DestroyWindow(host.hwnd);
+    studio_free(app);
+    free(app);
     return 0;
 }
 
-#else /* LINUX */
+#else /* ==================== LINUX TRUE DOUBLE-BUFFERED X11 MIT-SHM STUDIO ==================== */
 
-typedef struct { double red, green, blue, alpha; } VeGdkRGBA;
+typedef struct {
+    Display *dpy;
+    int screen;
+    Window win;
+    GC gc;
+    XImage *ximg;
+    XShmSegmentInfo shminfo;
+    bool use_shm;
+    uint32_t *back_fb; /* private double buffer — X server NEVER sees half-drawn frames! */
+    int w, h;
+    Cursor cursors[5];
+    int cur_cursor;
+} LinuxStudioX11;
 
-static bool try_open_gtk_webkit_studio(const char *url) {
-    if (!getenv("DISPLAY") && !getenv("WAYLAND_DISPLAY")) return false;
-    setenv("WEBKIT_DISABLE_DMABUF_RENDERER", "1", 0);
-
-    void *lib_gtk = dlopen("libgtk-3.so.0", RTLD_LAZY | RTLD_GLOBAL);
-    void *lib_gob = dlopen("libgobject-2.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
-    void *lib_wk  = dlopen("libwebkit2gtk-4.1.so.0", RTLD_LAZY | RTLD_GLOBAL);
-    if (!lib_wk) lib_wk = dlopen("libwebkit2gtk-4.0.so.0", RTLD_LAZY | RTLD_GLOBAL);
-    if (!lib_gtk || !lib_gob || !lib_wk) return false;
-
-    int   (*p_gtk_init_check)(int *, char ***) = dlsym(lib_gtk, "gtk_init_check");
-    void *(*p_gtk_window_new)(int) = dlsym(lib_gtk, "gtk_window_new");
-    void  (*p_gtk_window_set_title)(void *, const char *) = dlsym(lib_gtk, "gtk_window_set_title");
-    void  (*p_gtk_window_set_default_size)(void *, int, int) = dlsym(lib_gtk, "gtk_window_set_default_size");
-    void  (*p_gtk_window_set_wmclass)(void *, const char *, const char *) = dlsym(lib_gtk, "gtk_window_set_wmclass");
-    int   (*p_gtk_window_set_icon_from_file)(void *, const char *, void **) = dlsym(lib_gtk, "gtk_window_set_icon_from_file");
-    void  (*p_gtk_container_add)(void *, void *) = dlsym(lib_gtk, "gtk_container_add");
-    void  (*p_gtk_widget_show_all)(void *) = dlsym(lib_gtk, "gtk_widget_show_all");
-    void  (*p_gtk_main)(void) = dlsym(lib_gtk, "gtk_main");
-    void  (*p_gtk_main_quit)(void) = dlsym(lib_gtk, "gtk_main_quit");
-
-    unsigned long (*p_g_signal_connect_data)(void *, const char *, void *, void *, void *, int) =
-        dlsym(lib_gob, "g_signal_connect_data");
-
-    void *(*p_wk_view_new)(void) = dlsym(lib_wk, "webkit_web_view_new");
-    void  (*p_wk_view_load_uri)(void *, const char *) = dlsym(lib_wk, "webkit_web_view_load_uri");
-    void  (*p_wk_view_set_bg)(void *, const VeGdkRGBA *) = dlsym(lib_wk, "webkit_web_view_set_background_color");
-
-    if (!p_gtk_init_check || !p_gtk_window_new || !p_gtk_container_add ||
-        !p_gtk_widget_show_all || !p_gtk_main || !p_gtk_main_quit ||
-        !p_g_signal_connect_data || !p_wk_view_new || !p_wk_view_load_uri) {
-        return false;
+static void x11_studio_alloc_fb(LinuxStudioX11 *x, int nw, int nh) {
+    if (nw < 320) nw = 320;
+    if (nh < 240) nh = 240;
+    if (x->ximg && x->back_fb && x->w == nw && x->h == nh) return;
+    XSync(x->dpy, False);
+    if (x->use_shm && x->ximg) {
+        XShmDetach(x->dpy, &x->shminfo);
+        XDestroyImage(x->ximg);
+        shmdt(x->shminfo.shmaddr);
+        x->ximg = NULL; x->use_shm = false;
+    } else if (x->ximg) {
+        XDestroyImage(x->ximg);
+        x->ximg = NULL;
     }
+    free(x->back_fb);
+    x->back_fb = (uint32_t *)calloc((size_t)nw * (size_t)nh, sizeof(uint32_t));
+    x->w = nw; x->h = nh;
 
-    int fake_argc = 0;
-    char *fake_argv_arr[] = { NULL };
-    char **fake_argv = fake_argv_arr;
-    if (!p_gtk_init_check(&fake_argc, &fake_argv)) return false;
-
-    void *win = p_gtk_window_new(0 /* GTK_WINDOW_TOPLEVEL */);
-    if (!win) return false;
-    if (p_gtk_window_set_title) p_gtk_window_set_title(win, "GazeDesk");
-    if (p_gtk_window_set_default_size) p_gtk_window_set_default_size(win, 1320, 780);
-    if (p_gtk_window_set_wmclass) p_gtk_window_set_wmclass(win, "GazeDesk", "GazeDesk");
-
-    /* Stage embedded PNG icon so window/taskbar gets the crisp GazeDesk eye icon */
-    if (p_gtk_window_set_icon_from_file && VE_ICON_PNG_LEN > 0) {
-        char rdir[1024], ico[1100];
-        studio_get_runtime_dir(rdir, sizeof(rdir));
-        snprintf(ico, sizeof(ico), "%s/gazedesk.png", rdir);
-        if (!ve_file_exists(ico)) ve_write_file_atomic(ico, VE_ICON_PNG, VE_ICON_PNG_LEN);
-        p_gtk_window_set_icon_from_file(win, ico, NULL);
+    if (XShmQueryExtension(x->dpy)) {
+        x->ximg = XShmCreateImage(x->dpy, DefaultVisual(x->dpy, x->screen),
+                                  (unsigned int)DefaultDepth(x->dpy, x->screen),
+                                  ZPixmap, NULL, &x->shminfo, (unsigned int)nw, (unsigned int)nh);
+        if (x->ximg) {
+            x->shminfo.shmid = shmget(IPC_PRIVATE, (size_t)x->ximg->bytes_per_line * (size_t)nh, IPC_CREAT | 0600);
+            if (x->shminfo.shmid >= 0) {
+                x->shminfo.shmaddr = x->ximg->data = (char *)shmat(x->shminfo.shmid, NULL, 0);
+                x->shminfo.readOnly = False;
+                if (x->shminfo.shmaddr != (char *)-1 && XShmAttach(x->dpy, &x->shminfo)) {
+                    XSync(x->dpy, False);
+                    shmctl(x->shminfo.shmid, IPC_RMID, NULL);
+                    x->use_shm = true;
+                    return;
+                }
+            }
+            XDestroyImage(x->ximg);
+            x->ximg = NULL;
+        }
     }
-
-    void *view = p_wk_view_new();
-    if (!view) return false;
-    if (p_wk_view_set_bg) {
-        VeGdkRGBA bg = { 11.0/255.0, 10.0/255.0, 14.0/255.0, 1.0 };
-        p_wk_view_set_bg(view, &bg);
-    }
-    p_wk_view_load_uri(view, url);
-    p_gtk_container_add(win, view);
-    p_g_signal_connect_data(win, "destroy", (void *)p_gtk_main_quit, NULL, NULL, 0);
-    p_gtk_widget_show_all(win);
-    p_gtk_main();
-    return true;
+    uint32_t *front = (uint32_t *)calloc((size_t)nw * (size_t)nh, sizeof(uint32_t));
+    x->ximg = XCreateImage(x->dpy, DefaultVisual(x->dpy, x->screen),
+                           (unsigned int)DefaultDepth(x->dpy, x->screen),
+                           ZPixmap, 0, (char *)front, (unsigned int)nw, (unsigned int)nh, 32, 0);
 }
 
-static bool find_in_path(const char *name, char *out, size_t cap) {
-    const char *path_env = getenv("PATH");
-    if (!path_env) return false;
-    char *dup = strdup(path_env);
-    if (!dup) return false;
-    char *saveptr = NULL;
-    for (char *dir = strtok_r(dup, ":", &saveptr); dir; dir = strtok_r(NULL, ":", &saveptr)) {
-        snprintf(out, cap, "%s/%s", dir, name);
-        if (access(out, X_OK) == 0) { free(dup); return true; }
+static void x11_studio_present(LinuxStudioX11 *x) {
+    if (!x->ximg || !x->back_fb) return;
+    /* Wait for X server to finish reading previous SHM frame BEFORE copying new completed frame -> ZERO BLACK FLASH! */
+    XSync(x->dpy, False);
+    memcpy(x->ximg->data, x->back_fb, (size_t)x->w * (size_t)x->h * sizeof(uint32_t));
+    if (x->use_shm) {
+        XShmPutImage(x->dpy, x->win, x->gc, x->ximg, 0, 0, 0, 0, (unsigned int)x->w, (unsigned int)x->h, False);
+    } else {
+        XPutImage(x->dpy, x->win, x->gc, x->ximg, 0, 0, 0, 0, (unsigned int)x->w, (unsigned int)x->h);
     }
-    free(dup);
-    return false;
+    XFlush(x->dpy);
 }
 
 static int run_studio_gui_native(void) {
-    int port = studio_start_http_server();
-    if (port <= 0) return 1;
+    Display *dpy = XOpenDisplay(NULL);
+    if (!dpy) { fprintf(stderr, "GazeDesk: cannot open X11 display\n"); return 1; }
+    StudioApp *app = (StudioApp *)calloc(1, sizeof(StudioApp));
+    if (!app) { XCloseDisplay(dpy); return 1; }
+    studio_init(app);
 
-    char url[128];
-    snprintf(url, sizeof(url), "http://127.0.0.1:%d/", port);
+    LinuxStudioX11 x;
+    memset(&x, 0, sizeof(x));
+    x.dpy = dpy;
+    x.screen = DefaultScreen(dpy);
+    Window root = RootWindow(dpy, x.screen);
+    int sw = DisplayWidth(dpy, x.screen), sh = DisplayHeight(dpy, x.screen);
+    int init_w = 1360, init_h = 820;
+    if (init_w > sw - 40) init_w = sw - 40;
+    if (init_h > sh - 60) init_h = sh - 60;
 
-    /* Prefer GPU-accelerated Chromium/Chrome/Brave/Edge --app window first (much faster than software WebKitGTK!) */
-    const char *browsers[] = { "chromium", "chromium-browser", "google-chrome", "google-chrome-stable", "microsoft-edge", "brave-browser", NULL };
-    char bin[1024];
-    for (int i = 0; browsers[i]; i++) {
-        if (find_in_path(browsers[i], bin, sizeof(bin))) {
-            char rdir[1024], prof[1100], app_arg[160], prof_arg[1150];
-            studio_get_runtime_dir(rdir, sizeof(rdir));
-            snprintf(prof, sizeof(prof), "%s/studio-gui-profile", rdir);
-            ve_mkdir_p(prof);
-            snprintf(app_arg, sizeof(app_arg), "--app=%s", url);
-            snprintf(prof_arg, sizeof(prof_arg), "--user-data-dir=%s", prof);
+    /* background_pixmap = None + NorthWestGravity prevents X11 from EVER flashing black on expose/resize! */
+    XSetWindowAttributes swa;
+    memset(&swa, 0, sizeof(swa));
+    swa.background_pixmap = None;
+    swa.bit_gravity = NorthWestGravity;
+    swa.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask |
+                     ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
 
-            double t0 = now_ms();
-            pid_t pid = fork();
-            if (pid == 0) {
-                char *argv[] = {
-                    bin, app_arg, (char *)"--window-size=1320,780", (char *)"--new-window",
-                    (char *)"--class=GazeDesk",
-                    (char *)"--no-first-run", (char *)"--no-default-browser-check",
-                    (char *)"--disable-extensions", (char *)"--disable-sync",
-                    (char *)"--disable-background-networking",
-                    (char *)"--enable-gpu-rasterization",
-                    prof_arg, NULL
-                };
-                execv(bin, argv);
-                _exit(127);
-            } else if (pid > 0) {
-                int st = 0;
-                waitpid(pid, &st, 0);
-                if (now_ms() - t0 < 2500.0) studio_wait_for_browser_heartbeat();
-                studio_stop_http_server();
-                return 0;
+    x.win = XCreateWindow(dpy, root, (sw - init_w) / 2, (sh - init_h) / 2,
+                          (unsigned int)init_w, (unsigned int)init_h, 0,
+                          DefaultDepth(dpy, x.screen), InputOutput, DefaultVisual(dpy, x.screen),
+                          CWBackPixmap | CWBitGravity | CWEventMask, &swa);
+
+    XStoreName(dpy, x.win, "GazeDesk");
+    XClassHint ch = { (char *)"GazeDesk", (char *)"GazeDesk" };
+    XSetClassHint(dpy, x.win, &ch);
+
+    XSizeHints *shints = XAllocSizeHints();
+    if (shints) {
+        shints->flags = PMinSize;
+        shints->min_width = 960;
+        shints->min_height = 620;
+        XSetWMNormalHints(dpy, x.win, shints);
+        XFree(shints);
+    }
+
+    Atom a_icon = XInternAtom(dpy, "_NET_WM_ICON", False);
+    unsigned long icon_prop[2 + 1024];
+    icon_prop[0] = 32; icon_prop[1] = 32;
+    for (int i = 0; i < 1024; i++) icon_prop[2 + i] = (unsigned long)VE_ICON_32[i];
+    XChangeProperty(dpy, x.win, a_icon, XA_CARDINAL, 32, PropModeReplace, (unsigned char *)icon_prop, 2 + 1024);
+
+    Atom a_del = XInternAtom(dpy, "WM_DELETE_WINDOW", False);
+    XSetWMProtocols(dpy, x.win, &a_del, 1);
+
+    x.cursors[UI_CURSOR_DEFAULT] = XCreateFontCursor(dpy, XC_left_ptr);
+    x.cursors[UI_CURSOR_HAND]    = XCreateFontCursor(dpy, XC_hand2);
+    x.cursors[UI_CURSOR_MOVE]    = XCreateFontCursor(dpy, XC_fleur);
+    x.cursors[UI_CURSOR_CROSS]   = XCreateFontCursor(dpy, XC_crosshair);
+    x.cursors[UI_CURSOR_NWSE]    = XCreateFontCursor(dpy, XC_bottom_right_corner);
+    x.cur_cursor = -1;
+
+    x.gc = XCreateGC(dpy, x.win, 0, NULL);
+    x11_studio_alloc_fb(&x, init_w, init_h);
+
+    /* Render first complete frame BEFORE mapping window so initial open never flashes black! */
+    UiCtx u;
+    memset(&u, 0, sizeof(u));
+    u.mx = init_w / 3; u.my = init_h / 2;
+    ui_begin(&u, x.back_fb, x.w, x.h);
+    u.now_ms = now_ms();
+    studio_render_frame(&u, app, u.now_ms);
+    memcpy(x.ximg->data, x.back_fb, (size_t)x.w * (size_t)x.h * sizeof(uint32_t));
+
+    XMapWindow(dpy, x.win);
+    x11_studio_present(&x);
+
+    bool running = true;
+    double last_click_ms = 0.0;
+    int last_cx = 0, last_cy = 0;
+
+    while (running && !app->quit_requested) {
+        double t0 = now_ms();
+        u.pressed = false;
+        u.released = false;
+        u.rmb_pressed = false;
+        u.double_clicked = false;
+        u.wheel = 0;
+
+        while (XPending(dpy) > 0) {
+            XEvent ev;
+            XNextEvent(dpy, &ev);
+            if (ev.type == ClientMessage && (Atom)ev.xclient.data.l[0] == a_del) {
+                running = false;
+            } else if (ev.type == ConfigureNotify) {
+                if (ev.xconfigure.width != x.w || ev.xconfigure.height != x.h) {
+                    x11_studio_alloc_fb(&x, ev.xconfigure.width, ev.xconfigure.height);
+                }
+            } else if (ev.type == Expose && ev.xexpose.count == 0) {
+                if (x.use_shm) XShmPutImage(dpy, x.win, x.gc, x.ximg, 0, 0, 0, 0, (unsigned int)x.w, (unsigned int)x.h, False);
+                else XPutImage(dpy, x.win, x.gc, x.ximg, 0, 0, 0, 0, (unsigned int)x.w, (unsigned int)x.h);
+                XFlush(dpy);
+            } else if (ev.type == MotionNotify) {
+                u.mx = ev.xmotion.x; u.my = ev.xmotion.y;
+            } else if (ev.type == ButtonPress) {
+                u.mx = ev.xbutton.x; u.my = ev.xbutton.y;
+                if (ev.xbutton.button == Button1) {
+                    u.down = true; u.pressed = true;
+                    if (t0 - last_click_ms < 360.0 && abs(u.mx - last_cx) < 8 && abs(u.my - last_cy) < 8) u.double_clicked = true;
+                    last_click_ms = t0; last_cx = u.mx; last_cy = u.my;
+                } else if (ev.xbutton.button == Button3) u.rmb_pressed = true;
+                else if (ev.xbutton.button == Button4) u.wheel += 1;
+                else if (ev.xbutton.button == Button5) u.wheel -= 1;
+            } else if (ev.type == ButtonRelease) {
+                u.mx = ev.xbutton.x; u.my = ev.xbutton.y;
+                if (ev.xbutton.button == Button1) { u.down = false; u.released = true; }
+            } else if (ev.type == KeyPress) {
+                KeySym ks = XLookupKeysym(&ev.xkey, 0);
+                if ((ks == XK_m || ks == XK_M) && !app->forge.open && !app->picker.open) app->move_mode = !app->move_mode;
+                else if (ks == XK_Escape) {
+                    if (app->picker.open) app->picker.open = false;
+                    else if (app->forge.open) app->forge.open = false;
+                    else app->move_mode = false;
+                } else if (ks >= XK_1 && ks <= XK_4 && !app->forge.open && !app->picker.open) {
+                    app->tab = (int)(ks - XK_1);
+                }
             }
         }
-    }
+        if (!running) break;
 
-    /* Fallback 1: Native GTK + WebKitGTK window */
-    if (try_open_gtk_webkit_studio(url)) {
-        studio_stop_http_server();
-        return 0;
-    }
-
-    /* Fallback 2: xdg-open */
-    if (find_in_path("xdg-open", bin, sizeof(bin))) {
-        pid_t pid = fork();
-        if (pid == 0) {
-            char *argv[] = { bin, url, NULL };
-            execv(bin, argv);
-            _exit(127);
+        if (x.back_fb && x.w > 0 && x.h > 0) {
+            ui_begin(&u, x.back_fb, x.w, x.h);
+            u.now_ms = t0;
+            studio_render_frame(&u, app, t0);
+            if (u.cursor != x.cur_cursor && u.cursor >= 0 && u.cursor < 5) {
+                XDefineCursor(dpy, x.win, x.cursors[u.cursor]);
+                x.cur_cursor = u.cursor;
+            }
+            x11_studio_present(&x);
         }
-        studio_wait_for_browser_heartbeat();
+
+        double el = now_ms() - t0;
+        double budget = 22.0; /* ~45 FPS smooth UI, keeps CPU ultra-low on laptops */
+        if (el < budget) sleep_ms(budget - el);
     }
 
-    studio_stop_http_server();
+    if (app->dirty_cfg && app->auto_apply) studio_commit_to_desktop(app);
+    XSync(dpy, False);
+    if (x.use_shm && x.ximg) {
+        XShmDetach(dpy, &x.shminfo);
+        XDestroyImage(x.ximg);
+        shmdt(x.shminfo.shmaddr);
+    } else if (x.ximg) {
+        XDestroyImage(x.ximg);
+    }
+    free(x.back_fb);
+    for (int i = 0; i < 5; i++) XFreeCursor(dpy, x.cursors[i]);
+    XFreeGC(dpy, x.gc);
+    XDestroyWindow(dpy, x.win);
+    XCloseDisplay(dpy);
+    studio_free(app);
+    free(app);
     return 0;
 }
 #endif

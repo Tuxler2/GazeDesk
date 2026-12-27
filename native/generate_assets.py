@@ -19,6 +19,7 @@ PNG_ICON = ROOT / "assets" / "gazedesk.png"
 ICO_ICON = ROOT / "assets" / "gazedesk.ico"
 OUT_ASSETS_H = Path(__file__).resolve().parent / "gazedesk_assets.h"
 OUT_WEB_H = Path(__file__).resolve().parent / "gazedesk_web_assets.h"
+OUT_FONT_H = Path(__file__).resolve().parent / "gazedesk_font.h"
 OUT_WIN_RC = Path(__file__).resolve().parent / "gazedesk_win.rc"
 
 CHARS = " .,:;-+=ilxvZaA#@MW"
@@ -102,26 +103,129 @@ def generate_engine_assets() -> None:
 
 
 def generate_web_assets() -> None:
-    studio_bytes = STUDIO_HTML.read_bytes()
-    eye_bytes = EYE_HTML.read_bytes()
-    meta_bytes = json.dumps({"eyes": list(EYE_NAMES), "cat_styles": list(CAT_STYLES), "presets": PRESETS}, separators=(",", ":")).encode("utf-8")
     default_cfg_bytes = (json.dumps(DEFAULT_CONFIG, indent=2) + "\n").encode("utf-8")
     png_bytes = PNG_ICON.read_bytes() if PNG_ICON.is_file() else b""
+    icon_argb: list[int] = []
+    if PNG_ICON.is_file():
+        from PIL import Image
+
+        im32 = Image.open(PNG_ICON).convert("RGBA").resize((32, 32), Image.Resampling.LANCZOS)
+        raw32 = im32.tobytes()
+        for i in range(0, len(raw32), 4):
+            r, g, b, a = raw32[i], raw32[i + 1], raw32[i + 2], raw32[i + 3]
+            icon_argb.append((a << 24) | (r << 16) | (g << 8) | b)
 
     lines = [
         "#ifndef GAZEDESK_WEB_ASSETS_H",
         "#define GAZEDESK_WEB_ASSETS_H",
         "#include <stddef.h>",
+        "#include <stdint.h>",
         "",
     ]
-    lines += _format_c_array("VE_STUDIO_HTML", studio_bytes)
-    lines += _format_c_array("VE_EYE_HTML", eye_bytes)
-    lines += _format_c_array("VE_META_JSON", meta_bytes)
     lines += _format_c_array("VE_DEFAULT_CONFIG_JSON", default_cfg_bytes)
     lines += _format_c_array("VE_ICON_PNG", png_bytes)
+    lines.append("static const uint32_t VE_ICON_32[1024] = {")
+    if len(icon_argb) == 1024:
+        for i in range(0, 1024, 12):
+            lines.append("    " + ",".join(f"0x{v:08x}u" for v in icon_argb[i : i + 12]) + ",")
+    else:
+        lines.append("    0")
+    lines.append("};")
+    lines.append("")
     lines.append("#endif /* GAZEDESK_WEB_ASSETS_H */")
     OUT_WEB_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {OUT_WEB_H} ({OUT_WEB_H.stat().st_size} bytes)")
+
+
+def _find_font(candidates: list[str]) -> str:
+    for p in candidates:
+        if Path(p).is_file():
+            return p
+    raise FileNotFoundError(f"No font found among: {candidates}")
+
+
+def generate_ui_fonts() -> None:
+    from PIL import ImageFont
+
+    reg_font = _find_font([
+        str(Path.home() / ".local/share/fonts/Inter-Regular-Static.ttf"),
+        "/usr/share/fonts/TTF/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+    ])
+    bold_font = _find_font([
+        str(Path.home() / ".local/share/fonts/Inter-Bold-Static.ttf"),
+        "/usr/share/fonts/TTF/liberation/LiberationSans-Bold.ttf",
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+    ])
+    mono_font = _find_font([
+        str(Path.home() / ".local/share/fonts/fonts/ttf/JetBrainsMono-SemiBold.ttf"),
+        str(Path.home() / ".local/share/fonts/JetBrainsMonoNerdFont-Bold.ttf"),
+        "/usr/share/fonts/TTF/DejaVuSansMono-Bold.ttf",
+        reg_font,
+    ])
+
+    # ASCII 32..126 (95 glyphs) + 4 clean UI extras: · (0xB7), × (0xD7), — (0x2014), ° (0xB0)
+    chars = [chr(c) for c in range(32, 127)] + ["\u00b7", "\u00d7", "\u2014", "\u00b0"]
+    specs = [
+        ("XS", reg_font, 11),
+        ("SM", reg_font, 13),
+        ("SB", bold_font, 13),
+        ("MD", bold_font, 15),
+        ("LG", bold_font, 20),
+        ("MONO", mono_font, 11),
+    ]
+
+    atlas_bytes = bytearray()
+    font_meta_lines: list[str] = []
+    glyph_table_lines: list[str] = []
+
+    for fidx, (name, path, sz) in enumerate(specs):
+        fnt = ImageFont.truetype(path, sz)
+        ascent, descent = fnt.getmetrics()
+        line_h = ascent + descent
+        glyph_table_lines.append(f"static const UiGlyph UI_GLYPHS_{name}[{len(chars)}] = {{")
+        for ch in chars:
+            adv = int(round(fnt.getlength(ch)))
+            mask, (ox, oy) = fnt.getmask2(ch, mode="L")
+            gw, gh = mask.size
+            off = len(atlas_bytes)
+            if gw > 0 and gh > 0:
+                atlas_bytes.extend(bytes(mask))
+            glyph_table_lines.append(
+                f"    {{ {off}u, {gw}, {gh}, {ox}, {oy}, {adv} }},"
+            )
+        glyph_table_lines.append("};")
+        font_meta_lines.append(
+            f"    {{ UI_GLYPHS_{name}, {sz}, {ascent}, {line_h} }}, /* UI_FONT_{name} = {fidx} */"
+        )
+
+    lines = [
+        "#ifndef GAZEDESK_FONT_H",
+        "#define GAZEDESK_FONT_H",
+        "#include <stdint.h>",
+        "",
+        "enum { UI_FONT_XS = 0, UI_FONT_SM = 1, UI_FONT_SB = 2, UI_FONT_MD = 3, UI_FONT_LG = 4, UI_FONT_MONO = 5, UI_FONT_COUNT = 6 };",
+        f"#define UI_FONT_NUM_GLYPHS {len(chars)}",
+        "",
+        "typedef struct { uint32_t off; uint8_t w, h; int8_t ox, oy; uint8_t adv; } UiGlyph;",
+        "typedef struct { const UiGlyph *glyphs; uint8_t size, ascent, line_h; } UiFont;",
+        "",
+        f"static const uint8_t UI_FONT_ATLAS[{len(atlas_bytes)}] = {{",
+    ]
+    for i in range(0, len(atlas_bytes), 28):
+        chunk = ",".join(str(b) for b in atlas_bytes[i : i + 28])
+        lines.append(f"    {chunk},")
+    lines.append("};")
+    lines.append("")
+    lines += glyph_table_lines
+    lines.append("")
+    lines.append("static const UiFont UI_FONTS[UI_FONT_COUNT] = {")
+    lines += font_meta_lines
+    lines.append("};")
+    lines.append("")
+    lines.append("#endif /* GAZEDESK_FONT_H */")
+    OUT_FONT_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Generated {OUT_FONT_H} ({OUT_FONT_H.stat().st_size} bytes, atlas={len(atlas_bytes)} bytes)")
 
 
 def generate_windows_icon_and_rc() -> None:
@@ -169,6 +273,7 @@ END
 def main() -> None:
     generate_engine_assets()
     generate_web_assets()
+    generate_ui_fonts()
     generate_windows_icon_and_rc()
 
 

@@ -27,7 +27,7 @@ if command -v zig >/dev/null 2>&1; then
     -Wl,--subsystem,windows \
     "${REPO_DIR}/native/gazedesk_engine.c" "${RES_FILE}" \
     -o "${DIST_DIR}/GazeDesk.exe" \
-    -ld3d11 -ldxgi -lwinhttp -lole32 -luser32 -lgdi32 -lws2_32 -lshell32 -ladvapi32 -lm
+    -ld3d11 -ldxgi -lwinhttp -lole32 -luser32 -lgdi32 -lcomdlg32 -lshell32 -ladvapi32 -lm
   cp -f "${DIST_DIR}/GazeDesk.exe" "${REPO_DIR}/native/gazedesk-engine.exe"
   rm -f "${RES_FILE}"
   echo "Built: ${DIST_DIR}/GazeDesk.exe ($(du -h "${DIST_DIR}/GazeDesk.exe" | cut -f1))"

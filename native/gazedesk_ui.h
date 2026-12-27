@@ -429,52 +429,6 @@ static void ui_blit_rounded(UiCtx *u, int x, int y, int w, int h, float r,
     }
 }
 
-static void ui_blit_rounded_smooth(UiCtx *u, int x, int y, int w, int h, float r,
-                                   const uint32_t *src, int sw, int sh) {
-    if (!src || w <= 0 || h <= 0 || sw <= 1 || sh <= 1) return;
-    int x0 = x < u->clip.x0 ? u->clip.x0 : x;
-    int y0 = y < u->clip.y0 ? u->clip.y0 : y;
-    int x1 = x + w > u->clip.x1 ? u->clip.x1 : x + w;
-    int y1 = y + h > u->clip.y1 ? u->clip.y1 : y + h;
-    if (x0 >= x1 || y0 >= y1) return;
-
-    float cx = (float)x + (float)w * 0.5f;
-    float cy = (float)y + (float)h * 0.5f;
-    float bx = (float)w * 0.5f;
-    float by = (float)h * 0.5f;
-    float inv_w = (float)(sw - 1) / (float)(w > 1 ? w - 1 : 1);
-    float inv_h = (float)(sh - 1) / (float)(h > 1 ? h - 1 : 1);
-
-    for (int yy = y0; yy < y1; yy++) {
-        float fy = (float)(yy - y) * inv_h;
-        int sy0 = (int)fy; if (sy0 >= sh - 1) sy0 = sh - 2;
-        int sy1 = sy0 + 1;
-        uint32_t ty = (uint32_t)((fy - (float)sy0) * 256.0f);
-        uint32_t ity = 256u - ty;
-        const uint32_t *r0 = src + (size_t)sy0 * (size_t)sw;
-        const uint32_t *r1 = src + (size_t)sy1 * (size_t)sw;
-        uint32_t *drow = u->fb + (size_t)yy * (size_t)u->w;
-        float py = (float)yy + 0.5f - cy;
-        for (int xx = x0; xx < x1; xx++) {
-            float d = ui_sdf_rrect((float)xx + 0.5f - cx, py, bx, by, r);
-            if (d >= 0.5f) continue;
-            float fx = (float)(xx - x) * inv_w;
-            int sx0 = (int)fx; if (sx0 >= sw - 1) sx0 = sw - 2;
-            int sx1 = sx0 + 1;
-            uint32_t tx = (uint32_t)((fx - (float)sx0) * 256.0f);
-            uint32_t itx = 256u - tx;
-            uint32_t c00 = r0[sx0], c10 = r0[sx1], c01 = r1[sx0], c11 = r1[sx1];
-            uint32_t w00 = (itx * ity) >> 8, w10 = (tx * ity) >> 8, w01 = (itx * ty) >> 8, w11 = (tx * ty) >> 8;
-            uint32_t rr = (((c00>>16)&255)*w00 + ((c10>>16)&255)*w10 + ((c01>>16)&255)*w01 + ((c11>>16)&255)*w11) >> 8;
-            uint32_t gg = (((c00>>8)&255)*w00  + ((c10>>8)&255)*w10  + ((c01>>8)&255)*w01  + ((c11>>8)&255)*w11)  >> 8;
-            uint32_t bb = ((c00&255)*w00       + (c10&255)*w10       + (c01&255)*w01       + (c11&255)*w11)       >> 8;
-            uint32_t rgb = (rr << 16) | (gg << 8) | bb;
-            if (d <= -0.5f) drow[xx] = 0xFF000000u | rgb;
-            else drow[xx] = ui_blend_rgb(drow[xx], rgb, (uint32_t)((0.5f - d) * 255.0f + 0.5f));
-        }
-    }
-}
-
 /* ==================== ANTI-ALIASED INTER / JETBRAINS MONO TEXT ==================== */
 
 static inline int ui_next_glyph_idx(const char **pp) {

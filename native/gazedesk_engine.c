@@ -73,7 +73,7 @@
 #define MAX_TILES (MAX_REGIONS * VE_NUM_CHARS * HUES * LEVELS)
 
 #define NUM_EYES 11
-#define NUM_CAT_STYLES 12
+#define NUM_CAT_STYLES 30
 #define GAZEDESK_VERSION "0.5.0"
 #define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
 
@@ -83,8 +83,15 @@ static const char *EYE_NAMES[NUM_EYES] = {
 };
 
 static const char *CAT_STYLE_NAMES[NUM_CAT_STYLES] = {
+    /* 0..9: Cats (10) */
     "tabby", "lynx", "siamese", "kawaii", "cyber", "panther",
-    "classic_tabby", "classic_lynx", "classic_siamese", "classic_kawaii", "classic_cyber", "classic_panther"
+    "classic_tabby", "classic_lynx", "classic_siamese", "classic_panther",
+    /* 10..19: Mecha (10) */
+    "mecha_unit", "mecha_crt", "mecha_pulse", "mecha_nova", "mecha_aegis",
+    "mecha_kitsune", "mecha_sentinel", "mecha_byte", "mecha_valkyrie", "mecha_phantom",
+    /* 20..29: Mythic (10) */
+    "mythic_kitsune", "mythic_owl", "mythic_dragon", "mythic_wolf", "mythic_ghost",
+    "mythic_bunny", "mythic_bat", "mythic_oni", "mythic_panda", "mythic_moth"
 };
 
 /* Official GazeDesk RGB inks: [variant][region][pale/deep][r/g/b] */
@@ -1129,11 +1136,21 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
     }
 }
 
+#include "gazedesk_collections.h"
+
 static void render_cat_face_frame(Engine *e, double t) {
     const Config *cfg = &e->cfg;
-    int style = cfg->cat_style; /* 0..5 = Cozy/Alive series, 6..11 = Classic/Fierce series */
-    if (style >= 6 && style < 12) {
-        render_cat_face_classic(e, t, style - 6);
+    int style = cfg->cat_style;
+    if (style >= 20 && style < 30) {
+        render_mythic_frame(e, t, style - 20);
+        return;
+    }
+    if (style >= 10 && style < 20) {
+        render_mecha_frame(e, t, style - 10);
+        return;
+    }
+    if (style >= 6 && style < 10) {
+        render_cat_face_classic(e, t, style == 9 ? 5 : (style - 6));
         return;
     }
     bool use_regions = (cfg->variant > 0) || cfg->custom_palette;
@@ -2584,6 +2601,8 @@ static bool load_config_file(const char *path, Config *c) {
         for (int i = 0; i < NUM_CAT_STYLES; i++) {
             if (strcmp(cs_str, CAT_STYLE_NAMES[i]) == 0) { n.cat_style = i; break; }
         }
+        if (strcmp(cs_str, "classic_kawaii") == 0) n.cat_style = 3;
+        else if (strcmp(cs_str, "classic_cyber") == 0) n.cat_style = 4;
     }
     n.custom_char_rev = (int)json_float(buf, "custom_char_rev", 0.0f);
 

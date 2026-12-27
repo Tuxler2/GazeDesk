@@ -12,7 +12,7 @@ ICO_ICON = ROOT / "assets" / "gazedesk.ico"
 
 NATIVE_DIR = Path(__file__).resolve().parent
 OUT_ASSETS_H = NATIVE_DIR / "gazedesk_assets.h"
-OUT_WEB_H = NATIVE_DIR / "gazedesk_web_assets.h"
+OUT_EMBED_H = NATIVE_DIR / "gazedesk_embedded.h"
 OUT_FONT_H = NATIVE_DIR / "gazedesk_font.h"
 OUT_WIN_RC = NATIVE_DIR / "gazedesk_win.rc"
 
@@ -127,8 +127,8 @@ def generate_embedded_assets() -> None:
             icon_argb.append((a << 24) | (r << 16) | (g << 8) | b)
 
     lines = [
-        "#ifndef GAZEDESK_WEB_ASSETS_H",
-        "#define GAZEDESK_WEB_ASSETS_H",
+        "#ifndef GAZEDESK_EMBEDDED_H",
+        "#define GAZEDESK_EMBEDDED_H",
         "#include <stddef.h>",
         "#include <stdint.h>",
         "",
@@ -143,9 +143,9 @@ def generate_embedded_assets() -> None:
         lines.append("    0")
     lines.append("};")
     lines.append("")
-    lines.append("#endif /* GAZEDESK_WEB_ASSETS_H */")
-    OUT_WEB_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"Generated {OUT_WEB_H} ({OUT_WEB_H.stat().st_size} bytes)")
+    lines.append("#endif /* GAZEDESK_EMBEDDED_H */")
+    OUT_EMBED_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"Generated {OUT_EMBED_H} ({OUT_EMBED_H.stat().st_size} bytes)")
 
 
 def generate_ui_fonts() -> None:

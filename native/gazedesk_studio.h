@@ -742,8 +742,10 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
     }
     cy += 44;
 
-    const char *flts[4] = { "All", "Soft", "Sharp", "Custom" };
-    ui_segmented(u, 310, x, cy, w, 30, flts, 4, &app->char_filter);
+    const char *flts[5] = { "All", "Cats", "Mecha", "Mythic", "Custom" };
+    if (ui_segmented(u, 310, x, cy, w, 30, flts, 5, &app->char_filter)) {
+        app->scroll_y[0] = 0.0f;
+    }
     cy += 38;
 
     /* Color Theme Swatch Rail (always visible right above the ASCII gallery) */
@@ -776,13 +778,16 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
     }
     int baked_this_frame = 0;
 
-    int slots[MAX_TOTAL_THUMBS];
-    int nslots = 0;
-    if (app->char_filter == 0 || app->char_filter == 1) for (int i = 0; i < 6; i++) slots[nslots++] = i;
-    if (app->char_filter == 0 || app->char_filter == 2) for (int i = 6; i < 12; i++) slots[nslots++] = i;
-    if (app->char_filter == 0 || app->char_filter == 3) for (int i = 0; i < app->custom_count; i++) slots[nslots++] = NUM_CAT_STYLES + i;
+    /* Three built-in collections (Cats 0..9, Mecha 10..19, Mythic 20..29) + Custom */
+    typedef struct { const char *title; int start; int count; int filt_idx; } GalleryGroup;
+    GalleryGroup groups[4] = {
+        { "CATS",   0,  10, 1 },
+        { "MECHA",  10, 10, 2 },
+        { "MYTHIC", 20, 10, 3 },
+        { "CUSTOM", NUM_CAT_STYLES, app->custom_count, 4 }
+    };
 
-    if (nslots == 0 && app->char_filter == 3) {
+    if (app->char_filter == 4 && app->custom_count == 0) {
         ui_round_rect(u, x, cy, w, 118, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
         ui_text_center(u, UI_FONT_SB, x, cy + 20, w, 20, "No custom characters yet", UCOL_TEXT, 255);
         ui_text_center(u, UI_FONT_XS, x, cy + 44, w, 18, "Build, turn any image alive, or paint.", UCOL_TEXT_SUB, 255);
@@ -795,93 +800,111 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
         int cw = (w - gap) / 2;
         int ch = (int)lrintf((float)cw * (float)THUMB_H / (float)THUMB_W);
 
-        for (int k = 0; k < nslots; k++) {
-            int slot = slots[k];
-            if (!app->thumbs_valid[slot] && baked_this_frame < 4) {
-                studio_bake_one_thumb(app, slot);
-                baked_this_frame++;
+        for (int g = 0; g < 4; g++) {
+            if (app->char_filter != 0 && app->char_filter != groups[g].filt_idx) continue;
+            if (groups[g].count <= 0) continue;
+
+            /* Section divider header in 'All' view so the 3 collections read immediately */
+            if (app->char_filter == 0) {
+                char hdr_lbl[32];
+                snprintf(hdr_lbl, sizeof(hdr_lbl), "%s (%d)", groups[g].title, groups[g].count);
+                ui_text(u, UI_FONT_XS, x + 2, cy, hdr_lbl, UCOL_TEXT_DIM, 255);
+                cy += 18;
             }
-            int col = k % 2, row = k / 2;
-            int tx = x + col * (cw + gap);
-            int ty = cy + row * (ch + gap);
 
-            bool is_custom = (slot >= NUM_CAT_STYLES);
-            bool selected = is_custom
-                ? (app->cfg.cat_style < 0 && strcmp(app->cfg.custom_char_id, app->custom_chars[slot - NUM_CAT_STYLES].id) == 0)
-                : (app->cfg.cat_style == slot);
+            for (int k = 0; k < groups[g].count; k++) {
+                int slot = groups[g].start + k;
+                int col = k % 2, row = k / 2;
+                int tx = x + col * (cw + gap);
+                int ty = cy + row * (ch + gap);
 
-            bool hov = ui_in_rect(u, tx, ty, cw, ch);
-            bool edit_hov = is_custom && hov && ui_in_rect(u, tx + 6, ty + 6, 42, 20);
-            bool del_hov  = is_custom && hov && ui_in_rect(u, tx + cw - 26, ty + 6, 20, 20);
-
-            if (hov && !del_hov && !edit_hov) {
-                u->cursor = UI_CURSOR_HAND;
-                if (u->pressed) u->active_id = 400 + k;
-            }
-            if (u->active_id == 400 + k && u->released && hov && !del_hov && !edit_hov) {
-                if (is_custom) {
-                    app->cfg.cat_style = -1;
-                    snprintf(app->cfg.custom_char_id, sizeof(app->cfg.custom_char_id), "%s", app->custom_chars[slot - NUM_CAT_STYLES].id);
-                } else {
-                    app->cfg.cat_style = slot;
-                    app->cfg.custom_char_id[0] = '\0';
+                /* Viewport-aware lazy thumbnail baking -> instant pop-in with zero frame drops! */
+                bool visible = (ty + ch >= u->clip.y0 - 40 && ty <= u->clip.y1 + 80);
+                if (!app->thumbs_valid[slot] && visible && baked_this_frame < 3) {
+                    studio_bake_one_thumb(app, slot);
+                    baked_this_frame++;
                 }
-                studio_mark_dirty(app, true);
-            }
 
-            ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0x07090Eu, 255,
-                          selected ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
-            if (app->thumbs_valid[slot]) {
-                ui_blit_rounded(u, tx + 2, ty + 2, cw - 4, ch - 4, 9.0f, app->thumbs[slot], THUMB_W, THUMB_H);
-            }
-            if (selected) {
-                ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0, 0, UCOL_ACCENT, 255);
-                ui_round_rect(u, tx + 1, ty + 1, cw - 2, ch - 2, 10.0f, 0, 0, UCOL_ACCENT, 130);
-                if (!hov || !is_custom) {
-                    ui_circle(u, (float)(tx + cw - 12), (float)(ty + 12), 4.0f, UCOL_ACCENT, 255, UCOL_BG_WELL, 255, 1.5f);
-                }
-            }
+                bool is_custom = (slot >= NUM_CAT_STYLES);
+                bool selected = is_custom
+                    ? (app->cfg.cat_style < 0 && strcmp(app->cfg.custom_char_id, app->custom_chars[slot - NUM_CAT_STYLES].id) == 0)
+                    : (app->cfg.cat_style == slot);
 
-            /* Custom characters: hover Edit + Delete pills so users can customize any created character! */
-            if (is_custom && hov) {
-                ui_round_rect(u, tx + 6, ty + 6, 42, 20, 6.0f, edit_hov ? UCOL_ACCENT_BG : UCOL_BG_CHROME, 238,
-                              edit_hov ? UCOL_ACCENT : UCOL_LINE_STRONG, 255);
-                ui_text_center(u, UI_FONT_XS, tx + 6, ty + 6, 42, 20, "Edit", edit_hov ? UCOL_ACCENT : UCOL_TEXT, 255);
-                if (edit_hov) {
+                bool hov = visible && ui_in_rect(u, tx, ty, cw, ch);
+                bool edit_hov = is_custom && hov && ui_in_rect(u, tx + 6, ty + 6, 42, 20);
+                bool del_hov  = is_custom && hov && ui_in_rect(u, tx + cw - 26, ty + 6, 20, 20);
+                int card_id = 400 + slot;
+
+                if (hov && !del_hov && !edit_hov) {
                     u->cursor = UI_CURSOR_HAND;
-                    if (u->pressed) u->active_id = 440 + k;
-                    if (u->active_id == 440 + k && u->released) {
-                        forge_open_existing_vgch(&app->forge, app->custom_chars[slot - NUM_CAT_STYLES].id);
-                        break;
+                    if (u->pressed) u->active_id = card_id;
+                }
+                if (u->active_id == card_id && u->released && hov && !del_hov && !edit_hov) {
+                    if (is_custom) {
+                        app->cfg.cat_style = -1;
+                        snprintf(app->cfg.custom_char_id, sizeof(app->cfg.custom_char_id), "%s", app->custom_chars[slot - NUM_CAT_STYLES].id);
+                    } else {
+                        app->cfg.cat_style = slot;
+                        app->cfg.custom_char_id[0] = '\0';
+                    }
+                    studio_mark_dirty(app, true);
+                }
+
+                if (!visible) continue;
+
+                ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0x07090Eu, 255,
+                              selected ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
+                if (app->thumbs_valid[slot]) {
+                    ui_blit_rounded(u, tx + 2, ty + 2, cw - 4, ch - 4, 9.0f, app->thumbs[slot], THUMB_W, THUMB_H);
+                }
+                if (selected) {
+                    ui_round_rect(u, tx, ty, cw, ch, 11.0f, 0, 0, UCOL_ACCENT, 255);
+                    ui_round_rect(u, tx + 1, ty + 1, cw - 2, ch - 2, 10.0f, 0, 0, UCOL_ACCENT, 130);
+                    if (!hov || !is_custom) {
+                        ui_circle(u, (float)(tx + cw - 12), (float)(ty + 12), 4.0f, UCOL_ACCENT, 255, UCOL_BG_WELL, 255, 1.5f);
                     }
                 }
 
-                ui_round_rect(u, tx + cw - 26, ty + 6, 20, 20, 6.0f, del_hov ? UCOL_DANGER_BG : UCOL_BG_CHROME, 238,
-                              del_hov ? UCOL_DANGER : UCOL_LINE_STRONG, 255);
-                ui_draw_icon(u, UI_ICON_CLOSE, (float)(tx + cw - 16), (float)(ty + 16), 9.0f,
-                             del_hov ? UCOL_DANGER : UCOL_TEXT_SUB, 255);
-                if (del_hov) {
-                    u->cursor = UI_CURSOR_HAND;
-                    if (u->pressed) u->active_id = 470 + k;
-                    if (u->active_id == 470 + k && u->released) {
-                        const char *del_id = app->custom_chars[slot - NUM_CAT_STYLES].id;
-                        char dp[1150];
-                        studio_get_char_data_path(del_id, dp, sizeof(dp));
-                        ve_unlink(dp);
-                        studio_remove_char_index(del_id);
-                        if (app->cfg.cat_style < 0 && strcmp(app->cfg.custom_char_id, del_id) == 0) {
-                            app->cfg.cat_style = 0; app->cfg.custom_char_id[0] = '\0';
-                            studio_mark_dirty(app, true);
+                if (is_custom && hov) {
+                    ui_round_rect(u, tx + 6, ty + 6, 42, 20, 6.0f, edit_hov ? UCOL_ACCENT_BG : UCOL_BG_CHROME, 238,
+                                  edit_hov ? UCOL_ACCENT : UCOL_LINE_STRONG, 255);
+                    ui_text_center(u, UI_FONT_XS, tx + 6, ty + 6, 42, 20, "Edit", edit_hov ? UCOL_ACCENT : UCOL_TEXT, 255);
+                    if (edit_hov) {
+                        u->cursor = UI_CURSOR_HAND;
+                        if (u->pressed) u->active_id = 1400 + slot;
+                        if (u->active_id == 1400 + slot && u->released) {
+                            forge_open_existing_vgch(&app->forge, app->custom_chars[slot - NUM_CAT_STYLES].id);
+                            break;
                         }
-                        studio_refresh_custom_list(app);
-                        studio_toast(app, "Custom character deleted", 1800.0);
-                        break;
+                    }
+
+                    ui_round_rect(u, tx + cw - 26, ty + 6, 20, 20, 6.0f, del_hov ? UCOL_DANGER_BG : UCOL_BG_CHROME, 238,
+                                  del_hov ? UCOL_DANGER : UCOL_LINE_STRONG, 255);
+                    ui_draw_icon(u, UI_ICON_CLOSE, (float)(tx + cw - 16), (float)(ty + 16), 9.0f,
+                                 del_hov ? UCOL_DANGER : UCOL_TEXT_SUB, 255);
+                    if (del_hov) {
+                        u->cursor = UI_CURSOR_HAND;
+                        if (u->pressed) u->active_id = 1700 + slot;
+                        if (u->active_id == 1700 + slot && u->released) {
+                            const char *del_id = app->custom_chars[slot - NUM_CAT_STYLES].id;
+                            char dp[1150];
+                            studio_get_char_data_path(del_id, dp, sizeof(dp));
+                            ve_unlink(dp);
+                            studio_remove_char_index(del_id);
+                            if (app->cfg.cat_style < 0 && strcmp(app->cfg.custom_char_id, del_id) == 0) {
+                                app->cfg.cat_style = 0; app->cfg.custom_char_id[0] = '\0';
+                                studio_mark_dirty(app, true);
+                            }
+                            studio_refresh_custom_list(app);
+                            studio_toast(app, "Custom character deleted", 1800.0);
+                            break;
+                        }
                     }
                 }
             }
+            int rows = (groups[g].count + 1) / 2;
+            cy += rows * (ch + gap) + 12;
         }
-        int rows = (nslots + 1) / 2;
-        cy += rows * (ch + gap) + 8;
     }
 
     /* Collapsible Look & Effects Drawer */
@@ -1580,26 +1603,17 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
     for (int i = 0; i < NUM_CAT_STYLES; i++) studio_bake_one_thumb(app, i);
     studio_bake_scene_thumbs(app);
 
-    const char *names[6] = { "gallery", "behavior_music", "behavior_anims", "forge_build", "forge_head", "forge_builtin" };
+    const char *names[6] = { "gallery_cats", "gallery_mecha", "gallery_mythic", "forge_build", "forge_mecha", "forge_mythic" };
     for (int k = 0; k < 6; k++) {
         app->forge.open = (k >= 3);
         app->move_mode = false;
-        if (k == 0) { app->tab = 0; }
-        else if (k == 1) {
-            app->tab = 1; app->behavior_sub = 0;
-            g_audio_vibe.active = 1; g_audio_vibe.level = 0.72f; g_audio_vibe.bass = 0.78f;
-            g_audio_vibe.mid = 0.56f; g_audio_vibe.treble = 0.45f; g_audio_vibe.beat = 0.82f;
-            g_audio_vibe.bpm = 124.0f; g_audio_vibe.mood = 2;
-            snprintf(g_audio_vibe.track, sizeof(g_audio_vibe.track), "Daft Punk - Instant Crush");
-        } else if (k == 2) {
-            app->tab = 1; app->behavior_sub = 1; app->cfg.idle_anim = 1;
-        } else if (k == 3) {
-            forge_apply_preset(&app->forge, 0); app->forge.mode = 0; app->forge.build_tab = 0; app->forge.dirty = true;
-        } else if (k == 4) {
-            forge_apply_preset(&app->forge, 0); app->forge.mode = 0; app->forge.build_tab = 1; app->forge.dirty = true;
-        } else if (k == 5) {
-            forge_open_builtin_style(&app->forge, 0, 10);
-        }
+        app->scroll_y[0] = 0.0f;
+        if (k == 0) { app->tab = 0; app->char_filter = 1; app->cfg.cat_style = 0; app->cfg.variant = 10; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
+        else if (k == 1) { app->tab = 0; app->char_filter = 2; app->cfg.cat_style = 11; app->cfg.variant = 2; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
+        else if (k == 2) { app->tab = 0; app->char_filter = 3; app->cfg.cat_style = 21; app->cfg.variant = 5; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
+        else if (k == 3) { forge_apply_preset(&app->forge, 6); app->forge.mode = 0; app->forge.build_tab = 0; app->forge.dirty = true; }
+        else if (k == 4) { forge_apply_preset(&app->forge, 1); app->forge.mode = 0; app->forge.build_tab = 1; app->forge.dirty = true; }
+        else if (k == 5) { forge_open_builtin_style(&app->forge, 22, 6); }
         for (int f = 0; f < 4; f++) {
             ui_begin(&u, fb, w, h);
             u.now_ms = 5000.0 + f * 16.0;
@@ -1616,6 +1630,39 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
                 fwrite(rgb, 1, 3, fp);
             }
             fclose(fp);
+        }
+    }
+    /* Also dump a 30-character contact sheet (10 Cats + 10 Mecha + 10 Mythic) for visual verification! */
+    {
+        int cols = 5, rows = 6, tw = THUMB_W, th = THUMB_H, pad = 6;
+        int sw = cols * (tw + pad) + pad, sh = rows * (th + pad) + pad;
+        uint32_t *sheet = (uint32_t *)calloc((size_t)sw * (size_t)sh, sizeof(uint32_t));
+        if (sheet) {
+            for (int i = 0; i < sw * sh; i++) sheet[i] = 0xFF0A0D14u;
+            /* Bake with thematic palettes: Cats=cat(10), Mecha=prism(2), Mythic=vesper(5) */
+            for (int s = 0; s < NUM_CAT_STYLES; s++) {
+                app->cfg.variant = (s < 10) ? 10 : ((s < 20) ? 2 : 5);
+                studio_bake_one_thumb(app, s);
+                int ox = pad + (s % cols) * (tw + pad);
+                int oy = pad + (s / cols) * (th + pad);
+                for (int yy = 0; yy < th; yy++) {
+                    memcpy(sheet + (size_t)(oy + yy) * (size_t)sw + (size_t)ox,
+                           app->thumbs[s] + (size_t)yy * (size_t)tw, (size_t)tw * sizeof(uint32_t));
+                }
+            }
+            char spath[1024];
+            snprintf(spath, sizeof(spath), "%s_all30.ppm", out_prefix);
+            FILE *fp = ve_fopen(spath, "wb");
+            if (fp) {
+                fprintf(fp, "P6\n%d %d\n255\n", sw, sh);
+                for (int i = 0; i < sw * sh; i++) {
+                    uint32_t px = sheet[i];
+                    uint8_t rgb[3] = { (uint8_t)((px >> 16) & 255), (uint8_t)((px >> 8) & 255), (uint8_t)(px & 255) };
+                    fwrite(rgb, 1, 3, fp);
+                }
+                fclose(fp);
+            }
+            free(sheet);
         }
     }
     free(fb);

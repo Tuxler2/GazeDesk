@@ -3,8 +3,9 @@ CFLAGS  ?= -O3 -ffast-math -Wall -Wextra -std=c11
 LDFLAGS ?= -lX11 -lXext -lm -lpthread -ldl
 SRC      = native/gazedesk_engine.c
 HDRS     = native/gazedesk_studio.h native/gazedesk_ui.h native/gazedesk_forge.h \
-           native/gazedesk_filepicker.h native/gazedesk_platform.h native/gazedesk_audio.h \
-           native/gazedesk_assets.h native/gazedesk_font.h native/gazedesk_web_assets.h
+           native/gazedesk_collections.h native/gazedesk_filepicker.h \
+           native/gazedesk_platform.h native/gazedesk_audio.h \
+           native/gazedesk_assets.h native/gazedesk_font.h native/gazedesk_embedded.h
 BIN      = native/gazedesk-engine
 
 .PHONY: all assets run benchmark asan windows releases install clean

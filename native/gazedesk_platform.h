@@ -7,7 +7,7 @@
 #ifndef GAZEDESK_PLATFORM_H
 #define GAZEDESK_PLATFORM_H
 
-#include "gazedesk_web_assets.h"
+#include "gazedesk_embedded.h"
 
 #ifdef _WIN32
 static wchar_t *ve_utf8_to_wide(const char *s) {

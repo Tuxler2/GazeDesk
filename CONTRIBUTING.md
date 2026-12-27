@@ -10,7 +10,7 @@ Thank you for contributing to, forking, or extending GazeDesk! GazeDesk is free 
    cd GazeDesk
    ```
 2. **Install build prerequisites**:
-   - **Linux**: `gcc` (or `clang`), `make`, `libx11-dev`, `libxext-dev`, `python3`, `pillow` (`pip install pillow`), `fonts-dejavu-core`
+   - **Linux**: `gcc` (or `clang`), `make`, X11 + Xext dev headers, `python3`, `pillow`, and DejaVu fonts (see [Building from Source](README.md#building-from-source) for exact `apt`, `pacman`, `dnf`, `zypper`, `xbps-install`, `apk`, `nix-shell`, and `emerge` commands)
    - **Windows cross-compile (optional)**: [`zig`](https://ziglang.org/) (`0.13+`)
    - **AppImage packaging (optional)**: `appimagetool` (downloaded automatically by `scripts/build-releases.sh`)
 3. **Build & verify**:

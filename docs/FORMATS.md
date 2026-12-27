@@ -29,7 +29,7 @@ See [`config.default.json`](../config.default.json) for canonical default values
 | Key | Type | Values / Range | Description |
 | --- | --- | --- | --- |
 | `cat_mode` | `bool` | `true` | Enables companion mode |
-| `cat_style` | `string` | Built-in (`tabby`, `tuxedo`, `calico`, `void`, `siamese`, `ginger`, `classic_amber`, `classic_emerald`, `classic_crimson`, `classic_cobalt`, `classic_violet`, `classic_frost`) or `custom:<id>` | Active companion silhouette |
+| `cat_style` | `string` | **Cats (10)**: `tabby`, `lynx`, `siamese`, `kawaii`, `cyber`, `panther`, `classic_tabby`, `classic_lynx`, `classic_siamese`, `classic_panther` · **Mecha (10)**: `mecha_unit`, `mecha_crt`, `mecha_pulse`, `mecha_nova`, `mecha_aegis`, `mecha_kitsune`, `mecha_sentinel`, `mecha_byte`, `mecha_valkyrie`, `mecha_phantom` · **Mythic (10)**: `mythic_kitsune`, `mythic_owl`, `mythic_dragon`, `mythic_wolf`, `mythic_ghost`, `mythic_bunny`, `mythic_bat`, `mythic_oni`, `mythic_panda`, `mythic_moth` · or `custom:<id>` | Active companion silhouette |
 | `custom_char_rev` | `int` | `>= 0` | Monotonic revision counter bumped whenever a `.vgch` file is saved |
 | `eye` | `string` | `cat`, `amber`, `crimson`, `ice`, `gold`, `emerald`, `violet`, `rose`, `ember`, `frost`, `solar` | Active color palette |
 | `custom_palette` | `object` | `{ enabled, lid_light, lid_dark, iris_light, iris_dark, sclera_light, sclera_dark }` | Optional custom hex RGB ink overrides |

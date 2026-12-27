@@ -870,12 +870,87 @@
   .rail-help { width: 30px; height: 30px; border-color: var(--line-subtle); }
 
   .workspace {
-    grid-template-columns: minmax(0, 1fr) 384px; grid-template-areas: "stage insp";
-    gap: 12px; padding: 0 12px 12px;
+    grid-template-columns: minmax(0, 1fr) 332px; grid-template-areas: "stage insp";
+    gap: 10px; padding: 0 10px 10px;
   }
-  .stage { grid-area: stage; border-radius: 18px; border: 1px solid var(--line-subtle); box-shadow: 0 6px 22px rgba(0,0,0,0.38), var(--inset-hi); contain: layout style paint; }
+  .workspace.expanded { grid-template-columns: minmax(0, 1fr) 0px; gap: 0; }
+  .workspace.expanded .inspector { opacity: 0; pointer-events: none; border: 0; padding: 0; overflow: hidden; }
+  .stage {
+    grid-area: stage; border-radius: 16px; border: 1px solid var(--line-subtle);
+    box-shadow: 0 6px 22px rgba(0,0,0,0.38), var(--inset-hi); contain: layout style paint;
+    display: flex; align-items: center; justify-content: center;
+    padding: 46px 14px 56px; background: #040508;
+  }
+  /* True-aspect Desktop Screen Frame (matches user's exact monitor resolution 1:1!) */
+  .screen-viewport {
+    position: relative; overflow: hidden; border-radius: 10px; z-index: 2;
+    background: #06070b;
+    border: 1.5px solid rgba(255,255,255,0.16);
+    box-shadow: 0 14px 48px rgba(0,0,0,0.72), 0 0 0 1px rgba(0,0,0,0.6);
+    transition: border-color 140ms var(--ease), box-shadow 140ms var(--ease);
+  }
+  .stage.move-mode .screen-viewport {
+    border-color: rgba(var(--accent-rgb), 0.58);
+    box-shadow: 0 14px 52px rgba(0,0,0,0.8), 0 0 0 2px rgba(var(--accent-rgb), 0.22);
+  }
+  .screen-viewport.oob {
+    border-color: #f59e0b !important;
+    box-shadow: 0 14px 52px rgba(0,0,0,0.8), 0 0 0 2px rgba(245,158,11,0.42), inset 0 0 0 2px rgba(245,158,11,0.35) !important;
+  }
+  .screen-viewport iframe {
+    position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: transparent; z-index: 2;
+  }
+  .screen-taskbar {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 4.2%; z-index: 8; pointer-events: none;
+    background: linear-gradient(to top, rgba(255,255,255,0.10), rgba(255,255,255,0.03));
+    border-top: 1px dashed rgba(255,255,255,0.22);
+    display: none; align-items: center; justify-content: center;
+    font: 600 9px/1 var(--font-mono); color: rgba(255,255,255,0.48); letter-spacing: 0.08em; text-transform: uppercase;
+  }
+  .stage.move-mode .screen-taskbar { display: flex; }
+  .screen-res-pill {
+    pointer-events: auto; display: inline-flex; align-items: center; gap: 6px;
+    height: 28px; padding: 0 10px; border-radius: 999px;
+    background: rgba(11,12,18,0.82); border: 1px solid rgba(255,255,255,0.09);
+    font: 500 11px/1 var(--font-mono); color: var(--text-secondary);
+  }
+  .screen-res-pill.oob { border-color: rgba(245,158,11,0.65); color: #fcd34d; background: rgba(120,53,15,0.45); }
+  .stage-top-right { display: flex; align-items: center; gap: 6px; pointer-events: auto; }
+  .expand-btn {
+    height: 30px; padding: 0 10px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.1);
+    background: rgba(11,12,18,0.82); color: var(--text-secondary); cursor: pointer;
+    font: 500 11.5px/1 var(--font-ui); display: inline-flex; align-items: center; gap: 6px;
+    transition: color 120ms, border-color 120ms;
+  }
+  .expand-btn:hover { color: var(--text-primary); border-color: rgba(var(--accent-rgb), 0.48); }
+  .expand-btn.active { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.58); background: rgba(var(--accent-rgb), 0.14); }
+  .expand-btn svg { width: 13px; height: 13px; }
+
+  /* Clean Collapsible Advanced Drawers */
+  .more-box {
+    border: 1px solid var(--line-subtle); border-radius: 12px;
+    background: var(--bg-surface); overflow: hidden;
+  }
+  .more-box summary {
+    list-style: none; cursor: pointer; padding: 10px 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font: 600 12px/1 var(--font-ui); color: var(--text-secondary);
+    user-select: none;
+  }
+  .more-box summary::-webkit-details-marker { display: none; }
+  .more-box summary:hover { color: var(--text-primary); background: rgba(255,255,255,0.025); }
+  .more-box summary::after {
+    content: "▾"; font-size: 12px; color: var(--text-tertiary);
+    transition: transform 140ms var(--ease);
+  }
+  .more-box[open] summary { color: var(--text-primary); border-bottom: 1px solid var(--line-subtle); }
+  .more-box[open] summary::after { transform: rotate(180deg); color: var(--accent); }
+  .more-body { padding: 11px; display: flex; flex-direction: column; gap: 12px; }
+  .cat-frame.oob { border-color: #f59e0b; box-shadow: 0 0 0 1px rgba(0,0,0,0.5), inset 0 0 24px rgba(245,158,11,0.12); }
+  .cat-frame.oob .cat-frame-badge { border-color: rgba(245,158,11,0.75); color: #fde68a; }
+
   .inspector {
-    grid-area: insp; border-radius: 18px; border: 1px solid var(--line-subtle);
+    grid-area: insp; border-radius: 16px; border: 1px solid var(--line-subtle);
     background: linear-gradient(180deg, rgba(255,255,255,0.025), transparent 120px), var(--bg-panel);
     box-shadow: 0 6px 22px rgba(0,0,0,0.30), var(--inset-hi); contain: layout style;
   }
@@ -1249,29 +1324,19 @@
     </div>
   </header>
 
-  <div class="workspace">
+  <div class="workspace" id="workspace">
 
 
-    <!-- ===== INSPECTOR PANEL ===== -->
+    <!-- ===== INSPECTOR PANEL (SIMPLIFIED & SCANNABLE) ===== -->
     <aside class="inspector">
-      <!-- PANE 1: CATS -->
+      <!-- PANE 1: CHARACTER -->
       <section class="pane active" id="pane-cats">
         <div class="pane-head">
           <div class="pane-head-row">
             <h2>Character</h2>
             <button class="btn sm primary" id="btn-create-char" type="button">+ Create</button>
           </div>
-          <p>Pick a cat or create your own living character.</p>
-        </div>
-
-        <div class="hero" id="breed-hero">
-          <button class="hero-nav" id="hero-prev" type="button" aria-label="Previous character">&#8249;</button>
-          <div class="hero-body">
-            <span class="hero-top"><span class="hero-fam" id="hero-fam">Cozy &amp; Alive</span><span class="hero-idx" id="hero-idx">01 / 12</span></span>
-            <b class="hero-name" id="hero-name">Cozy Tabby</b>
-            <span class="hero-sub" id="hero-sub">Warm &amp; gentle</span>
-          </div>
-          <button class="hero-nav" id="hero-next" type="button" aria-label="Next character">&#8250;</button>
+          <p>Pick a cat, tint its palette, or forge your own.</p>
         </div>
 
         <div class="group">
@@ -1290,8 +1355,8 @@
             <div class="breed-grid" id="breeds-custom"></div>
             <div class="empty-custom" id="empty-custom" style="display:none">
               <b>Make your own character</b>
-              <span>Import any PNG/photo or paint from scratch with mirror symmetry &amp; living eyes.</span>
-              <button class="btn sm primary" id="btn-create-char-empty" type="button">+ Open Character Creator</button>
+              <span>Build with modular parts, convert any image, or paint from scratch.</span>
+              <button class="btn sm primary" id="btn-create-char-empty" type="button">+ Open Character Forge</button>
             </div>
           </div>
 
@@ -1308,73 +1373,72 @@
 
         <div class="group">
           <div class="group-head">
-            <span class="group-label">Color</span>
-            <span class="group-meta" id="theme-count">11 Palettes</span>
+            <span class="group-label">Color Theme</span>
+            <span class="group-meta" id="active-color-name">Emerald</span>
           </div>
-          <div class="theme-box">
+          <div class="theme-box" style="padding:10px">
             <div class="swatch-rail" id="cat-colors"></div>
-            <div class="theme-footer">
-              <span class="theme-active-name"><span class="theme-active-dot"></span><span id="active-color-name">Emerald</span></span>
-              <span id="custom-ink-note" style="font-size:11px;color:var(--text-tertiary)">Preset palette</span>
+            <span id="custom-ink-note" style="display:none"></span>
+          </div>
+        </div>
+
+        <details class="more-box">
+          <summary>Effects, Presets &amp; Custom Colors</summary>
+          <div class="more-body">
+            <div class="group">
+              <span class="group-label">Visual Effects</span>
+              <div class="fx-grid" id="effects"></div>
+            </div>
+            <div class="group">
+              <div class="group-head">
+                <span class="group-label">Quick Combos</span>
+                <span class="group-meta" id="preset-count"></span>
+              </div>
+              <div class="combo-grid" id="presets"></div>
+            </div>
+            <div class="group">
+              <div class="list-box">
+                <label class="list-row clickable">
+                  <div class="row-text">
+                    <span class="row-title">Custom RGB Inks</span>
+                    <span class="row-sub">Override fur, eye &amp; whisker shades</span>
+                  </div>
+                  <span class="toggle"><input type="checkbox" id="cp-enabled"><span class="toggle-track"></span></span>
+                </label>
+                <div id="cp-fields">
+                  <div class="list-row">
+                    <span class="row-title">Fur Coat</span>
+                    <div class="color-pair">
+                      <span class="color-well" id="well-lid_light"><input type="color" id="cp-lid_light"></span>
+                      <span class="color-well" id="well-lid_dark"><input type="color" id="cp-lid_dark"></span>
+                    </div>
+                  </div>
+                  <div class="list-row">
+                    <span class="row-title">Eye Glow</span>
+                    <div class="color-pair">
+                      <span class="color-well" id="well-iris_light"><input type="color" id="cp-iris_light"></span>
+                      <span class="color-well" id="well-iris_dark"><input type="color" id="cp-iris_dark"></span>
+                    </div>
+                  </div>
+                  <div class="list-row">
+                    <span class="row-title">Whiskers &amp; Ears</span>
+                    <div class="color-pair">
+                      <span class="color-well" id="well-sclera_light"><input type="color" id="cp-sclera_light"></span>
+                      <span class="color-well" id="well-sclera_dark"><input type="color" id="cp-sclera_dark"></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
-        </div>
-
-        <div class="group">
-          <div class="group-head">
-            <span class="group-label">Presets</span>
-            <span class="group-meta" id="preset-count"></span>
-          </div>
-          <div class="combo-grid" id="presets"></div>
-        </div>
-
-        <div class="group">
-          <span class="group-label">Looks &amp; Effects</span>
-          <div class="fx-grid" id="effects"></div>
-        </div>
-
-        <div class="group">
-          <span class="group-label">Custom Colors</span>
-          <div class="list-box">
-            <label class="list-row clickable">
-              <div class="row-text">
-                <span class="row-title">Custom RGB Inks</span>
-                <span class="row-sub">Override preset fur, eye &amp; whisker shades</span>
-              </div>
-              <span class="toggle"><input type="checkbox" id="cp-enabled"><span class="toggle-track"></span></span>
-            </label>
-            <div id="cp-fields">
-              <div class="list-row">
-                <span class="row-title">Fur Coat (Light / Deep)</span>
-                <div class="color-pair">
-                  <span class="color-well" id="well-lid_light"><input type="color" id="cp-lid_light"></span>
-                  <span class="color-well" id="well-lid_dark"><input type="color" id="cp-lid_dark"></span>
-                </div>
-              </div>
-              <div class="list-row">
-                <span class="row-title">Eye Glow (Light / Deep)</span>
-                <div class="color-pair">
-                  <span class="color-well" id="well-iris_light"><input type="color" id="cp-iris_light"></span>
-                  <span class="color-well" id="well-iris_dark"><input type="color" id="cp-iris_dark"></span>
-                </div>
-              </div>
-              <div class="list-row">
-                <span class="row-title">Whiskers &amp; Ears</span>
-                <div class="color-pair">
-                  <span class="color-well" id="well-sclera_light"><input type="color" id="cp-sclera_light"></span>
-                  <span class="color-well" id="well-sclera_dark"><input type="color" id="cp-sclera_dark"></span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+        </details>
       </section>
 
-      <!-- PANE 2: VIBE & AUDIO -->
+      <!-- PANE 2: BEHAVIOR -->
       <section class="pane" id="pane-vibe">
         <div class="pane-head">
           <h2>Behavior</h2>
-          <p>How your cat reacts to music, idle time and your mouse.</p>
+          <p>Music dance style, personality &amp; reactions.</p>
         </div>
 
         <div class="spectrum-card">
@@ -1386,14 +1450,14 @@
             <button class="btn sm" id="btn-test-beat" type="button">Preview Beat</button>
           </div>
           <div class="now-playing-bar">
-            <span class="np-track" id="np-track">No media detected · Play Spotify, YouTube or music</span>
+            <span class="np-track" id="np-track">Play music on Spotify, YouTube or browser</span>
             <span class="np-badges">
               <span class="np-tag" id="np-mood">Quiet</span>
               <span class="np-tag" id="np-bpm">-- BPM</span>
             </span>
           </div>
-          <div class="spectrum-well">
-            <canvas id="spectrum-canvas" width="320" height="64"></canvas>
+          <div class="spectrum-well" style="height:50px">
+            <canvas id="spectrum-canvas" width="320" height="50"></canvas>
           </div>
           <div class="telemetry-row">
             <div class="tele-cell"><span class="tele-k">Bass</span><span class="tele-v" id="tele-bass">0%</span></div>
@@ -1404,53 +1468,16 @@
         </div>
 
         <div class="group">
-          <span class="group-label">Dance &amp; Vibe Style</span>
-          <div class="behavior-grid" id="vibe-styles">
-            <button class="beh-card active" data-vstyle="headbob" type="button"><b>Headbob</b><span>Punchy bass bounce &amp; ear perks</span></button>
-            <button class="beh-card" data-vstyle="groove" type="button"><b>Sway &amp; Groove</b><span>BPM-locked sway &amp; melody smile</span></button>
-            <button class="beh-card" data-vstyle="rave" type="button"><b>Hyper Rave</b><span>Max bass zoom, strobe &amp; sparkles</span></button>
-            <button class="beh-card" data-vstyle="lofi" type="button"><b>Chill Lo-Fi</b><span>Gentle float &amp; cozy warm drift</span></button>
-            <button class="beh-card" data-vstyle="aura" type="button" style="grid-column:span 2"><b>Soundwave Aura</b><span>Radiating beat rings &amp; harmonic rim glow</span></button>
-          </div>
-        </div>
-
-        <div class="group">
-          <span class="group-label">Companion Personality</span>
-          <div class="pers-row" id="personalities">
-            <button class="pers-pill active" data-pers="cozy" type="button" title="Warm, balanced &amp; gentle">Cozy</button>
-            <button class="pers-pill" data-pers="playful" type="button" title="Winks, bounces &amp; curious tilts">Playful</button>
-            <button class="pers-pill" data-pers="sleepy" type="button" title="Drowsy lids, slow breath &amp; purrs">Sleepy</button>
-            <button class="pers-pill" data-pers="hunter" type="button" title="Razor gaze tracking &amp; alert perks">Hunter</button>
-            <button class="pers-pill" data-pers="zen" type="button" title="Calm, serene &amp; minimal motion">Zen</button>
-          </div>
-        </div>
-
-        <div class="group">
-          <span class="group-label">Music &amp; Audio Engine</span>
           <div class="list-box">
             <label class="list-row clickable">
               <div class="row-text">
-                <span class="row-title">React to System Audio</span>
-                <span class="row-sub">3-band bass/mid/treble + auto BPM lock</span>
+                <span class="row-title">React to Music</span>
+                <span class="row-sub">3-band bass/mid/treble + BPM sync</span>
               </div>
               <span class="toggle green"><input type="checkbox" id="music_reactive"><span class="toggle-track"></span></span>
             </label>
-            <label class="list-row clickable">
-              <div class="row-text">
-                <span class="row-title">Beat Aura &amp; Eye Glow</span>
-                <span class="row-sub">Pulses silhouette halo &amp; iris on bass kicks</span>
-              </div>
-              <span class="toggle"><input type="checkbox" id="music_glow"><span class="toggle-track"></span></span>
-            </label>
-            <label class="list-row clickable">
-              <div class="row-text">
-                <span class="row-title">Alive Idle Quirks</span>
-                <span class="row-sub">Autonomous winks, purrs, tilts &amp; blinks</span>
-              </div>
-              <span class="toggle green"><input type="checkbox" id="idle_life"><span class="toggle-track"></span></span>
-            </label>
             <div class="slider-row">
-              <label for="music_sensitivity">Vibe Intensity</label>
+              <label for="music_sensitivity">Intensity</label>
               <input class="hairline" type="range" id="music_sensitivity" min="0.2" max="2.5" step="0.05" data-default="1.25">
               <span class="slider-val" id="v-music_sensitivity">1.25×</span>
             </div>
@@ -1458,65 +1485,100 @@
         </div>
 
         <div class="group">
-          <span class="group-label">Cursor &amp; Clicks</span>
-          <div class="list-box">
-            <label class="list-row clickable">
-              <span class="row-title">Follow Cursor</span>
-              <span class="toggle"><input type="checkbox" id="track_mouse"><span class="toggle-track"></span></span>
-            </label>
-            <div class="slider-row"><label for="gaze_sensitivity">Gaze Sensitivity</label><input class="hairline" type="range" id="gaze_sensitivity" min="0.2" max="2.5" step="0.05" data-default="1"><span class="slider-val" id="v-gaze_sensitivity">1.00×</span></div>
-            <div class="list-row">
-              <span class="row-title">Invert Axes</span>
-              <div style="display:flex;align-items:center;gap:12px">
-                <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-secondary);cursor:pointer">X <span class="toggle"><input type="checkbox" id="invert_x"><span class="toggle-track"></span></span></label>
-                <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-secondary);cursor:pointer">Y <span class="toggle"><input type="checkbox" id="invert_y"><span class="toggle-track"></span></span></label>
-              </div>
-            </div>
-            <div class="list-row">
-              <span class="row-title">On Left Click</span>
-              <select class="clean-select" id="click_action">
-                <option value="purr">Purr &amp; Smile</option>
-                <option value="wink">Playful Wink</option>
-                <option value="bounce">Happy Bounce</option>
-                <option value="alert">Alert Perk</option>
-                <option value="blink">Blink</option>
-                <option value="dilate">Dilate Pupils</option>
-                <option value="ripple">Iris Ripple</option>
-                <option value="beam">Light Sweep</option>
-                <option value="sleepy">Toggle Nap</option>
-                <option value="none">None</option>
-              </select>
-            </div>
-            <div class="list-row">
-              <span class="row-title">On Right Click</span>
-              <select class="clean-select" id="right_click_action">
-                <option value="none">None</option>
-                <option value="wink">Playful Wink</option>
-                <option value="bounce">Happy Bounce</option>
-                <option value="purr">Purr &amp; Smile</option>
-                <option value="alert">Alert Perk</option>
-                <option value="sleepy">Toggle Nap</option>
-                <option value="blink">Blink</option>
-                <option value="dilate">Dilate Pupils</option>
-                <option value="ripple">Iris Ripple</option>
-              </select>
-            </div>
+          <span class="group-label">Dance Style</span>
+          <div class="behavior-grid" id="vibe-styles">
+            <button class="beh-card active" data-vstyle="headbob" type="button"><b>Headbob</b><span>Bass bounce &amp; ears</span></button>
+            <button class="beh-card" data-vstyle="groove" type="button"><b>Sway &amp; Groove</b><span>BPM sway &amp; smile</span></button>
+            <button class="beh-card" data-vstyle="rave" type="button"><b>Hyper Rave</b><span>Max punch &amp; sparkles</span></button>
+            <button class="beh-card" data-vstyle="lofi" type="button"><b>Chill Lo-Fi</b><span>Soft float &amp; chill</span></button>
+            <button class="beh-card" data-vstyle="aura" type="button" style="grid-column:span 2"><b>Soundwave Aura</b><span>Radiating beat rings around silhouette</span></button>
           </div>
-        </div>
-      </section>
-
-      <!-- PANE 3: PHOTO BACKDROP -->
-      <section class="pane" id="pane-backdrop">
-        <div class="pane-head">
-          <h2>Backdrop</h2>
-          <p>Choose an ambient studio scene, solid color, or custom wallpaper photo.</p>
         </div>
 
         <div class="group">
-          <span class="group-label">Ambient Studio Scenes</span>
+          <span class="group-label">Personality</span>
+          <div class="pers-row" id="personalities">
+            <button class="pers-pill active" data-pers="cozy" type="button">Cozy</button>
+            <button class="pers-pill" data-pers="playful" type="button">Playful</button>
+            <button class="pers-pill" data-pers="sleepy" type="button">Sleepy</button>
+            <button class="pers-pill" data-pers="hunter" type="button">Hunter</button>
+            <button class="pers-pill" data-pers="zen" type="button">Zen</button>
+          </div>
+        </div>
+
+        <details class="more-box">
+          <summary>Mouse, Clicks &amp; Idle Details</summary>
+          <div class="more-body">
+            <div class="list-box">
+              <label class="list-row clickable">
+                <span class="row-title">Beat Aura &amp; Eye Glow</span>
+                <span class="toggle"><input type="checkbox" id="music_glow"><span class="toggle-track"></span></span>
+              </label>
+              <label class="list-row clickable">
+                <span class="row-title">Alive Idle Quirks</span>
+                <span class="toggle green"><input type="checkbox" id="idle_life"><span class="toggle-track"></span></span>
+              </label>
+              <label class="list-row clickable">
+                <span class="row-title">Follow Mouse</span>
+                <span class="toggle"><input type="checkbox" id="track_mouse"><span class="toggle-track"></span></span>
+              </label>
+              <div class="slider-row"><label for="gaze_sensitivity">Gaze Speed</label><input class="hairline" type="range" id="gaze_sensitivity" min="0.2" max="2.5" step="0.05" data-default="1"><span class="slider-val" id="v-gaze_sensitivity">1.00×</span></div>
+              <div class="list-row">
+                <span class="row-title">Invert Axes</span>
+                <div style="display:flex;align-items:center;gap:12px">
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-secondary);cursor:pointer">X <span class="toggle"><input type="checkbox" id="invert_x"><span class="toggle-track"></span></span></label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-secondary);cursor:pointer">Y <span class="toggle"><input type="checkbox" id="invert_y"><span class="toggle-track"></span></span></label>
+                </div>
+              </div>
+              <div class="list-row">
+                <span class="row-title">Left Click</span>
+                <select class="clean-select" id="click_action">
+                  <option value="purr">Purr &amp; Smile</option>
+                  <option value="wink">Playful Wink</option>
+                  <option value="bounce">Happy Bounce</option>
+                  <option value="alert">Alert Perk</option>
+                  <option value="blink">Blink</option>
+                  <option value="dilate">Dilate Pupils</option>
+                  <option value="ripple">Iris Ripple</option>
+                  <option value="beam">Light Sweep</option>
+                  <option value="sleepy">Toggle Nap</option>
+                  <option value="none">None</option>
+                </select>
+              </div>
+              <div class="list-row">
+                <span class="row-title">Right Click</span>
+                <select class="clean-select" id="right_click_action">
+                  <option value="none">None</option>
+                  <option value="wink">Playful Wink</option>
+                  <option value="bounce">Happy Bounce</option>
+                  <option value="purr">Purr &amp; Smile</option>
+                  <option value="alert">Alert Perk</option>
+                  <option value="sleepy">Toggle Nap</option>
+                  <option value="blink">Blink</option>
+                  <option value="dilate">Dilate Pupils</option>
+                  <option value="ripple">Iris Ripple</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- PANE 3: BACKDROP -->
+      <section class="pane" id="pane-backdrop">
+        <div class="pane-head">
+          <h2>Backdrop</h2>
+          <p>Pick a scene or drop your own wallpaper photo.</p>
+        </div>
+
+        <div class="group">
+          <div class="group-head">
+            <span class="group-label">Ambient Scenes</span>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--text-tertiary)">Tint <span class="color-well" id="well-background" style="width:18px;height:18px"><input type="color" id="background"></span></label>
+          </div>
           <div class="bg-preset-grid" id="bg-presets">
             <button class="bg-preset-card" data-bgp="solid" type="button">
-              <div class="bg-preset-sw" style="background:#06070b"></div><span>Pure Solid</span>
+              <div class="bg-preset-sw" style="background:#06070b"></div><span>Solid</span>
             </button>
             <button class="bg-preset-card active" data-bgp="vignette" type="button">
               <div class="bg-preset-sw" style="background:radial-gradient(circle at 50% 50%,rgba(var(--accent-rgb),0.26),#06070b 75%)"></div><span>Spotlight</span>
@@ -1525,10 +1587,10 @@
               <div class="bg-preset-sw" style="background:radial-gradient(circle at 22% 24%,rgba(var(--accent-rgb),0.36),transparent 58%),radial-gradient(circle at 80% 80%,rgba(56,130,246,0.34),transparent 62%),#06070b"></div><span>Aurora</span>
             </button>
             <button class="bg-preset-card" data-bgp="grid" type="button">
-              <div class="bg-preset-sw" style="background:linear-gradient(rgba(var(--accent-rgb),0.18) 1px,transparent 1px),linear-gradient(90deg,rgba(var(--accent-rgb),0.18) 1px,transparent 1px),#06070b;background-size:12px 12px"></div><span>Synth Grid</span>
+              <div class="bg-preset-sw" style="background:linear-gradient(rgba(var(--accent-rgb),0.18) 1px,transparent 1px),linear-gradient(90deg,rgba(var(--accent-rgb),0.18) 1px,transparent 1px),#06070b;background-size:12px 12px"></div><span>Grid</span>
             </button>
             <button class="bg-preset-card" data-bgp="stars" type="button">
-              <div class="bg-preset-sw" style="background:radial-gradient(1.5px 1.5px at 20% 30%,#fff,transparent),radial-gradient(1.5px 1.5px at 72% 22%,var(--accent),transparent),radial-gradient(1.2px 1.2px at 45% 70%,#fff,transparent),radial-gradient(1.4px 1.4px at 82% 76%,#cbd5e1,transparent),#05070e"></div><span>Starfield</span>
+              <div class="bg-preset-sw" style="background:radial-gradient(1.5px 1.5px at 20% 30%,#fff,transparent),radial-gradient(1.5px 1.5px at 72% 22%,var(--accent),transparent),radial-gradient(1.2px 1.2px at 45% 70%,#fff,transparent),radial-gradient(1.4px 1.4px at 82% 76%,#cbd5e1,transparent),#05070e"></div><span>Stars</span>
             </button>
             <button class="bg-preset-card" data-bgp="ember" type="button">
               <div class="bg-preset-sw" style="background:radial-gradient(ellipse 90% 55% at 50% 95%,rgba(234,88,12,0.55),transparent 75%),#06070b"></div><span>Ember</span>
@@ -1539,23 +1601,16 @@
         <input type="file" id="bg-file-input" accept="image/*" style="display:none">
 
         <div class="group">
-          <span class="group-label">Custom Wallpaper Photo</span>
-          <!-- Empty State -->
-          <div class="dropzone" id="bg-dropzone">
+          <span class="group-label">Custom Photo</span>
+          <div class="dropzone" id="bg-dropzone" style="padding:18px 14px">
             <div class="dropzone-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             </div>
-            <b>Drop a photo here, or click to browse</b>
-            <span>Supports PNG, JPG, WebP &amp; BMP. Soft bokeh blur &amp; palette auto-match included.</span>
-            <div class="dz-hints"><i>16:9 best</i><i>up to 4K</i><i>drag &amp; drop</i></div>
+            <b>Drop photo or click to browse</b>
+            <span>PNG, JPG, WebP · Blur &amp; auto-color included</span>
           </div>
+          <div id="photo-tip" style="display:none"></div>
 
-          <div class="tip-card" id="photo-tip">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>
-            <span><b>Tip:</b> add a little <b>Bokeh Blur</b> + <b>Darken</b> so your ASCII companion pops cleanly off busy wallpapers.</span>
-          </div>
-
-          <!-- Loaded State -->
           <div class="photo-card" id="photo-card">
             <div class="photo-preview">
               <img id="bg-thumb-img" alt="Backdrop preview">
@@ -1571,131 +1626,66 @@
         </div>
 
         <div class="photo-controls" id="photo-controls">
-          <div class="group">
-            <span class="group-label">Photo Styling</span>
-            <div class="list-box">
-              <label class="list-row clickable">
-                <div class="row-text">
-                  <span class="row-title">Show Photo</span>
-                  <span class="row-sub">Display the photo behind your companion</span>
-                </div>
-                <span class="toggle green"><input type="checkbox" id="bg_image_enabled"><span class="toggle-track"></span></span>
-              </label>
-              <label class="list-row clickable">
-                <div class="row-text">
-                  <span class="row-title">Match Companion to Photo</span>
-                  <span class="row-sub">Auto-tint fur and eyes from the photo</span>
-                </div>
-                <span class="toggle"><input type="checkbox" id="bg_image_adapt"><span class="toggle-track"></span></span>
-              </label>
-              <div class="adapt-row" id="adapt-box">
-                <div class="palette-dots" id="adapt-swatches"></div>
-                <button class="btn sm" id="btn-readapt" type="button">Re-match</button>
-              </div>
-              <div class="list-row">
-                <span class="row-title">Fit Mode</span>
-                <div class="segmented" id="bg-fit-seg" style="width:196px">
-                  <button class="seg-opt active" data-fit="cover" type="button">Fill</button>
-                  <button class="seg-opt" data-fit="contain" type="button">Fit</button>
-                  <button class="seg-opt" data-fit="center" type="button">Center</button>
-                </div>
-              </div>
-              <div class="list-row">
-                <span class="row-title">Blend Style</span>
-                <div class="segmented" style="width:196px">
-                  <button class="seg-opt active" id="blend-overlay" type="button">Float</button>
-                  <button class="seg-opt" id="blend-screen" type="button">Hologram</button>
-                </div>
-              </div>
-              <div class="slider-row">
-                <label for="bg_image_blur">Bokeh Blur</label>
-                <input class="hairline" type="range" id="bg_image_blur" min="0" max="12" step="1" data-default="0">
-                <span class="slider-val" id="v-bg_image_blur">0 px</span>
-              </div>
-              <div class="slider-row">
-                <label for="bg_image_dim">Darken Photo</label>
-                <input class="hairline" type="range" id="bg_image_dim" min="0" max="0.85" step="0.05" data-default="0.35">
-                <span class="slider-val" id="v-bg_image_dim">35%</span>
+          <div class="list-box">
+            <label class="list-row clickable">
+              <span class="row-title">Show Photo</span>
+              <span class="toggle green"><input type="checkbox" id="bg_image_enabled"><span class="toggle-track"></span></span>
+            </label>
+            <label class="list-row clickable">
+              <span class="row-title">Match Colors to Photo</span>
+              <span class="toggle"><input type="checkbox" id="bg_image_adapt"><span class="toggle-track"></span></span>
+            </label>
+            <div class="adapt-row" id="adapt-box">
+              <div class="palette-dots" id="adapt-swatches"></div>
+              <button class="btn sm" id="btn-readapt" type="button">Re-match</button>
+            </div>
+            <div class="list-row">
+              <span class="row-title">Fit</span>
+              <div class="segmented" id="bg-fit-seg" style="width:184px">
+                <button class="seg-opt active" data-fit="cover" type="button">Fill</button>
+                <button class="seg-opt" data-fit="contain" type="button">Fit</button>
+                <button class="seg-opt" data-fit="center" type="button">Center</button>
               </div>
             </div>
-          </div>
-        </div>
-
-        <div class="group">
-          <span class="group-label">Base Color</span>
-          <div class="list-box">
             <div class="list-row">
-              <div class="row-text">
-                <span class="row-title">Background Tint</span>
-                <span class="row-sub">Base canvas tone for Solid &amp; Ambient scenes</span>
+              <span class="row-title">Blend</span>
+              <div class="segmented" style="width:184px">
+                <button class="seg-opt active" id="blend-overlay" type="button">Float</button>
+                <button class="seg-opt" id="blend-screen" type="button">Hologram</button>
               </div>
-              <span class="color-well" id="well-background"><input type="color" id="background"></span>
+            </div>
+            <div class="slider-row">
+              <label for="bg_image_blur">Blur</label>
+              <input class="hairline" type="range" id="bg_image_blur" min="0" max="12" step="1" data-default="0">
+              <span class="slider-val" id="v-bg_image_blur">0 px</span>
+            </div>
+            <div class="slider-row">
+              <label for="bg_image_dim">Darken</label>
+              <input class="hairline" type="range" id="bg_image_dim" min="0" max="0.85" step="0.05" data-default="0.35">
+              <span class="slider-val" id="v-bg_image_dim">35%</span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- PANE 4: SETUP & UPDATES -->
+      <!-- PANE 4: SETTINGS -->
       <section class="pane" id="pane-settings">
         <div class="pane-head">
           <h2>Settings</h2>
-          <p>Startup, performance, positioning and app updates.</p>
+          <p>Position, performance and app updates.</p>
         </div>
-
-        <div class="group">
-          <span class="group-label">General</span>
-          <div class="list-box">
-            <label class="list-row clickable">
-              <div class="row-text">
-                <span class="row-title">Start on Login</span>
-                <span class="row-sub">Launch wallpaper automatically on boot</span>
-              </div>
-              <span class="toggle green"><input type="checkbox" id="autostart"><span class="toggle-track"></span></span>
-            </label>
-            <label class="list-row clickable">
-              <div class="row-text">
-                <span class="row-title">Live Sync</span>
-                <span class="row-sub">Apply changes to desktop immediately</span>
-              </div>
-              <span class="toggle green"><input type="checkbox" id="live-sync"><span class="toggle-track"></span></span>
-            </label>
-            <label class="list-row clickable">
-              <div class="row-text">
-                <span class="row-title">Pause in Fullscreen</span>
-                <span class="row-sub">0% CPU when playing games or videos</span>
-              </div>
-              <span class="toggle"><input type="checkbox" id="pause_when_fullscreen"><span class="toggle-track"></span></span>
-            </label>
-            <div class="list-row">
-              <span class="row-title">Frame Rate</span>
-              <select class="clean-select" id="fps">
-                <option value="15">15 FPS (Eco)</option>
-                <option value="24">24 FPS (Cinema)</option>
-                <option value="30">30 FPS (Balanced)</option>
-                <option value="45">45 FPS (Smooth)</option>
-                <option value="60">60 FPS (Ultra)</option>
-              </select>
-            </div>
-          </div>
-        </div>
-
-        
-
-        
-
-        
 
         <div class="group">
           <div class="group-head">
-            <span class="group-label">Position &amp; Size</span>
+            <span class="group-label">Screen Position &amp; Size</span>
             <button class="btn sm ghost" id="btn-reset-pos" type="button">Center</button>
           </div>
           <div class="place-card">
             <div class="place-top">
               <div class="place-readout"><b id="place-label">Center</b> <span id="place-coords">100%</span></div>
-              <button class="btn sm" id="btn-stage-move" type="button">Move on Preview</button>
+              <button class="btn sm primary" id="btn-stage-move" type="button">Move on Screen</button>
             </div>
-            <div class="mini-desk" id="mini-desk" title="Drag to move your cat or click any snap dot">
+            <div class="mini-desk" id="mini-desk" title="Drag to move or click any snap dot">
               <button class="anchor-dot" data-ax="-28" data-ay="-22" style="left:22%;top:28%" type="button" title="Top Left"></button>
               <button class="anchor-dot" data-ax="0"   data-ay="-22" style="left:50%;top:28%" type="button" title="Top Center"></button>
               <button class="anchor-dot" data-ax="28"  data-ay="-22" style="left:78%;top:28%" type="button" title="Top Right"></button>
@@ -1715,7 +1705,7 @@
               <button class="size-pill" data-zoom="1.75" type="button">XL</button>
             </div>
             <div class="slider-row" style="padding:2px 0 0;border:0">
-              <label for="zoom">Cat Size</label>
+              <label for="zoom">Size</label>
               <input class="hairline" type="range" id="zoom" min="0.25" max="2.5" step="0.05" data-default="1">
               <span class="slider-val" id="v-zoom">100%</span>
             </div>
@@ -1723,22 +1713,50 @@
         </div>
 
         <div class="group">
-          <div class="group-head">
-            <span class="group-label">Display &amp; Color</span>
-            <button class="btn sm ghost" id="btn-reset-look" type="button">Reset display</button>
-          </div>
+          <span class="group-label">App</span>
           <div class="list-box">
-            <div class="slider-row"><label for="opacity">Opacity</label><input class="hairline" type="range" id="opacity" min="0.1" max="1" step="0.05" data-default="1"><span class="slider-val" id="v-opacity">100%</span></div>
-            <div class="slider-row"><label for="brightness">Brightness</label><input class="hairline" type="range" id="brightness" min="0.2" max="2" step="0.05" data-default="1"><span class="slider-val" id="v-brightness">100%</span></div>
-            <div class="slider-row"><label for="contrast">Contrast</label><input class="hairline" type="range" id="contrast" min="0.5" max="2.5" step="0.05" data-default="1"><span class="slider-val" id="v-contrast">100%</span></div>
-            <div class="slider-row"><label for="saturate">Saturation</label><input class="hairline" type="range" id="saturate" min="0" max="2.5" step="0.05" data-default="1"><span class="slider-val" id="v-saturate">100%</span></div>
-            <div class="slider-row"><label for="hue_rotate">Hue Shift</label><input class="hairline" type="range" id="hue_rotate" min="-180" max="180" step="1" data-default="0"><span class="slider-val" id="v-hue_rotate">0°</span></div>
+            <label class="list-row clickable">
+              <span class="row-title">Start on Login</span>
+              <span class="toggle green"><input type="checkbox" id="autostart"><span class="toggle-track"></span></span>
+            </label>
+            <label class="list-row clickable">
+              <span class="row-title">Live Sync to Desktop</span>
+              <span class="toggle green"><input type="checkbox" id="live-sync"><span class="toggle-track"></span></span>
+            </label>
+            <label class="list-row clickable">
+              <span class="row-title">Pause in Fullscreen</span>
+              <span class="toggle"><input type="checkbox" id="pause_when_fullscreen"><span class="toggle-track"></span></span>
+            </label>
+            <div class="list-row">
+              <span class="row-title">Frame Rate</span>
+              <select class="clean-select" id="fps">
+                <option value="15">15 FPS (Eco)</option>
+                <option value="24">24 FPS (Cinema)</option>
+                <option value="30">30 FPS (Balanced)</option>
+                <option value="45">45 FPS (Smooth)</option>
+                <option value="60">60 FPS (Ultra)</option>
+              </select>
+            </div>
           </div>
         </div>
 
+        <details class="more-box">
+          <summary>Display &amp; Color Tuning</summary>
+          <div class="more-body">
+            <div class="list-box">
+              <div class="slider-row"><label for="opacity">Opacity</label><input class="hairline" type="range" id="opacity" min="0.1" max="1" step="0.05" data-default="1"><span class="slider-val" id="v-opacity">100%</span></div>
+              <div class="slider-row"><label for="brightness">Brightness</label><input class="hairline" type="range" id="brightness" min="0.2" max="2" step="0.05" data-default="1"><span class="slider-val" id="v-brightness">100%</span></div>
+              <div class="slider-row"><label for="contrast">Contrast</label><input class="hairline" type="range" id="contrast" min="0.5" max="2.5" step="0.05" data-default="1"><span class="slider-val" id="v-contrast">100%</span></div>
+              <div class="slider-row"><label for="saturate">Saturation</label><input class="hairline" type="range" id="saturate" min="0" max="2.5" step="0.05" data-default="1"><span class="slider-val" id="v-saturate">100%</span></div>
+              <div class="slider-row"><label for="hue_rotate">Hue Shift</label><input class="hairline" type="range" id="hue_rotate" min="-180" max="180" step="1" data-default="0"><span class="slider-val" id="v-hue_rotate">0°</span></div>
+            </div>
+            <button class="btn sm ghost" id="btn-reset-look" type="button" style="align-self:flex-end">Reset Display</button>
+          </div>
+        </details>
+
         <div class="group">
           <div class="group-head">
-            <span class="group-label">App Updates</span>
+            <span class="group-label">Updates</span>
             <span class="group-meta" id="upd-badge">v0.4.0</span>
           </div>
           <div class="list-box">
@@ -1749,7 +1767,7 @@
               </div>
             </div>
             <div class="list-row" style="gap:7px">
-              <button class="btn sm" id="btn-check-update" type="button" style="flex:1">Check for Updates</button>
+              <button class="btn sm" id="btn-check-update" type="button" style="flex:1">Check Updates</button>
               <button class="btn sm primary" id="btn-open-update-pop" type="button" style="flex:1;display:none">What's New</button>
             </div>
           </div>
@@ -1759,36 +1777,48 @@
       </section>
     </aside>
 
-    <!-- ===== FIRST-CLASS LIVE STAGE ===== -->
+    <!-- ===== TRUE-RESOLUTION LIVE DESKTOP STAGE ===== -->
     <main class="stage" id="stage">
-      <iframe id="preview-frame" src="/preview" title="GazeDesk Live Preview" allowtransparency="true"></iframe>
+      <div class="screen-viewport" id="screen-viewport">
+        <iframe id="preview-frame" src="/preview" title="GazeDesk Live Preview" allowtransparency="true"></iframe>
+        <div class="screen-taskbar" id="screen-taskbar">Taskbar Area</div>
 
-      <!-- Interactive Stage Move & Resize Overlay -->
-      <div class="move-overlay" id="move-overlay">
-        <div class="snap-line v" id="snap-v"></div>
-        <div class="snap-line h" id="snap-h"></div>
-        <div class="cat-frame" id="cat-frame">
-          <div class="cat-frame-badge" id="cat-frame-badge">Center · 100%</div>
-          <div class="resize-handle nw" data-corner="nw" title="Drag to resize"></div>
-          <div class="resize-handle ne" data-corner="ne" title="Drag to resize"></div>
-          <div class="resize-handle sw" data-corner="sw" title="Drag to resize"></div>
-          <div class="resize-handle se" data-corner="se" title="Drag to resize"></div>
+        <!-- 1:1 Desktop-Coordinate Move & Resize Overlay -->
+        <div class="move-overlay" id="move-overlay">
+          <div class="snap-line v" id="snap-v"></div>
+          <div class="snap-line h" id="snap-h"></div>
+          <div class="cat-frame" id="cat-frame">
+            <div class="cat-frame-badge" id="cat-frame-badge">Center · 100%</div>
+            <div class="resize-handle nw" data-corner="nw" title="Drag to resize"></div>
+            <div class="resize-handle ne" data-corner="ne" title="Drag to resize"></div>
+            <div class="resize-handle sw" data-corner="sw" title="Drag to resize"></div>
+            <div class="resize-handle se" data-corner="se" title="Drag to resize"></div>
+          </div>
         </div>
       </div>
 
-      <div class="move-hint" id="move-hint">Drag anywhere to move · Drag corners or scroll to resize</div>
+      <div class="move-hint" id="move-hint">1:1 Desktop Frame · Drag to move · Corners or scroll to resize · Edges show real screen bounds</div>
 
-      <button class="stage-arrow left" id="stage-prev" type="button" aria-label="Previous cat">&#8249;</button>
-      <button class="stage-arrow right" id="stage-next" type="button" aria-label="Next cat">&#8250;</button>
+      <button class="stage-arrow left" id="stage-prev" type="button" aria-label="Previous character">&#8249;</button>
+      <button class="stage-arrow right" id="stage-next" type="button" aria-label="Next character">&#8250;</button>
 
       <div class="stage-top">
-        <div class="stage-badge" id="hud-mode-chip">
-          <b>Cozy Tabby</b><span class="dot-sep"></span><span>Emerald</span>
+        <div style="display:flex;align-items:center;gap:6px;pointer-events:auto">
+          <div class="stage-badge" id="hud-mode-chip">
+            <b>Cozy Tabby</b><span class="dot-sep"></span><span>Emerald</span>
+          </div>
+          <span class="screen-res-pill" id="screen-res-pill" title="Exact preview ratio matching your real monitor">1920 × 1080</span>
         </div>
-        <button class="stage-vibe-btn" id="hud-vibe-pill" type="button" title="Click to toggle Test Beat (B)">
-          <span class="mini-eq" id="hud-eq"><span></span><span></span><span></span><span></span><span></span></span>
-          <span id="hud-vibe-text">Music Vibe</span>
-        </button>
+        <div class="stage-top-right">
+          <button class="stage-vibe-btn" id="hud-vibe-pill" type="button" title="Toggle beat preview (B)">
+            <span class="mini-eq" id="hud-eq"><span></span><span></span><span></span><span></span><span></span></span>
+            <span id="hud-vibe-text">Music Vibe</span>
+          </button>
+          <button class="expand-btn" id="btn-expand-stage" type="button" title="Expand desktop preview (F)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            <span id="expand-btn-txt">Expand</span>
+          </button>
+        </div>
       </div>
 
       <div class="stage-bottom">
@@ -1802,16 +1832,14 @@
             Beat
           </button>
           <span class="dock-div"></span>
-          <button class="dock-act" data-trigger="wink" type="button" title="Playful wink (W)">Wink</button>
-          <button class="dock-act" data-trigger="bounce" type="button" title="Happy bounce">Bounce</button>
+          <button class="dock-act" data-trigger="wink" type="button" title="Wink (W)">Wink</button>
+          <button class="dock-act" data-trigger="bounce" type="button" title="Bounce">Bounce</button>
           <button class="dock-act" data-trigger="blink" type="button" title="Blink (Space)">Blink</button>
-          <button class="dock-act" data-trigger="alert" type="button" title="Alert perk">Alert</button>
-          <button class="dock-act" data-trigger="ripple" type="button" title="Iris ripple">Ripple</button>
-          <button class="dock-act" data-trigger="beam" type="button" title="Light sweep">Sweep</button>
+          <button class="dock-act" data-trigger="alert" type="button" title="Alert">Alert</button>
           <span class="dock-div"></span>
-          <button class="dock-act" id="btn-dock-move" type="button" title="Move &amp; resize cat (M)">
+          <button class="dock-act" id="btn-dock-move" type="button" title="Move &amp; resize on desktop frame (M)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></svg>
-            Move
+            Move &amp; Size
           </button>
         </div>
         <div class="move-dock" id="move-dock" role="toolbar" aria-label="Move and resize controls">
@@ -1823,6 +1851,7 @@
           <span class="dock-div"></span>
           <button class="dock-act" id="btn-move-center" type="button">Center</button>
           <button class="dock-act" id="btn-move-reset" type="button">Reset</button>
+          <button class="dock-act" id="btn-move-expand" type="button" title="Toggle full window screen preview (F)">Full View</button>
           <button class="btn sm primary" id="btn-move-done" type="button">Done</button>
         </div>
       </div>
@@ -2215,6 +2244,9 @@ let latestUpdateInfo = null;
 let activeFilter = "all";
 let beatDemoLocal = false;
 let moveMode = false;
+let stageExpanded = false;
+let monitorW = Math.max(800, window.screen?.width || 1920);
+let monitorH = Math.max(450, window.screen?.height || 1080);
 let currentAccentHex = "#8fe64c";
 let customChars = [];
 
@@ -2416,6 +2448,36 @@ function describePosition(ox, oy) {
   const h = ax <= 8 ? "" : (ox < 0 ? "Left" : "Right");
   return (v && h) ? `${v} ${h}` : (v || h || "Custom");
 }
+/* Fit #screen-viewport to the LARGEST exact monitor-aspect rectangle inside .stage */
+function fitScreenViewport() {
+  const stageEl = document.getElementById("stage");
+  const vp = document.getElementById("screen-viewport");
+  if (!stageEl || !vp) return;
+  const availW = Math.max(240, stageEl.clientWidth - 28);
+  const availH = Math.max(160, stageEl.clientHeight - 102);
+  const ratio = monitorW / Math.max(1, monitorH);
+  let w = availW, h = availW / ratio;
+  if (h > availH) { h = availH; w = availH * ratio; }
+  vp.style.width = Math.round(w) + "px";
+  vp.style.height = Math.round(h) + "px";
+  const pill = document.getElementById("screen-res-pill");
+  if (pill && !pill.classList.contains("oob")) pill.textContent = `${monitorW} × ${monitorH}`;
+  if (moveMode) syncPlacementUI();
+}
+
+function setExpandedStage(on) {
+  stageExpanded = !!on;
+  const ws = document.getElementById("workspace");
+  if (ws) ws.classList.toggle("expanded", stageExpanded);
+  const btn = document.getElementById("btn-expand-stage");
+  if (btn) btn.classList.toggle("active", stageExpanded);
+  const txt = document.getElementById("expand-btn-txt");
+  if (txt) txt.textContent = stageExpanded ? "Show Panel" : "Expand";
+  const mb = document.getElementById("btn-move-expand");
+  if (mb) mb.textContent = stageExpanded ? "Show Panel" : "Full View";
+  requestAnimationFrame(fitScreenViewport);
+}
+
 function syncPlacementUI() {
   const ox = Math.max(-50, Math.min(50, Number(draft.offset_x) || 0));
   const oy = Math.max(-50, Math.min(50, Number(draft.offset_y) || 0));
@@ -2430,7 +2492,6 @@ function syncPlacementUI() {
   const mz = document.getElementById("move-zoom-val");
   if (mz) mz.textContent = pct;
 
-  /* Mini-desktop pad dot */
   const dot = document.getElementById("mini-cat-dot");
   if (dot) {
     dot.style.left = (50 + ox) + "%";
@@ -2446,23 +2507,32 @@ function syncPlacementUI() {
     p.classList.toggle("active", Math.abs(Number(p.dataset.zoom) - z) < 0.04);
   });
 
-  /* Live stage bounding box (only measure layout when Move Mode is active — avoids forced reflow on every click!) */
-  if (moveMode) {
-    const stageEl = document.getElementById("stage");
-    const cf = document.getElementById("cat-frame");
-    if (stageEl && cf) {
-      const sw = stageEl.clientWidth || 720, sh = stageEl.clientHeight || 640;
-      const base = Math.min(sw * 0.50, sh * 0.62);
-      const bw = Math.max(84, Math.min(sw * 0.94, base * z));
-      const bh = Math.max(84, Math.min(sh * 0.92, base * 0.95 * z));
-      cf.style.width = Math.round(bw) + "px";
-      cf.style.height = Math.round(bh) + "px";
-      cf.style.left = (50 + ox) + "%";
-      cf.style.top = (50 + oy) + "%";
-      cf.style.transform = "translate(-50%, -50%)";
-      const fb = document.getElementById("cat-frame-badge");
-      if (fb) fb.textContent = `${posName} · ${pct}`;
-    }
+  /* Exact 1:1 Desktop Frame bounding box & Out-of-Bounds edge detection! */
+  const vp = document.getElementById("screen-viewport");
+  const pill = document.getElementById("screen-res-pill");
+  const cf = document.getElementById("cat-frame");
+  /* Companion occupies ~58% width and ~76% height of the base 1.04x cover frame */
+  const halfWpct = 29 * z, halfHpct = 38 * z;
+  const cxPct = 50 + ox, cyPct = 50 + oy;
+  const isOob = (cxPct - halfWpct < -1) || (cxPct + halfWpct > 101) || (cyPct - halfHpct < -1) || (cyPct + halfHpct > 101);
+  if (vp) vp.classList.toggle("oob", isOob);
+  if (pill) {
+    pill.classList.toggle("oob", isOob);
+    pill.textContent = isOob ? `${monitorW} × ${monitorH} · Clipped!` : `${monitorW} × ${monitorH}`;
+  }
+
+  if (moveMode && vp && cf) {
+    const vw = vp.clientWidth || 720, vh = vp.clientHeight || 405;
+    const bw = Math.max(54, (halfWpct * 2 / 100) * vw);
+    const bh = Math.max(54, (halfHpct * 2 / 100) * vh);
+    cf.style.width = Math.round(bw) + "px";
+    cf.style.height = Math.round(bh) + "px";
+    cf.style.left = cxPct + "%";
+    cf.style.top = cyPct + "%";
+    cf.style.transform = "translate(-50%, -50%)";
+    cf.classList.toggle("oob", isOob);
+    const fb = document.getElementById("cat-frame-badge");
+    if (fb) fb.textContent = isOob ? `${posName} · ${pct} · Outside frame!` : `${posName} · ${pct}`;
     const sv = document.getElementById("snap-v"), shLine = document.getElementById("snap-h");
     if (sv) sv.classList.toggle("snapped", Math.abs(ox) < 0.5);
     if (shLine) shLine.classList.toggle("snapped", Math.abs(oy) < 0.5);
@@ -2473,7 +2543,7 @@ function setMoveMode(on) {
   document.getElementById("stage").classList.toggle("move-mode", moveMode);
   document.getElementById("move-overlay").classList.toggle("show", moveMode);
   const bm = document.getElementById("btn-stage-move");
-  if (bm) bm.textContent = moveMode ? "Done Moving" : "Move on Preview";
+  if (bm) bm.textContent = moveMode ? "Done Moving" : "Move on Screen";
   if (moveMode) syncPlacementUI();
 }
 function setTransformLive(z, ox, oy, snap = true) {
@@ -2761,11 +2831,12 @@ function cycleBreed(dir) {
   updateDraft({ cat_style: n.id }, true);
 }
 function syncHero() {
+  const body = document.querySelector(".hero-body");
+  if (!body) return;
   const all = getAllCharacterList();
   const cur = draft.cat_style || "tabby";
   const i = Math.max(0, all.findIndex(b => b.id === cur));
   const b = all[i];
-  const body = document.querySelector(".hero-body");
   if (body.dataset.id !== b.id) {
     body.dataset.id = b.id;
     body.classList.remove("swap"); void body.offsetWidth; body.classList.add("swap");
@@ -2886,6 +2957,11 @@ function renderStatus(st) {
   if (st.version) {
     document.getElementById("app-ver").textContent = "v" + st.version;
     document.getElementById("upd-badge").textContent = "v" + st.version;
+  }
+  if (st.screen_w >= 640 && st.screen_h >= 360) {
+    const ch = (st.screen_w !== monitorW || st.screen_h !== monitorH);
+    monitorW = st.screen_w; monitorH = st.screen_h;
+    if (ch) fitScreenViewport();
   }
 }
 
@@ -3216,6 +3292,7 @@ async function init() {
     else if (k === "3") switchPane("backdrop");
     else if (k === "4") switchPane("settings");
     else if (k === "m") { setMoveMode(!moveMode); }
+    else if (k === "f") { setExpandedStage(!stageExpanded); }
     else if (moveMode && e.key.startsWith("Arrow")) {
       e.preventDefault();
       const step = e.shiftKey ? 5 : 2;
@@ -3237,7 +3314,12 @@ async function init() {
     }
   });
 
-  for (const [id, d] of [["hero-prev", -1], ["hero-next", 1], ["stage-prev", -1], ["stage-next", 1]]) document.getElementById(id).onclick = () => cycleBreed(d);
+  for (const [id, d] of [["hero-prev", -1], ["hero-next", 1], ["stage-prev", -1], ["stage-next", 1]]) {
+    const el = document.getElementById(id);
+    if (el) el.onclick = () => cycleBreed(d);
+  }
+  document.getElementById("btn-expand-stage").onclick = () => setExpandedStage(!stageExpanded);
+  document.getElementById("btn-move-expand").onclick = () => setExpandedStage(!stageExpanded);
 
   /* Character Search & Filter */
   const charSearch = document.getElementById("char-search");
@@ -3423,7 +3505,8 @@ async function init() {
   document.querySelectorAll("#size-presets .size-pill").forEach(p => {
     p.onclick = () => setTransformLive(Number(p.dataset.zoom), draft.offset_x || 0, draft.offset_y || 0, false);
   });
-  window.addEventListener("resize", () => { if (moveMode) syncPlacementUI(); });
+  window.addEventListener("resize", () => { fitScreenViewport(); });
+  requestAnimationFrame(fitScreenViewport);
 
   /* Solid Color & Custom Inks */
   document.getElementById("background").oninput = e => updateDraft({ background: e.target.value }, false);

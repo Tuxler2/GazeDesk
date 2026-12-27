@@ -716,10 +716,34 @@ static bool studio_set_autostart(bool enabled) {
 #endif
 }
 
+static void studio_get_screen_size(int *out_w, int *out_h) {
+    static int cached_w = 0, cached_h = 0;
+    if (cached_w > 0 && cached_h > 0) { *out_w = cached_w; *out_h = cached_h; return; }
+    int w = 1920, h = 1080;
+#ifdef _WIN32
+    int sw = GetSystemMetrics(SM_CXSCREEN);
+    int sh = GetSystemMetrics(SM_CYSCREEN);
+    if (sw >= 640 && sh >= 360) { w = sw; h = sh; }
+#else
+    Display *d = XOpenDisplay(NULL);
+    if (d) {
+        int scr = DefaultScreen(d);
+        int sw = DisplayWidth(d, scr);
+        int sh = DisplayHeight(d, scr);
+        if (sw >= 640 && sh >= 360) { w = sw; h = sh; }
+        XCloseDisplay(d);
+    }
+#endif
+    cached_w = w; cached_h = h;
+    *out_w = w; *out_h = h;
+}
+
 static void studio_format_status_json(char *out, size_t cap) {
     long pid = studio_get_daemon_pid();
     bool running = pid > 0;
     bool autostart = studio_get_autostart();
+    int sw = 1920, sh = 1080;
+    studio_get_screen_size(&sw, &sh);
 #ifdef _WIN32
     const char *plat = "windows-native";
 #else
@@ -727,12 +751,12 @@ static void studio_format_status_json(char *out, size_t cap) {
 #endif
     if (running) {
         snprintf(out, cap,
-            "{\"running\":true,\"pid\":%ld,\"engine\":\"native\",\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\"}",
-            pid, plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO);
+            "{\"running\":true,\"pid\":%ld,\"engine\":\"native\",\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\",\"screen_w\":%d,\"screen_h\":%d}",
+            pid, plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO, sw, sh);
     } else {
         snprintf(out, cap,
-            "{\"running\":false,\"pid\":null,\"engine\":null,\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\"}",
-            plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO);
+            "{\"running\":false,\"pid\":null,\"engine\":null,\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\",\"screen_w\":%d,\"screen_h\":%d}",
+            plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO, sw, sh);
     }
 }
 
@@ -1805,7 +1829,7 @@ static int run_studio_gui_native(void) {
         snprintf(prof, sizeof(prof), "%s\\studio-gui-profile", rdir);
         ve_mkdir_p(prof);
         snprintf(cmd, sizeof(cmd),
-            "\"%s\" --app=%s --window-size=1180,760 --new-window --no-first-run "
+            "\"%s\" --app=%s --window-size=1320,780 --new-window --no-first-run "
             "--no-default-browser-check --disable-extensions --disable-sync "
             "--disable-background-networking --user-data-dir=\"%s\"",
             browser, url, prof);
@@ -1890,7 +1914,7 @@ static bool try_open_gtk_webkit_studio(const char *url) {
     void *win = p_gtk_window_new(0 /* GTK_WINDOW_TOPLEVEL */);
     if (!win) return false;
     if (p_gtk_window_set_title) p_gtk_window_set_title(win, "GazeDesk");
-    if (p_gtk_window_set_default_size) p_gtk_window_set_default_size(win, 1180, 760);
+    if (p_gtk_window_set_default_size) p_gtk_window_set_default_size(win, 1320, 780);
     if (p_gtk_window_set_wmclass) p_gtk_window_set_wmclass(win, "GazeDesk", "GazeDesk");
 
     /* Stage embedded PNG icon so window/taskbar gets the crisp GazeDesk eye icon */
@@ -1953,7 +1977,7 @@ static int run_studio_gui_native(void) {
             pid_t pid = fork();
             if (pid == 0) {
                 char *argv[] = {
-                    bin, app_arg, (char *)"--window-size=1180,760", (char *)"--new-window",
+                    bin, app_arg, (char *)"--window-size=1320,780", (char *)"--new-window",
                     (char *)"--class=GazeDesk",
                     (char *)"--no-first-run", (char *)"--no-default-browser-check",
                     (char *)"--disable-extensions", (char *)"--disable-sync",

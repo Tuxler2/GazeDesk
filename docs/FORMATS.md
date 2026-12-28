@@ -63,6 +63,8 @@ See [`config.default.json`](../config.default.json) for canonical default values
 | --- | --- | --- | --- |
 | `background` | `string` | Hex `#RRGGBB` | Base background color |
 | `bg_preset` | `string` | `solid`, `vignette`, `aurora`, `grid`, `stars`, `ember` | Built-in ambient backdrop scene |
+| `ambient_particles` | `string` | `auto`, `fireflies`, `stardust`, `matrix`, `embers`, `petals`, `off` | Full-screen living ambient particles around companion (`auto` matches collection) |
+| `particle_density` | `float` | `0.20 .. 1.50` | Ambient particle count multiplier (default `0.90`) |
 | `bg_image_enabled` | `bool` | `true` / `false` | Use custom `bg_image.raw` backdrop |
 | `bg_image_fit` | `string` | `cover`, `contain`, `center` | Photo framing mode |
 | `bg_image_blend` | `string` | `overlay`, `screen` | Cutout vs. additive hologram compositing |

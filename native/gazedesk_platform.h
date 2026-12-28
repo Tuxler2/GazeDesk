@@ -29,7 +29,11 @@ static void ve_wide_to_utf8(const wchar_t *w, char *out, size_t cap) {
 static FILE *ve_fopen(const char *path, const char *mode) {
     wchar_t *wp = ve_utf8_to_wide(path);
     wchar_t *wm = ve_utf8_to_wide(mode);
-    FILE *f = (wp && wm) ? _wfopen(wp, wm) : NULL;
+    FILE *f = NULL;
+    if (wp && wm) {
+        if (mode && mode[0] == 'r') f = _wfsopen(wp, wm, _SH_DENYNO);
+        else f = _wfopen(wp, wm);
+    }
     free(wp);
     free(wm);
     return f;
@@ -51,7 +55,16 @@ static void ve_unlink(const char *path) {
 static bool ve_replace_file(const char *tmp_path, const char *dst_path) {
     wchar_t *wt = ve_utf8_to_wide(tmp_path);
     wchar_t *wd = ve_utf8_to_wide(dst_path);
-    BOOL ok = (wt && wd) ? MoveFileExW(wt, wd, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) : FALSE;
+    BOOL ok = FALSE;
+    if (wt && wd) {
+        for (int tries = 0; tries < 12; tries++) {
+            ok = MoveFileExW(wt, wd, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH);
+            if (ok) break;
+            DWORD err = GetLastError();
+            if (err != ERROR_SHARING_VIOLATION && err != ERROR_ACCESS_DENIED && err != ERROR_LOCK_VIOLATION) break;
+            Sleep(3);
+        }
+    }
     free(wt);
     free(wd);
     return ok != FALSE;
@@ -248,11 +261,19 @@ static char *ve_read_file_alloc(const char *path, size_t *out_len) {
 }
 
 static bool ve_write_file_atomic(const char *path, const void *data, size_t len) {
+    static unsigned int tmp_seq = 0;
+    tmp_seq++;
+#ifdef _WIN32
+    unsigned long pid = (unsigned long)GetCurrentProcessId();
+#else
+    unsigned long pid = (unsigned long)getpid();
+#endif
     char tmp[1280];
-    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    snprintf(tmp, sizeof(tmp), "%s.%lu.%u.tmp", path, pid, tmp_seq);
     FILE *f = ve_fopen(tmp, "wb");
     if (!f) return false;
     bool ok = (len == 0) || (fwrite(data, 1, len, f) == len);
+    fflush(f);
     fclose(f);
     if (!ok) { ve_unlink(tmp); return false; }
     if (!ve_replace_file(tmp, path)) { ve_unlink(tmp); return false; }
@@ -460,12 +481,17 @@ static long studio_get_daemon_pid(void) {
     char sp[1024];
     studio_get_state_path(sp, sizeof(sp));
     size_t len = 0;
-    char *txt = ve_read_file_alloc(sp, &len);
+    char *txt = NULL;
+    for (int tries = 0; tries < 4 && !txt; tries++) {
+        txt = ve_read_file_alloc(sp, &len);
+        if (!txt) sleep_ms(2.0);
+    }
     if (!txt) return 0;
     long pid = (long)json_float(txt, "pid", 0.0f);
     free(txt);
     if (pid > 0 && studio_pid_alive(pid)) return pid;
-    ve_unlink(sp);
+    /* Only remove stale state file when we parsed a valid PID and confirmed it is dead */
+    if (pid > 0) ve_unlink(sp);
     return 0;
 }
 
@@ -538,9 +564,8 @@ static bool studio_stop_wallpaper(void) {
     return true;
 }
 
-static bool studio_reload_wallpaper(void) {
-    long pid = studio_get_daemon_pid();
-    if (pid <= 0) return false;
+static bool studio_reload_wallpaper_pid(long pid) {
+    if (pid <= 0 || !studio_pid_alive(pid)) return false;
 #ifdef _WIN32
     wchar_t ev_name[64];
     swprintf(ev_name, 64, L"Local\\GazeDeskReload_%lu", (unsigned long)pid);

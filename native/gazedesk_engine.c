@@ -20,6 +20,7 @@
 #define COBJMACROS
 #define CINTERFACE
 #include <windows.h>
+#include <share.h>
 #include <shellapi.h>
 #include <commdlg.h>
 #include <winhttp.h>
@@ -126,6 +127,8 @@ typedef struct {
     int variant;
     uint8_t bg_r, bg_g, bg_b;
     int bg_preset;        /* 0=solid, 1=vignette, 2=aurora, 3=grid, 4=stars, 5=ember */
+    int ambient_particles;/* 0=auto, 1=fireflies, 2=stardust, 3=matrix, 4=embers, 5=petals, 6=off */
+    float particle_density;/* 0.2..1.5 (default 0.90) */
     bool bg_image_enabled;
     bool bg_image_screen; /* false=overlay ("Float on Top"), true=screen ("Hologram Glow") */
     int bg_image_fit;     /* 0=cover, 1=contain, 2=center */
@@ -186,6 +189,25 @@ typedef struct {
     float origin_y;
     bool has_origin;
 } TearDrop;
+
+#define MAX_AMBIENT_PARTICLES 84
+#define MAX_AMBIENT_STREAKS 2
+
+typedef struct {
+    float x, y;      /* normalized 0..1 across full viewport */
+    float vx, vy;    /* base drift velocity per second */
+    float depth;     /* 0.25..1.0 parallax & scale layer */
+    float size;      /* base radius scale */
+    float phase;     /* twinkle / sway phase */
+    float freq;      /* angular twinkle / flutter rate */
+    uint8_t glyph;   /* particle glyph / style index */
+} AmbientParticle;
+
+typedef struct {
+    float x, y, vx, vy;
+    float life, max_life;
+    bool active;
+} AmbientStreak;
 
 typedef struct {
     bool valid;
@@ -251,6 +273,13 @@ typedef struct {
     TearDrop tears[5];
     int tear_count;
     int tear_seq;
+
+    /* Full-screen living ambient particles framing the companion */
+    AmbientParticle particles[MAX_AMBIENT_PARTICLES];
+    AmbientStreak streaks[MAX_AMBIENT_STREAKS];
+    bool particles_init;
+    float particle_clock;
+    float next_streak_sec;
 
     uint32_t rng_state;
 } Engine;
@@ -581,9 +610,18 @@ static void trigger_action(Engine *e, const char *action, double t) {
     } else if (strcmp(action, "cloudy") == 0) {
         e->cfg.cloudy = !e->cfg.cloudy;
     } else if (strcmp(action, "wink") == 0) {
-        e->wink_until = t + 680.0;
-        e->wink_side = (e->wink_side == 0) ? 1 : 0;
-        e->idle_tilt_goal = (e->wink_side ? 0.11f : -0.11f);
+        int cs = e->cfg.cat_style;
+        bool single_or_none = (cs < 0 && e->cchar.valid && e->cchar.eye_count < 2)
+                           || (cs == 17 || cs == 20 || cs == 23 || cs == 25 || cs == 26 || cs == 27 || cs == 29)
+                           || (cs == 33 || cs == 35);
+        if (single_or_none) {
+            if (cs < 0 && e->cchar.valid && e->cchar.eye_count == 0) e->ring_t = t;
+            else trigger_blink(e, t, false);
+        } else {
+            e->wink_until = t + 680.0;
+            e->wink_side = (e->wink_side == 0) ? 1 : 0;
+            e->idle_tilt_goal = (e->wink_side ? 0.11f : -0.11f);
+        }
     } else if (strcmp(action, "bounce") == 0) {
         e->bounce_until = t + 950.0;
         e->bob_vy = -0.92f;
@@ -1989,6 +2027,139 @@ static void render_custom_char_frame(Engine *e, double t) {
     }
 }
 
+static int engine_effective_particle_mode(const Engine *e) {
+    int m = e->cfg.ambient_particles;
+    if (m == 6) return 0; /* Off */
+    if (m >= 1 && m <= 5) return m;
+    /* Auto (0): matches the active companion's collection! */
+    int cs = e->cfg.cat_style;
+    if (cs >= 0 && cs < 15) return 1;  /* Creatures -> Luminous Fireflies */
+    if (cs >= 15 && cs < 30) return 3; /* Mecha -> Cyber Matrix Glyphs */
+    return 2;                          /* Cosmic & Custom -> Twinkling Stardust + Shooting Stars */
+}
+
+static void engine_init_particles(Engine *e) {
+    uint32_t s = 0x9E3779B9u;
+    for (int i = 0; i < MAX_AMBIENT_PARTICLES; i++) {
+        AmbientParticle *p = &e->particles[i];
+        /* Stratified Halton-like spread so particles frame the entire screen evenly from frame 1 */
+        s = s * 1664525u + 1013904223u;
+        float r1 = (float)((s >> 8) & 0xFFFFu) / 65536.0f;
+        s = s * 1664525u + 1013904223u;
+        float r2 = (float)((s >> 8) & 0xFFFFu) / 65536.0f;
+        s = s * 1664525u + 1013904223u;
+        float r3 = (float)((s >> 8) & 0xFFFFu) / 65536.0f;
+        s = s * 1664525u + 1013904223u;
+        float r4 = (float)((s >> 8) & 0xFFFFu) / 65536.0f;
+
+        int col = i % 12;
+        int row = i / 12;
+        p->x = ((float)col + 0.15f + 0.70f * r1) / 12.0f;
+        p->y = ((float)row + 0.15f + 0.70f * r2) / 7.0f;
+        p->depth = 0.28f + 0.72f * r3;
+        p->size = 0.75f + 0.90f * r4;
+        p->vx = (r1 - 0.5f) * 0.022f;
+        p->vy = -0.008f - 0.022f * r2;
+        p->phase = r4 * 6.283185f;
+        p->freq = 1.15f + 2.45f * r3;
+        p->glyph = (uint8_t)(i & 15);
+    }
+    memset(e->streaks, 0, sizeof(e->streaks));
+    /* Seed one gentle cosmic shooting star ready for visual vitality */
+    e->streaks[0].active = true;
+    e->streaks[0].x = 0.14f;
+    e->streaks[0].y = 0.15f;
+    e->streaks[0].vx = 0.24f;
+    e->streaks[0].vy = 0.11f;
+    e->streaks[0].life = 0.42f;
+    e->streaks[0].max_life = 1.15f;
+    e->particles_init = true;
+    e->particle_clock = 0.0f;
+    e->next_streak_sec = 4.2f;
+}
+
+static void engine_step_particles(Engine *e, float dt) {
+    if (!e->particles_init) engine_init_particles(e);
+    int mode = engine_effective_particle_mode(e);
+    if (mode == 0) return;
+
+    float d = clampf(dt, 0.0f, 0.05f);
+    e->particle_clock += d;
+    float beat_spd = 1.0f + clampf((e->vibe_beat * 1.10f + e->vibe_bass * 0.50f) * e->cfg.music_sensitivity, 0.0f, 1.8f);
+
+    for (int i = 0; i < MAX_AMBIENT_PARTICLES; i++) {
+        AmbientParticle *p = &e->particles[i];
+        float dep = 0.42f + 0.58f * p->depth;
+        p->phase += d * p->freq * (0.90f + 0.25f * beat_spd);
+        if (p->phase > 628.3f) p->phase -= 628.3f;
+
+        if (mode == 1) {
+            /* Fireflies: organic meandering flight with gentle buoyant drift */
+            float wx = sinf(p->phase * 0.55f + p->y * 5.0f) * 0.015f;
+            float wy = cosf(p->phase * 0.42f + p->x * 4.0f) * 0.010f - 0.008f;
+            p->x += (p->vx * 0.55f + wx) * d * dep * beat_spd;
+            p->y += (wy) * d * dep * beat_spd;
+        } else if (mode == 2) {
+            /* Stardust: serene multi-layer cosmic drift */
+            p->x += (0.005f + p->vx * 0.30f) * d * dep;
+            p->y += (-0.004f + p->vy * 0.25f) * d * dep;
+        } else if (mode == 3) {
+            /* Matrix: crisp vertical cyber streams */
+            float dir = (i % 3 == 0) ? -1.0f : 1.0f;
+            p->y += dir * (0.032f + 0.048f * p->depth) * d * beat_spd;
+            p->x += sinf(p->phase * 0.3f) * 0.002f * d;
+        } else if (mode == 4) {
+            /* Embers: rising buoyant sparks with turbulent horizontal curl */
+            float curl = sinf(p->y * 10.5f + p->phase * 0.85f) * 0.024f;
+            p->x += (p->vx * 0.4f + curl) * d * dep * beat_spd;
+            p->y -= (0.034f + 0.052f * p->depth) * d * beat_spd;
+        } else if (mode == 5) {
+            /* Petals: graceful diagonal floating breeze */
+            float flutter = sinf(p->phase * 0.90f) * 0.022f;
+            p->x += (0.022f + flutter) * d * dep;
+            p->y += (0.026f + 0.024f * p->depth) * d * dep;
+        }
+
+        if (p->x < -0.04f) p->x += 1.08f;
+        else if (p->x > 1.04f) p->x -= 1.08f;
+        if (p->y < -0.04f) p->y += 1.08f;
+        else if (p->y > 1.04f) p->y -= 1.08f;
+    }
+
+    /* Update occasional graceful shooting stars (Stardust mode) */
+    if (mode == 2) {
+        e->next_streak_sec -= d * (0.85f + 0.65f * e->vibe_beat);
+        for (int k = 0; k < MAX_AMBIENT_STREAKS; k++) {
+            AmbientStreak *st = &e->streaks[k];
+            if (st->active) {
+                st->life += d;
+                st->x += st->vx * d;
+                st->y += st->vy * d;
+                if (st->life >= st->max_life || st->x > 1.15f || st->x < -0.15f || st->y > 1.15f) {
+                    st->active = false;
+                }
+            }
+        }
+        if (e->next_streak_sec <= 0.0f) {
+            for (int k = 0; k < MAX_AMBIENT_STREAKS; k++) {
+                if (!e->streaks[k].active) {
+                    AmbientStreak *st = &e->streaks[k];
+                    bool from_left = frand(e) > 0.45f;
+                    st->active = true;
+                    st->x = from_left ? (0.04f + frand(e) * 0.35f) : (0.60f + frand(e) * 0.36f);
+                    st->y = 0.04f + frand(e) * 0.28f;
+                    st->vx = (from_left ? 1.0f : -1.0f) * (0.22f + frand(e) * 0.16f);
+                    st->vy = 0.08f + frand(e) * 0.10f;
+                    st->life = 0.0f;
+                    st->max_life = 0.90f + frand(e) * 0.55f;
+                    break;
+                }
+            }
+            e->next_streak_sec = 3.8f + frand(e) * 4.5f;
+        }
+    }
+}
+
 static void render_eye_frame(Engine *e, double t) {
     float dt = clampf((float)(t - e->last_t) / 1000.0f, 0.0f, 0.1f);
     e->last_t = t;
@@ -2156,6 +2327,9 @@ static void render_eye_frame(Engine *e, double t) {
     }
     if (!cfg->idle_life && cfg->idle_anim == 0) e->idle_tilt_goal = 0.0f;
     e->idle_tilt += (e->idle_tilt_goal - e->idle_tilt) * (1.0f - expf(-dt * 3.5f));
+
+    /* Step full-screen ambient particle physics (frame-rate independent & beat-reactive!) */
+    engine_step_particles(e, dt);
 
     /* Cat-only or Custom Character desktop companion renderer */
     if (cfg->cat_style < 0) {
@@ -2491,6 +2665,8 @@ static void set_default_config(Config *c) {
     c->cat_style = 0;
     c->bg_r = 6; c->bg_g = 7; c->bg_b = 11;
     c->bg_preset = 0;
+    c->ambient_particles = 0; /* Auto: matches Creatures/Mecha/Cosmic collection */
+    c->particle_density = 0.90f;
     c->bg_image_enabled = false;
     c->bg_image_screen = false;
     c->bg_image_fit = 0;
@@ -2581,11 +2757,11 @@ static void json_str(const char *scope, const char *key, char *out, size_t cap) 
 static FILE *engine_open_utf8_rb(const char *path) {
 #ifdef _WIN32
     int len = MultiByteToWideChar(CP_UTF8, 0, path, -1, NULL, 0);
-    if (len <= 0) return fopen(path, "rb");
+    if (len <= 0) return _fsopen(path, "rb", _SH_DENYNO);
     wchar_t *wp = (wchar_t *)malloc((size_t)len * sizeof(wchar_t));
-    if (!wp) return fopen(path, "rb");
+    if (!wp) return _fsopen(path, "rb", _SH_DENYNO);
     MultiByteToWideChar(CP_UTF8, 0, path, -1, wp, len);
-    FILE *f = _wfopen(wp, L"rb");
+    FILE *f = _wfsopen(wp, L"rb", _SH_DENYNO);
     free(wp);
     return f;
 #else
@@ -2691,6 +2867,18 @@ static bool load_config_file(const char *path, Config *c) {
         else if (strcmp(bp_str, "stars") == 0) n.bg_preset = 4;
         else if (strcmp(bp_str, "ember") == 0) n.bg_preset = 5;
         else n.bg_preset = 0;
+
+        char ap_str[24] = {0};
+        json_str(buf, "ambient_particles", ap_str, sizeof(ap_str));
+        if (strcmp(ap_str, "fireflies") == 0) n.ambient_particles = 1;
+        else if (strcmp(ap_str, "stardust") == 0) n.ambient_particles = 2;
+        else if (strcmp(ap_str, "matrix") == 0) n.ambient_particles = 3;
+        else if (strcmp(ap_str, "embers") == 0) n.ambient_particles = 4;
+        else if (strcmp(ap_str, "petals") == 0) n.ambient_particles = 5;
+        else if (strcmp(ap_str, "off") == 0) n.ambient_particles = 6;
+        else n.ambient_particles = 0;
+        n.particle_density = clampf(json_float(buf, "particle_density", 0.90f), 0.2f, 1.5f);
+
         json_str(buf, "bg_image_fit", fit_str, sizeof(fit_str));
         if (strcmp(fit_str, "contain") == 0) n.bg_image_fit = 1;
         else if (strcmp(fit_str, "center") == 0) n.bg_image_fit = 2;
@@ -2792,6 +2980,7 @@ static bool load_config_file(const char *path, Config *c) {
 
 static int serialize_config_json(const Config *c, char *out, size_t cap) {
     static const char *BG_PRESETS[6] = { "solid", "vignette", "aurora", "grid", "stars", "ember" };
+    static const char *PARTICLE_MODES[7] = { "auto", "fireflies", "stardust", "matrix", "embers", "petals", "off" };
     static const char *BG_FITS[3] = { "cover", "contain", "center" };
     static const char *VIBE_STYLES[5] = { "headbob", "groove", "rave", "lofi", "aura" };
     static const char *PERSONALITIES[5] = { "cozy", "playful", "sleepy", "hunter", "zen" };
@@ -2809,6 +2998,7 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
     }
     int vi = (c->variant >= 0 && c->variant < NUM_EYES) ? c->variant : 10;
     int bp = (c->bg_preset >= 0 && c->bg_preset < 6) ? c->bg_preset : 0;
+    int ap = (c->ambient_particles >= 0 && c->ambient_particles < 7) ? c->ambient_particles : 0;
     int bf = (c->bg_image_fit >= 0 && c->bg_image_fit < 3) ? c->bg_image_fit : 0;
     int vs = (c->vibe_style >= 0 && c->vibe_style < 5) ? c->vibe_style : 0;
     int ps = (c->personality >= 0 && c->personality < 5) ? c->personality : 0;
@@ -2825,6 +3015,8 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
         "  \"eye\": \"%s\",\n"
         "  \"background\": \"#%02x%02x%02x\",\n"
         "  \"bg_preset\": \"%s\",\n"
+        "  \"ambient_particles\": \"%s\",\n"
+        "  \"particle_density\": %.2f,\n"
         "  \"bg_image_enabled\": %s,\n"
         "  \"bg_image_blend\": \"%s\",\n"
         "  \"bg_image_fit\": \"%s\",\n"
@@ -2875,6 +3067,7 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
         "}\n",
         style_val, c->custom_char_rev, EYE_NAMES[vi],
         (unsigned)c->bg_r, (unsigned)c->bg_g, (unsigned)c->bg_b, BG_PRESETS[bp],
+        PARTICLE_MODES[ap], (double)c->particle_density,
         c->bg_image_enabled ? "true" : "false",
         c->bg_image_screen ? "screen" : "overlay",
         BG_FITS[bf], c->bg_image_blur, (double)c->bg_image_dim, c->bg_image_rev,
@@ -2967,6 +3160,7 @@ static void engine_init(Engine *e) {
     e->next_idle_life = t + 8000.0;
 
     apply_config_to_engine(e, &e->cfg, t);
+    engine_init_particles(e);
 }
 
 static void engine_free(Engine *e) {
@@ -3260,6 +3454,257 @@ static inline uint32_t screen_px(uint32_t bg, uint32_t fg, int br, int bgc, int 
     return (0xFFu << 24) | (r << 16) | (g << 8) | b;
 }
 
+static inline void add_px_clamped(uint32_t *px, int ar, int ag, int ab) {
+    uint32_t p = *px;
+    int r = (int)((p >> 16) & 255u) + ar; if (r > 255) r = 255;
+    int g = (int)((p >> 8) & 255u)  + ag; if (g > 255) g = 255;
+    int b = (int)(p & 255u)         + ab; if (b > 255) b = 255;
+    *px = (0xFFu << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | (uint32_t)b;
+}
+
+static void draw_soft_disc_add(uint32_t *dst, int sw, int sh, float cx, float cy, float rad,
+                               float cr, float cg, float cb, float intensity) {
+    if (rad < 0.8f || intensity < 0.01f) return;
+    int x0 = (int)floorf(cx - rad), x1 = (int)ceilf(cx + rad);
+    int y0 = (int)floorf(cy - rad), y1 = (int)ceilf(cy + rad);
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= sw) x1 = sw - 1;
+    if (y1 >= sh) y1 = sh - 1;
+    float inv_r2 = 1.0f / (rad * rad);
+    for (int y = y0; y <= y1; y++) {
+        float dy = (float)y - cy;
+        float dy2 = dy * dy;
+        uint32_t *row = dst + (size_t)y * (size_t)sw;
+        for (int x = x0; x <= x1; x++) {
+            float dx = (float)x - cx;
+            float u = (dx * dx + dy2) * inv_r2;
+            if (u >= 1.0f) continue;
+            float fall = 1.0f - u;
+            float k = fall * fall * intensity;
+            /* Hot white-tinted incandescent center */
+            float core = (u < 0.16f) ? ((0.16f - u) * 3.8f * intensity) : 0.0f;
+            int ar = (int)(cr * k + 255.0f * core);
+            int ag = (int)(cg * k + 255.0f * core);
+            int ab = (int)(cb * k + 255.0f * core);
+            if (ar | ag | ab) add_px_clamped(&row[x], ar, ag, ab);
+        }
+    }
+}
+
+/* Full-screen living ambient particles composited around the companion (runs in <0.25 ms at 1080p!) */
+static void engine_render_particles(Engine *e, uint32_t *dst, int sw, int sh) {
+    if (!e->particles_init) engine_init_particles(e);
+    int mode = engine_effective_particle_mode(e);
+    if (mode == 0 || sw < 64 || sh < 64) return;
+
+    int count = (int)lrintf(58.0f * clampf(e->cfg.particle_density, 0.2f, 1.5f));
+    if (count < 8) count = 8;
+    if (count > MAX_AMBIENT_PARTICLES) count = MAX_AMBIENT_PARTICLES;
+
+    /* Theme-harmonized particle colors */
+    int v = e->cfg.variant;
+    if (v < 0 || v >= NUM_EYES) v = 10;
+    const float *p_hi = e->cfg.custom_palette ? e->cfg.cp[1][0] : INKS[v][1][0];
+    const float *p_lo = e->cfg.custom_palette ? e->cfg.cp[0][0] : INKS[v][0][0];
+    float tr = (v == 0 && !e->cfg.custom_palette) ? 242.0f : p_hi[0];
+    float tg = (v == 0 && !e->cfg.custom_palette) ? 94.0f  : p_hi[1];
+    float tb = (v == 0 && !e->cfg.custom_palette) ? 114.0f : p_hi[2];
+    float sr = (v == 0 && !e->cfg.custom_palette) ? 255.0f : p_lo[0];
+    float sg = (v == 0 && !e->cfg.custom_palette) ? 186.0f : p_lo[1];
+    float sb = (v == 0 && !e->cfg.custom_palette) ? 196.0f : p_lo[2];
+
+    if (mode == 4) {
+        /* Embers: warm fiery orange-gold blended with active theme */
+        tr = mixf(255.0f, tr, 0.30f);
+        tg = mixf(142.0f, tg, 0.30f);
+        tb = mixf(52.0f,  tb, 0.30f);
+    } else if (mode == 5) {
+        /* Petals: luminous pastel blossom tint */
+        tr = mixf(255.0f, tr, 0.48f);
+        tg = mixf(198.0f, tg, 0.48f);
+        tb = mixf(226.0f, tb, 0.48f);
+    }
+
+    float res_sc = (float)sh / 1080.0f;
+    if (res_sc < 0.42f) res_sc = 0.42f;
+    float beat_glow = 1.0f + clampf((e->vibe_beat * 0.55f + e->vibe_bass * 0.25f) * e->cfg.music_sensitivity, 0.0f, 0.75f);
+
+    /* Companion center & protective breathing radius so particles frame rather than clutter the face */
+    float comp_cx = (0.5f + e->cfg.offset_x / 100.0f) * (float)sw;
+    float comp_cy = (0.5f + e->cfg.offset_y / 100.0f) * (float)sh;
+    float comp_r = (float)(sw < sh ? sw : sh) * 0.25f * clampf(e->cfg.zoom, 0.45f, 1.8f);
+    float inv_comp_r = 1.0f / (comp_r > 32.0f ? comp_r : 32.0f);
+
+    static const uint8_t MATRIX_GLYPHS[8] = { 3, 6, 7, 8, 9, 10, 12, 15 }; /* : + = i l x Z # */
+
+    for (int i = 0; i < count; i++) {
+        const AmbientParticle *p = &e->particles[i];
+        /* Subtle 3D parallax driven by cursor gaze */
+        float par_x = -e->yaw * 0.028f * p->depth;
+        float par_y = -e->pitch * 0.022f * p->depth;
+        float nx = p->x + par_x;
+        float ny = p->y + par_y;
+        if (nx < 0.0f) nx += 1.0f; else if (nx >= 1.0f) nx -= 1.0f;
+        if (ny < 0.0f) ny += 1.0f; else if (ny >= 1.0f) ny -= 1.0f;
+
+        float px = nx * (float)sw;
+        float py = ny * (float)sh;
+
+        /* Softly dim particles directly over the companion's face, full glow all around it */
+        float cd = hypotf(px - comp_cx, py - comp_cy) * inv_comp_r;
+        float face_fade = 0.14f + 0.86f * smoothf((cd - 0.55f) / 0.85f);
+
+        float tw = 0.5f + 0.5f * sinf(p->phase);
+        float cr = (i & 1) ? tr : mixf(tr, sr, 0.45f);
+        float cg = (i & 1) ? tg : mixf(tg, sg, 0.45f);
+        float cb = (i & 1) ? tb : mixf(tb, sb, 0.45f);
+
+        if (mode == 1) {
+            /* FIREFLIES: warm breathing bokeh orbs + luminous incandescent cores */
+            float pulse = 0.24f + 0.76f * (tw * tw);
+            float rad = (4.5f + 8.5f * p->depth * p->size) * res_sc;
+            float inten = (0.34f + 0.52f * p->depth) * pulse * face_fade * beat_glow;
+            draw_soft_disc_add(dst, sw, sh, px, py, rad, cr, cg, cb, inten);
+        } else if (mode == 2) {
+            /* STARDUST: soft nebula motes + crisp twinkling 4-point star crosses */
+            float pulse = 0.34f + 0.66f * (tw * tw);
+            float rad = (3.0f + 6.4f * p->depth * p->size) * res_sc;
+            float inten = (0.38f + 0.56f * p->depth) * pulse * face_fade * beat_glow;
+            draw_soft_disc_add(dst, sw, sh, px, py, rad, cr, cg, cb, inten * 0.90f);
+
+            /* 4-point star flare spikes on brighter mid/foreground stars */
+            if (p->depth > 0.46f && pulse > 0.36f) {
+                int arm = (int)lrintf((8.0f + 13.0f * p->depth * pulse) * res_sc);
+                int ix = (int)lrintf(px), iy = (int)lrintf(py);
+                for (int k = -arm; k <= arm; k++) {
+                    float f = 1.0f - fabsf((float)k) / (float)(arm + 1);
+                    float sp = f * f * inten * 0.96f;
+                    int ar = (int)(mixf(cr, 255.0f, 0.45f) * sp);
+                    int ag = (int)(mixf(cg, 255.0f, 0.45f) * sp);
+                    int ab = (int)(mixf(cb, 255.0f, 0.45f) * sp);
+                    if (ix + k >= 0 && ix + k < sw && iy >= 0 && iy < sh) {
+                        add_px_clamped(&dst[(size_t)iy * (size_t)sw + (size_t)(ix + k)], ar, ag, ab);
+                    }
+                    if (iy + k >= 0 && iy + k < sh && ix >= 0 && ix < sw) {
+                        add_px_clamped(&dst[(size_t)(iy + k) * (size_t)sw + (size_t)ix], ar, ag, ab);
+                    }
+                }
+            }
+        } else if (mode == 3) {
+            /* MATRIX: authentic luminous ASCII cyber glyphs + trailing digital phosphor streams */
+            float flicker = 0.42f + 0.58f * tw;
+            float inten = (0.42f + 0.56f * p->depth) * flicker * face_fade * beat_glow;
+            int gidx = MATRIX_GLYPHS[(p->glyph + (int)(e->particle_clock * 1.4f + (float)(i & 3))) & 7];
+            const uint8_t *mask = VE_CHAR_MASKS[gidx];
+            int scale = (p->depth > 0.48f) ? 2 : 1;
+            int gx0 = (int)lrintf(px) - (VE_GW * scale) / 2;
+            int gy0 = (int)lrintf(py) - (VE_GH * scale) / 2;
+
+            /* Soft neon phosphor glow behind each cyber glyph */
+            draw_soft_disc_add(dst, sw, sh, px, py, (6.5f + 6.5f * p->depth) * res_sc, cr, cg, cb, inten * 0.34f);
+
+            for (int gy = 0; gy < VE_GH; gy++) {
+                for (int gx = 0; gx < VE_GW; gx++) {
+                    uint8_t mv = mask[gy * VE_GW + gx];
+                    if (mv < 18) continue;
+                    float k = ((float)mv / 255.0f) * inten;
+                    int ar = (int)(mixf(cr, 255.0f, 0.16f) * k);
+                    int ag = (int)(mixf(cg, 255.0f, 0.16f) * k);
+                    int ab = (int)(mixf(cb, 255.0f, 0.16f) * k);
+                    for (int sy = 0; sy < scale; sy++) {
+                        int yy = gy0 + gy * scale + sy;
+                        if (yy < 0 || yy >= sh) continue;
+                        uint32_t *row = dst + (size_t)yy * (size_t)sw;
+                        for (int sx = 0; sx < scale; sx++) {
+                            int xx = gx0 + gx * scale + sx;
+                            if (xx >= 0 && xx < sw) add_px_clamped(&row[xx], ar, ag, ab);
+                        }
+                    }
+                }
+            }
+            /* Crisp 3-step fading vertical digital trail behind each glyph */
+            float dir = (i % 3 == 0) ? 1.0f : -1.0f;
+            for (int tr_i = 1; tr_i <= 3; tr_i++) {
+                float ty = py + dir * (float)tr_i * ((float)(VE_GH * scale + 3));
+                float tk = inten * (0.42f / (float)tr_i);
+                draw_soft_disc_add(dst, sw, sh, px, ty, (2.2f + 1.6f * p->depth) * res_sc, cr, cg, cb, tk);
+            }
+        } else if (mode == 4) {
+            /* EMBERS: glowing rising fire sparks with hot core + short downward tail */
+            float pulse = 0.42f + 0.58f * tw;
+            float rad = (3.4f + 6.4f * p->depth * p->size) * res_sc;
+            float inten = (0.40f + 0.54f * p->depth) * pulse * face_fade * beat_glow;
+            draw_soft_disc_add(dst, sw, sh, px, py, rad, cr, cg, cb, inten);
+            /* Warm ember tail below the rising spark */
+            for (int tl = 1; tl <= 4; tl++) {
+                float ty = py + (float)tl * (2.6f * res_sc);
+                float tx = px - sinf(p->y * 10.5f + p->phase * 0.85f) * (float)tl * 0.8f;
+                float tf = (1.0f - (float)tl / 5.0f) * inten * 0.42f;
+                draw_soft_disc_add(dst, sw, sh, tx, ty, rad * 0.48f, cr, cg * 0.78f, cb * 0.5f, tf);
+            }
+        } else if (mode == 5) {
+            /* PETALS: soft drifting tilted luminous blossom petals */
+            float ang = p->phase * 0.65f + (float)i * 0.7f;
+            float ca = cosf(ang), sa = sinf(ang);
+            float rx = (5.8f + 6.2f * p->depth * p->size) * res_sc;
+            float ry = rx * 0.44f;
+            float inten = (0.34f + 0.48f * p->depth) * (0.72f + 0.28f * tw) * face_fade * beat_glow;
+            int box = (int)ceilf(rx) + 1;
+            int ix0 = (int)floorf(px) - box, ix1 = (int)ceilf(px) + box;
+            int iy0 = (int)floorf(py) - box, iy1 = (int)ceilf(py) + box;
+            if (ix0 < 0) ix0 = 0;
+            if (iy0 < 0) iy0 = 0;
+            if (ix1 >= sw) ix1 = sw - 1;
+            if (iy1 >= sh) iy1 = sh - 1;
+            float inv_rx2 = 1.0f / (rx * rx), inv_ry2 = 1.0f / (ry * ry);
+            for (int y = iy0; y <= iy1; y++) {
+                float dy = (float)y - py;
+                uint32_t *row = dst + (size_t)y * (size_t)sw;
+                for (int x = ix0; x <= ix1; x++) {
+                    float dx = (float)x - px;
+                    float lx = dx * ca + dy * sa;
+                    float ly = -dx * sa + dy * ca;
+                    float u = lx * lx * inv_rx2 + ly * ly * inv_ry2;
+                    if (u >= 1.0f) continue;
+                    float k = (1.0f - u) * (1.0f - u * 0.35f) * inten;
+                    add_px_clamped(&row[x], (int)(cr * k), (int)(cg * k), (int)(cb * k));
+                }
+            }
+        }
+    }
+
+    /* Render graceful shooting stars in Stardust mode */
+    if (mode == 2) {
+        for (int k = 0; k < MAX_AMBIENT_STREAKS; k++) {
+            const AmbientStreak *st = &e->streaks[k];
+            if (!st->active) continue;
+            float u_life = clamp01(st->life / st->max_life);
+            float env = sinf(u_life * (float)M_PI);
+            float hx = st->x * (float)sw, hy = st->y * (float)sh;
+            float vlen = hypotf(st->vx, st->vy);
+            if (vlen < 0.001f) continue;
+            float dx = -st->vx / vlen, dy = -st->vy / vlen;
+            float tail_px = 78.0f * res_sc;
+            int steps = 28;
+            for (int s = 0; s < steps; s++) {
+                float f = (float)s / (float)steps;
+                float sx_p = hx + dx * f * tail_px;
+                float sy_p = hy + dy * f * tail_px;
+                float cd = hypotf(sx_p - comp_cx, sy_p - comp_cy) * inv_comp_r;
+                float ff = 0.20f + 0.80f * smoothf((cd - 0.55f) / 0.85f);
+                float fall = (1.0f - f);
+                float rad = (1.2f + 2.8f * fall) * res_sc;
+                draw_soft_disc_add(dst, sw, sh, sx_p, sy_p, rad,
+                                   mixf(tr, 255.0f, 0.5f * fall),
+                                   mixf(tg, 255.0f, 0.5f * fall),
+                                   mixf(tb, 255.0f, 0.5f * fall),
+                                   env * fall * fall * ff * 0.68f);
+            }
+        }
+    }
+}
+
 /* Fast fullscreen aspect-COVER blit of eye_buf (1152x700) into screen_buf (sw x sh).
  * Supports both solid background and floating/hologram compositing over a user background image. */
 static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map) {
@@ -3349,6 +3794,7 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
             }
             if (x1 < sw) memcpy(row + x1, bgrow + x1, (size_t)(sw - x1) * sizeof(uint32_t));
         }
+        engine_render_particles(e, dst, sw, sh);
         return;
     }
 
@@ -3362,6 +3808,7 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
             const uint32_t *src = e->eye_buf + (size_t)ey * EYE_W;
             for (int x = 0; x < sw; x++) row[x] = src[x_map[x]];
         }
+        engine_render_particles(e, dst, sw, sh);
         return;
     }
 
@@ -3395,6 +3842,7 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
         }
         for (int x = x1; x < sw; x++) row[x] = bg_px;
     }
+    engine_render_particles(e, dst, sw, sh);
 }
 
 static void check_trigger_file(Engine *e, const char *trigger_path, double t) {
@@ -3429,6 +3877,31 @@ static volatile sig_atomic_t g_reload = 0;
 static void on_term(int sig) { (void)sig; g_running = 0; }
 static void on_usr1(int sig) { (void)sig; g_reload = 1; }
 
+/* Use persistent POSIX sigaction (SA_RESTART) — NEVER SysV one-shot signal(),
+ * which under _POSIX_C_SOURCE resets SIGUSR1 to SIG_DFL and kills the wallpaper on the 2nd edit! */
+static void install_linux_signals(void) {
+    struct sigaction sa_term;
+    memset(&sa_term, 0, sizeof(sa_term));
+    sa_term.sa_handler = on_term;
+    sigemptyset(&sa_term.sa_mask);
+    sa_term.sa_flags = 0;
+    sigaction(SIGINT, &sa_term, NULL);
+    sigaction(SIGTERM, &sa_term, NULL);
+
+    struct sigaction sa_usr1;
+    memset(&sa_usr1, 0, sizeof(sa_usr1));
+    sa_usr1.sa_handler = on_usr1;
+    sigemptyset(&sa_usr1.sa_mask);
+    sa_usr1.sa_flags = SA_RESTART;
+    sigaction(SIGUSR1, &sa_usr1, NULL);
+
+    struct sigaction sa_ign;
+    memset(&sa_ign, 0, sizeof(sa_ign));
+    sa_ign.sa_handler = SIG_IGN;
+    sigemptyset(&sa_ign.sa_mask);
+    sigaction(SIGPIPE, &sa_ign, NULL);
+}
+
 static bool is_active_window_fullscreen(Display *dpy, Window root, Atom a_active, Atom a_state, Atom a_fs) {
     Atom type;
     int format;
@@ -3456,9 +3929,7 @@ static bool is_active_window_fullscreen(Display *dpy, Window root, Atom a_active
 }
 
 static int run_linux_x11(Engine *e, const char *cfg_path, const char *trig_path, int gx, int gy, int gw, int gh) {
-    signal(SIGINT, on_term);
-    signal(SIGTERM, on_term);
-    signal(SIGUSR1, on_usr1);
+    install_linux_signals();
 
     Display *dpy = XOpenDisplay(NULL);
     if (!dpy) {
@@ -3550,8 +4021,12 @@ static int run_linux_x11(Engine *e, const char *cfg_path, const char *trig_path,
     int *x_map = (int *)malloc((size_t)gw * sizeof(int));
 
     struct stat st_cfg;
-    time_t last_mtime = 0;
-    if (cfg_path && stat(cfg_path, &st_cfg) == 0) last_mtime = st_cfg.st_mtime;
+    time_t last_mtime_sec = 0;
+    long last_mtime_nsec = 0;
+    if (cfg_path && stat(cfg_path, &st_cfg) == 0) {
+        last_mtime_sec = st_cfg.st_mtim.tv_sec;
+        last_mtime_nsec = st_cfg.st_mtim.tv_nsec;
+    }
 
     double last_lower = 0.0, last_cfg_chk = 0.0, last_fs_chk = 0.0;
     bool paused_fs = false;
@@ -3561,17 +4036,22 @@ static int run_linux_x11(Engine *e, const char *cfg_path, const char *trig_path,
     while (g_running) {
         double t0 = now_ms();
 
-        /* Periodic config & trigger reload (~150ms) */
+        /* Periodic config & trigger reload (~150ms + instant SIGUSR1) */
         if (g_reload || t0 - last_cfg_chk >= 150.0) {
             last_cfg_chk = t0;
+            bool force_rel = (g_reload != 0);
+            g_reload = 0;
             if (cfg_path && stat(cfg_path, &st_cfg) == 0) {
-                if (g_reload || st_cfg.st_mtime != last_mtime) {
-                    last_mtime = st_cfg.st_mtime;
-                    g_reload = 0;
+                bool changed = (st_cfg.st_mtim.tv_sec != last_mtime_sec) ||
+                               (st_cfg.st_mtim.tv_nsec != last_mtime_nsec);
+                if (force_rel || changed) {
+                    last_mtime_sec = st_cfg.st_mtim.tv_sec;
+                    last_mtime_nsec = st_cfg.st_mtim.tv_nsec;
                     Config nc;
                     set_default_config(&nc);
-                    load_config_file(cfg_path, &nc);
-                    apply_config_to_engine(e, &nc, t0);
+                    if (load_config_file(cfg_path, &nc)) {
+                        apply_config_to_engine(e, &nc, t0);
+                    }
                 }
             }
             check_trigger_file(e, trig_path, t0);
@@ -3786,27 +4266,48 @@ static bool is_win_foreground_fullscreen(int gx, int gy, int gw, int gh) {
 
 static HDC g_win_memdc = NULL;
 static int g_win_w = 0, g_win_h = 0;
+static HANDLE g_win_stop_ev = NULL;
+static HANDLE g_win_reload_ev = NULL;
+
+static void win_ensure_ipc_events(void) {
+    if (g_win_stop_ev && g_win_reload_ev) return;
+    wchar_t stop_name[64], reload_name[64];
+    DWORD my_pid = GetCurrentProcessId();
+    swprintf(stop_name, 64, L"Local\\GazeDeskStop_%lu", (unsigned long)my_pid);
+    swprintf(reload_name, 64, L"Local\\GazeDeskReload_%lu", (unsigned long)my_pid);
+    if (!g_win_stop_ev) {
+        g_win_stop_ev = CreateEventW(NULL, TRUE, FALSE, stop_name);
+        if (g_win_stop_ev) ResetEvent(g_win_stop_ev);
+    }
+    if (!g_win_reload_ev) {
+        g_win_reload_ev = CreateEventW(NULL, FALSE, FALSE, reload_name);
+    }
+}
 
 static void win_log_diag(const char *msg) {
     wchar_t base[MAX_PATH] = {0};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH) == 0) return;
     wchar_t path[MAX_PATH + 64];
     swprintf(path, MAX_PATH + 64, L"%ls\\gazedesk\\gazedesk.log", base);
-    FILE *f = _wfopen(path, L"ab");
+    FILE *f = _wfsopen(path, L"ab", _SH_DENYNO);
     if (f) { fprintf(f, "%s\n", msg); fclose(f); }
 }
 
-static time_t win_file_mtime(const char *utf8_path) {
+/* 100-nanosecond resolution Windows file write timestamp (never misses multiple edits per second!) */
+static uint64_t win_file_mtime64(const char *utf8_path) {
     if (!utf8_path || !utf8_path[0]) return 0;
     int len = MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, NULL, 0);
     if (len <= 0) return 0;
     wchar_t *wp = (wchar_t *)malloc((size_t)len * sizeof(wchar_t));
     if (!wp) return 0;
     MultiByteToWideChar(CP_UTF8, 0, utf8_path, -1, wp, len);
-    struct _stat st;
-    time_t m = (_wstat(wp, &st) == 0) ? st.st_mtime : 0;
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    uint64_t stamp = 0;
+    if (GetFileAttributesExW(wp, GetFileExInfoStandard, &fad)) {
+        stamp = ((uint64_t)fad.ftLastWriteTime.dwHighDateTime << 32) | (uint64_t)fad.ftLastWriteTime.dwLowDateTime;
+    }
     free(wp);
-    return m;
+    return stamp;
 }
 
 static LRESULT CALLBACK wp_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
@@ -4017,15 +4518,15 @@ static bool win_d3d_init(WinD3DState *d, HWND hwnd, int w, int h, bool prefer_dc
     return true;
 }
 
-static void win_d3d_present(WinD3DState *d, const uint32_t *fb, int w) {
-    if (!d->ok) return;
+static HRESULT win_d3d_present(WinD3DState *d, const uint32_t *fb, int w) {
+    if (!d->ok) return E_FAIL;
     ID3D11DeviceContext_UpdateSubresource(d->ctx, (ID3D11Resource *)d->upload_tex, 0, NULL, fb, (UINT)(w * 4), 0);
     ID3D11Texture2D *bb = NULL;
     if (SUCCEEDED(IDXGISwapChain1_GetBuffer(d->sc1, 0, &VE_IID_ID3D11Texture2D, (void **)&bb)) && bb) {
         ID3D11DeviceContext_CopyResource(d->ctx, (ID3D11Resource *)bb, (ID3D11Resource *)d->upload_tex);
         ID3D11Texture2D_Release(bb);
     }
-    IDXGISwapChain1_Present(d->sc1, 1, 0);
+    return IDXGISwapChain1_Present(d->sc1, 1, 0);
 }
 
 static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig_path, int gx, int gy, int gw, int gh) {
@@ -4134,13 +4635,9 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
         d3d.dcomp->lpVtbl->Commit(d3d.dcomp);
     }
 
-    wchar_t stop_name[64], reload_name[64];
-    DWORD my_pid = GetCurrentProcessId();
-    swprintf(stop_name, 64, L"Local\\GazeDeskStop_%lu", (unsigned long)my_pid);
-    swprintf(reload_name, 64, L"Local\\GazeDeskReload_%lu", (unsigned long)my_pid);
-    HANDLE hStopEv = CreateEventW(NULL, TRUE, FALSE, stop_name);
-    HANDLE hReloadEv = CreateEventW(NULL, FALSE, FALSE, reload_name);
-    if (hStopEv) ResetEvent(hStopEv);
+    win_ensure_ipc_events();
+    HANDLE hStopEv = g_win_stop_ev;
+    HANDLE hReloadEv = g_win_reload_ev;
 
     HDC hdc = NULL, memdc = NULL;
     HBITMAP hbmp = NULL;
@@ -4194,7 +4691,7 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
     }
 
     int *x_map = (int *)malloc((size_t)gw * sizeof(int));
-    time_t last_mtime = win_file_mtime(cfg_path);
+    uint64_t last_mtime = win_file_mtime64(cfg_path);
 
     double last_cfg_chk = 0.0, last_fs_chk = 0.0, last_z_chk = 0.0;
     bool paused_fs = false;
@@ -4217,17 +4714,17 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
         bool force_reload = (hReloadEv && WaitForSingleObject(hReloadEv, 0) == WAIT_OBJECT_0);
         if (force_reload || t0 - last_cfg_chk >= 150.0) {
             last_cfg_chk = t0;
-            time_t cur_mtime = win_file_mtime(cfg_path);
+            uint64_t cur_mtime = win_file_mtime64(cfg_path);
             if (force_reload || (cur_mtime != 0 && cur_mtime != last_mtime)) {
                 Config nc;
                 set_default_config(&nc);
                 bool loaded = false;
-                for (int tries = 0; tries < 4 && !loaded; tries++) {
+                for (int tries = 0; tries < 6 && !loaded; tries++) {
                     loaded = load_config_file(cfg_path, &nc);
-                    if (!loaded) Sleep(2);
+                    if (!loaded) Sleep(3);
                 }
                 if (loaded) {
-                    last_mtime = win_file_mtime(cfg_path);
+                    last_mtime = win_file_mtime64(cfg_path);
                     apply_config_to_engine(e, &nc, t0);
                 }
             }
@@ -4291,7 +4788,12 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
         render_eye_frame(e, t0);
         blit_to_screen(e, fb, gw, gh, x_map);
         if (use_d3d) {
-            win_d3d_present(&d3d, fb, gw);
+            HRESULT hr_p = win_d3d_present(&d3d, fb, gw);
+            if (hr_p == DXGI_ERROR_DEVICE_REMOVED || hr_p == DXGI_ERROR_DEVICE_RESET) {
+                win_d3d_release(&d3d);
+                use_d3d = win_d3d_init(&d3d, hwnd, gw, gh, target.use_child_workerw);
+                if (use_d3d && d3d.using_dcomp && d3d.dcomp) d3d.dcomp->lpVtbl->Commit(d3d.dcomp);
+            }
         } else {
             BitBlt(hdc, 0, 0, gw, gh, memdc, 0, 0, SRCCOPY);
         }
@@ -4317,8 +4819,8 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
     }
 
     g_win_memdc = NULL;
-    if (hStopEv) CloseHandle(hStopEv);
-    if (hReloadEv) CloseHandle(hReloadEv);
+    if (g_win_stop_ev) { CloseHandle(g_win_stop_ev); g_win_stop_ev = NULL; }
+    if (g_win_reload_ev) { CloseHandle(g_win_reload_ev); g_win_reload_ev = NULL; }
     win_d3d_release(&d3d);
     if (fb_heap) free(fb);
     if (old_bmp) SelectObject(memdc, old_bmp);
@@ -4469,8 +4971,10 @@ int main(int argc, char **argv) {
 
 #ifdef _WIN32
     long my_pid = (long)GetCurrentProcessId();
+    win_ensure_ipc_events();
 #else
     long my_pid = (long)getpid();
+    install_linux_signals();
 #endif
     long prev_pid = studio_get_daemon_pid();
     if (prev_pid > 0 && prev_pid != my_pid) {

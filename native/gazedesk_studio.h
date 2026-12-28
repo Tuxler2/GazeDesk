@@ -177,6 +177,151 @@ static void studio_toast(StudioApp *app, const char *msg, double dur_ms) {
     app->toast_until_ms = now_ms() + dur_ms;
 }
 
+typedef struct {
+    const char *badge;
+    bool has_eyes;
+    bool can_wink;
+    bool can_blink;
+    bool can_happy;
+    const char *happy_label;
+    const char *happy_desc;
+    const char *happy_trig;
+    bool can_sleep;
+    const char *sleep_label;
+    const char *sleep_desc;
+    bool can_scan;
+    bool has_personality;
+    bool has_halo;
+    bool has_orbit;
+    bool has_night_glow;
+    bool has_gaze_speed;
+} CharAnimCaps;
+
+/* Compute exact supported animations & labels for the currently selected companion */
+static CharAnimCaps studio_get_char_caps(const StudioApp *app) {
+    CharAnimCaps c;
+    memset(&c, 0, sizeof(c));
+    int cs = app->cfg.cat_style;
+
+    if (cs < 0) {
+        int ec = app->live_eng.cchar.valid ? (int)app->live_eng.cchar.eye_count : 2;
+        if (ec <= 0) {
+            c.badge = "Custom \xc2\xb7 Eyeless";
+            return c;
+        }
+        c.badge = (ec == 1) ? "Custom \xc2\xb7 1-Eye" : "Custom \xc2\xb7 2-Eye";
+        c.has_eyes = true;
+        c.can_wink = (ec >= 2);
+        c.can_blink = true;
+        c.can_happy = true;
+        c.happy_label = "Happy Smile";
+        c.happy_desc  = "Warm joyful expression";
+        c.happy_trig  = "Happy";
+        c.can_sleep = true;
+        c.sleep_label = "Cozy Sleep";
+        c.sleep_desc  = "Calm drowsy rest";
+        c.can_scan = true;
+        c.has_personality = true;
+        c.has_halo = true;
+        c.has_orbit = true;
+        c.has_night_glow = true;
+        c.has_gaze_speed = true;
+        return c;
+    }
+
+    if (cs < 15) {
+        /* Creatures (0..4 Felines, 5..14 Diverse Wild & Mythic Beasts) */
+        bool is_cat = (cs <= 4);
+        bool fierce = (cs == 7 || cs == 10); /* Dragon, Bat */
+        c.badge = is_cat ? "Creatures \xc2\xb7 Feline"
+                         : (fierce ? "Creatures \xc2\xb7 Fierce" : "Creatures \xc2\xb7 Companion");
+        c.has_eyes = true;
+        c.can_wink = true;
+        c.can_blink = true;
+        c.can_happy = !fierce;
+        c.happy_label = is_cat ? "Happy Purr" : "Happy Smile";
+        c.happy_desc  = is_cat ? "Always smiling & warm" : "Cheerful warm expression";
+        c.happy_trig  = is_cat ? "Purr" : "Happy";
+        c.can_sleep = true;
+        c.sleep_label = fierce ? "Slumber" : "Cozy Sleep";
+        c.sleep_desc  = is_cat ? "Drowsy snooze & purr" : "Calm low-lidded rest";
+        c.can_scan = true;
+        c.has_personality = true;
+        c.has_halo = true;
+        c.has_orbit = true;
+        c.has_night_glow = true;
+        c.has_gaze_speed = true;
+        return c;
+    }
+
+    if (cs < 30) {
+        /* Mecha (15..29): organic eye orbit/night glow do NOT apply to LED/cyber optics */
+        int ms = cs - 15;
+        bool screen_bot = (ms == 0 || ms == 1 || ms == 6 || ms == 9); /* CRT, DJ, Byte, Arcade */
+        bool twin_optic = (ms == 0 || ms == 1 || ms == 3 || ms == 4 || ms == 6 || ms == 7 || ms == 9 || ms == 13);
+        c.badge = screen_bot ? "Mecha \xc2\xb7 Screen Bot"
+                : (twin_optic ? "Mecha \xc2\xb7 Twin Optic"
+                : (ms == 10 ? "Mecha \xc2\xb7 Tri-Optic"
+                : (ms == 11 ? "Mecha \xc2\xb7 Speaker Rig" : "Mecha \xc2\xb7 Single Core")));
+        c.has_eyes = true;
+        c.can_wink = twin_optic;
+        c.can_blink = true;
+        c.can_happy = screen_bot;
+        c.happy_label = "Happy ^ ^";
+        c.happy_desc  = "Joyful ^ ^ LED eyes";
+        c.happy_trig  = "^ ^ Joy";
+        c.can_sleep = true;
+        c.sleep_label = "Standby";
+        c.sleep_desc  = "Low-power dimmed optics";
+        c.can_scan = true;
+        c.has_personality = true;
+        c.has_halo = true;
+        c.has_orbit = false;
+        c.has_night_glow = false;
+        c.has_gaze_speed = true;
+        return c;
+    }
+
+    /* Cosmic (30..44) */
+    int ks = cs - 30;
+    bool single_eye = (ks == 3 || ks == 5); /* Crescent Moon, Ophanim Seraph */
+    bool friendly_cosmic = (ks == 0 || ks == 2 || ks == 6 || ks == 7 || ks == 12 || ks == 13);
+    c.badge = single_eye ? "Cosmic \xc2\xb7 Single Eye"
+                         : (friendly_cosmic ? "Cosmic \xc2\xb7 Astral" : "Cosmic \xc2\xb7 Arcane");
+    c.has_eyes = true;
+    c.can_wink = !single_eye;
+    c.can_blink = true;
+    c.can_happy = friendly_cosmic;
+    c.happy_label = "Radiant Joy";
+    c.happy_desc  = "Warm astral smiling glow";
+    c.happy_trig  = "Joy";
+    c.can_sleep = true;
+    c.sleep_label = "Dormant";
+    c.sleep_desc  = "Quiet celestial slumber";
+    c.can_scan = true;
+    c.has_personality = true;
+    c.has_halo = true;
+    c.has_orbit = true;
+    c.has_night_glow = true;
+    c.has_gaze_speed = true;
+    return c;
+}
+
+static bool studio_idle_anim_supported(const CharAnimCaps *caps, int id) {
+    if (id == 0 || id == 1 || id == 2) return true; /* Breathing, Floating, Vibe Bounce */
+    if (id == 3) return caps->can_sleep;
+    if (id == 4) return caps->can_scan;
+    if (id == 5) return caps->can_happy;
+    return false;
+}
+
+static void studio_sanitize_char_anim(StudioApp *app) {
+    CharAnimCaps caps = studio_get_char_caps(app);
+    if (!studio_idle_anim_supported(&caps, app->cfg.idle_anim)) {
+        app->cfg.idle_anim = 0;
+    }
+}
+
 static void studio_mark_dirty(StudioApp *app, bool immediate) {
     double t = now_ms();
     apply_config_to_engine(&app->live_eng, &app->cfg, t);
@@ -191,8 +336,13 @@ static void studio_commit_to_desktop(StudioApp *app) {
     if (!studio_save_config(&app->cfg)) return;
 
     long pid = studio_get_daemon_pid();
+    if (pid <= 0 && app->wp_pid > 0 && studio_pid_alive(app->wp_pid)) {
+        /* Daemon is still alive even if daemon.json was transiently busy/missing: recover & reload in-place! */
+        pid = app->wp_pid;
+        studio_write_daemon_state(pid);
+    }
     if (pid > 0) {
-        studio_reload_wallpaper();
+        studio_reload_wallpaper_pid(pid);
         app->wp_running = true;
         app->wp_pid = pid;
     } else if (!app->user_disabled_wp) {
@@ -496,7 +646,7 @@ static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, 
     int aw = ui_text_w(UI_FONT_XS, auto_lbl) + 28;
     ui_round_rect(u, ax, top_y, aw, 26, 7.0f, UCOL_BG_CHROME, 255, UCOL_LINE_SOFT, 255);
     ui_circle(u, (float)(ax + 12), (float)(top_y + 13), 3.2f,
-              (app->auto_apply && app->wp_running) ? UCOL_ACCENT : UCOL_TEXT_DIM, 255, 0, 0, 0);
+              (app->auto_apply && app->wp_running) ? ui_col_accent(u) : UCOL_TEXT_DIM, 255, 0, 0, 0);
     ui_text(u, UI_FONT_XS, ax + 21, top_y + 6, auto_lbl, app->wp_running ? UCOL_TEXT_SUB : UCOL_TEXT_DIM, 255);
 
     if (app->cfg.music_reactive && g_audio_vibe.bpm > 35.0f) {
@@ -682,26 +832,32 @@ static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, 
         if (ui_btn(u, 197, ux + 206, uy + uh - 46, 106, 32, "Later", UI_BTN_SECONDARY, false)) app->upd_popup_dismissed = true;
     }
 
-    /* Bottom Floating Dock */
-    int dock_w = 408, dock_h = 44;
+    /* Bottom Floating Dock (strictly tailored to active character's supported actions!) */
+    CharAnimCaps dock_caps = studio_get_char_caps(app);
+    const char *d1_lbl = dock_caps.can_happy ? dock_caps.happy_trig : "Bounce";
+    const char *d1_cmd = dock_caps.can_happy ? "purr" : "bounce";
+    const char *d3_lbl = dock_caps.can_wink ? "Wink" : (dock_caps.can_blink ? "Blink" : "Ripple");
+    const char *d3_cmd = dock_caps.can_wink ? "wink" : (dock_caps.can_blink ? "blink" : "ripple");
+
+    int dock_w = 416, dock_h = 44;
     int dx = sx + (sw - dock_w) / 2;
     int dy = sy + sh - dock_h - 14;
     ui_round_rect(u, dx, dy, dock_w, dock_h, 12.0f, UCOL_BG_CHROME, 255, UCOL_LINE, 255);
 
-    if (ui_btn(u, 200, dx + 6, dy + 6, 76, 32, "Purr", UI_BTN_GHOST, false)) {
-        trigger_action(&app->live_eng, "purr", t);
-        if (app->wp_running) studio_send_trigger("purr");
+    if (ui_btn(u, 200, dx + 6, dy + 6, 80, 32, d1_lbl, UI_BTN_GHOST, false)) {
+        trigger_action(&app->live_eng, d1_cmd, t);
+        if (app->wp_running) studio_send_trigger(d1_cmd);
     }
-    if (ui_btn(u, 201, dx + 86, dy + 6, 72, 32, "Beat", UI_BTN_GHOST, false)) {
+    if (ui_btn(u, 201, dx + 90, dy + 6, 72, 32, "Beat", UI_BTN_GHOST, false)) {
         trigger_action(&app->live_eng, "beat", t);
         if (app->wp_running) studio_send_trigger("beat");
     }
-    if (ui_btn(u, 202, dx + 162, dy + 6, 72, 32, "Wink", UI_BTN_GHOST, false)) {
-        trigger_action(&app->live_eng, "wink", t);
-        if (app->wp_running) studio_send_trigger("wink");
+    if (ui_btn(u, 202, dx + 166, dy + 6, 76, 32, d3_lbl, UI_BTN_GHOST, false)) {
+        trigger_action(&app->live_eng, d3_cmd, t);
+        if (app->wp_running) studio_send_trigger(d3_cmd);
     }
-    ui_fill_rect(u, dx + 242, dy + 12, 1, 20, UCOL_LINE, 255);
-    if (ui_btn(u, 203, dx + 252, dy + 6, 150, 32, app->move_mode ? "Done Moving (M)" : "Move & Size (M)",
+    ui_fill_rect(u, dx + 248, dy + 12, 1, 20, UCOL_LINE, 255);
+    if (ui_btn(u, 203, dx + 258, dy + 6, 152, 32, app->move_mode ? "Done Moving (M)" : "Move & Size (M)",
                UI_BTN_ACCENT_OUTLINE, app->move_mode)) {
         app->move_mode = !app->move_mode;
     }
@@ -858,10 +1014,13 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
                     if (is_custom) {
                         app->cfg.cat_style = -1;
                         snprintf(app->cfg.custom_char_id, sizeof(app->cfg.custom_char_id), "%s", app->custom_chars[slot - NUM_CAT_STYLES].id);
+                        apply_config_to_engine(&app->live_eng, &app->cfg, t);
+                        engine_sync_custom_char(&app->live_eng);
                     } else {
                         app->cfg.cat_style = slot;
                         app->cfg.custom_char_id[0] = '\0';
                     }
+                    studio_sanitize_char_anim(app);
                     studio_mark_dirty(app, true);
                 }
 
@@ -965,10 +1124,19 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
         if (ui_slider(u, 573, ix, iy, iw, &app->cfg.hue_rotate, -180.0f, 180.0f)) studio_mark_dirty(app, false);
         iy += 32;
 
-        int bw = (iw - 12) / 3;
-        if (ui_btn(u, 580, ix, iy, bw, 28, "Sparkles", UI_BTN_ACCENT_OUTLINE, app->cfg.sparkles)) { app->cfg.sparkles = !app->cfg.sparkles; studio_mark_dirty(app, true); }
-        if (ui_btn(u, 581, ix + bw + 6, iy, bw, 28, "Halo", UI_BTN_ACCENT_OUTLINE, app->cfg.halo)) { app->cfg.halo = !app->cfg.halo; studio_mark_dirty(app, true); }
-        if (ui_btn(u, 582, ix + (bw + 6) * 2, iy, bw, 28, "Night", UI_BTN_ACCENT_OUTLINE, app->cfg.night)) { app->cfg.night = !app->cfg.night; studio_mark_dirty(app, true); }
+        CharAnimCaps lcaps = studio_get_char_caps(app);
+        int chip_n = 1 + (lcaps.has_halo ? 1 : 0) + (lcaps.has_night_glow ? 1 : 0);
+        int bw = (iw - (chip_n - 1) * 6) / chip_n;
+        int cx_c = ix;
+        if (ui_btn(u, 580, cx_c, iy, bw, 28, "Sparkles", UI_BTN_ACCENT_OUTLINE, app->cfg.sparkles)) { app->cfg.sparkles = !app->cfg.sparkles; studio_mark_dirty(app, true); }
+        cx_c += bw + 6;
+        if (lcaps.has_halo) {
+            if (ui_btn(u, 581, cx_c, iy, bw, 28, "Halo", UI_BTN_ACCENT_OUTLINE, app->cfg.halo)) { app->cfg.halo = !app->cfg.halo; studio_mark_dirty(app, true); }
+            cx_c += bw + 6;
+        }
+        if (lcaps.has_night_glow) {
+            if (ui_btn(u, 582, cx_c, iy, bw, 28, "Night", UI_BTN_ACCENT_OUTLINE, app->cfg.night)) { app->cfg.night = !app->cfg.night; studio_mark_dirty(app, true); }
+        }
         cy += 264;
     }
 
@@ -1104,90 +1272,145 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
         }
         cy += 176;
     } else {
-        /* ==================== SECTION 2: STANDING ANIMATIONS & LIVING LIFE ==================== */
+        /* ==================== SECTION 2: CHARACTER-FILTERED STANDING ANIMATIONS ==================== */
+        CharAnimCaps caps = studio_get_char_caps(app);
+        if (!studio_idle_anim_supported(&caps, app->cfg.idle_anim)) {
+            app->cfg.idle_anim = 0;
+            studio_mark_dirty(app, true);
+        }
+
+        /* Context badge showing which character's capabilities are active */
+        ui_round_rect(u, x, cy, w, 34, 9.0f, UCOL_BG_SURF, 255, ui_col_accent_line(u), 255);
+        ui_circle(u, (float)(x + 14), (float)(cy + 17), 4.0f, ui_col_accent(u), 255, 0, 0, 0);
+        ui_text(u, UI_FONT_XS, x + 25, cy + 10, "Showing options for:", UCOL_TEXT_SUB, 255);
+        int pre_w = ui_text_w_ctx(u, UI_FONT_XS, "Showing options for:");
+        ui_text_ellip(u, UI_FONT_SB, x + 31 + pre_w, cy + 9, w - pre_w - 40, caps.badge, ui_col_accent(u), 255);
+        cy += 44;
+
+        /* Build filtered standing animation cards strictly for this character */
+        typedef struct { int id; const char *name; const char *desc; } AnimCard;
+        AnimCard acards[6];
+        int acnt = 0;
+        acards[acnt++] = (AnimCard){ 0, "Breathing", "Natural calm breath" };
+        acards[acnt++] = (AnimCard){ 1, "Floating",  "Weightless hover" };
+        acards[acnt++] = (AnimCard){ 2, "Vibe Bounce", "Upbeat standing bob" };
+        if (caps.can_sleep) acards[acnt++] = (AnimCard){ 3, caps.sleep_label, caps.sleep_desc };
+        if (caps.can_scan)  acards[acnt++] = (AnimCard){ 4, "Alert Scan", "Curious look-around" };
+        if (caps.can_happy) acards[acnt++] = (AnimCard){ 5, caps.happy_label, caps.happy_desc };
+
         ui_text(u, UI_FONT_XS, x, cy, "DEFAULT STANDING ANIMATION", UCOL_TEXT_DIM, 255);
         cy += 18;
-        const char *inames[6] = { "Breathing", "Floating", "Vibe Bounce", "Cozy Sleep", "Alert Scan", "Happy Purr" };
-        const char *idesc[6]  = { "Natural calm breath", "Weightless hover", "Upbeat standing bob", "Drowsy snooze & purr", "Curious look-around", "Always smiling & warm" };
-        for (int i = 0; i < 6; i++) {
-            int bw = (w - 8) / 2;
-            int bx = x + (i % 2) * (bw + 8);
-            int by = cy + (i / 2) * 56;
-            bool act = (app->cfg.idle_anim == i);
-            bool hov = ui_in_rect(u, bx, by, bw, 48);
-            if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 670 + i; }
-            if (u->active_id == 670 + i && u->released && hov) {
-                app->cfg.idle_anim = i;
+        int card_h = (u->ui_size == 2) ? 56 : 50;
+        for (int k = 0; k < acnt; k++) {
+            bool span_full = (k == acnt - 1 && (acnt % 2 == 1));
+            int bw = span_full ? w : (w - 8) / 2;
+            int bx = span_full ? x : (x + (k % 2) * (bw + 8));
+            int by = cy + (k / 2) * (card_h + 8);
+            bool act = (app->cfg.idle_anim == acards[k].id);
+            bool hov = ui_in_rect(u, bx, by, bw, card_h);
+            if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 670 + acards[k].id; }
+            if (u->active_id == 670 + acards[k].id && u->released && hov) {
+                app->cfg.idle_anim = acards[k].id;
                 studio_mark_dirty(app, true);
             }
-            ui_round_rect(u, bx, by, bw, 48, 10.0f,
-                          act ? UCOL_ACCENT_BG : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
-                          act ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
-            ui_text(u, UI_FONT_SB, bx + 12, by + 9, inames[i], act ? UCOL_ACCENT : UCOL_TEXT, 255);
-            ui_text_ellip(u, UI_FONT_XS, bx + 12, by + 27, bw - 22, idesc[i], UCOL_TEXT_DIM, 255);
+            ui_round_rect(u, bx, by, bw, card_h, 10.0f,
+                          act ? ui_col_accent_bg(u) : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
+                          act ? ui_col_accent(u) : (hov ? ui_col_line_strong(u) : ui_col_line(u)), 255);
+            ui_text(u, UI_FONT_SB, bx + 12, by + 9, acards[k].name, act ? ui_col_accent(u) : UCOL_TEXT, 255);
+            ui_text_ellip(u, UI_FONT_XS, bx + 12, by + 28, bw - 22, acards[k].desc, UCOL_TEXT_DIM, 255);
         }
-        cy += 180;
+        int arows = (acnt + 1) / 2;
+        cy += arows * (card_h + 8) + 10;
 
-        /* Personality & Mood */
-        ui_text(u, UI_FONT_XS, x, cy, "PERSONALITY & TEMPERAMENT", UCOL_TEXT_DIM, 255);
-        cy += 18;
-        const char *pers[5] = { "Cozy", "Playful", "Sleepy", "Hunter", "Zen" };
-        if (ui_segmented(u, 640, x, cy, w, 32, pers, 5, &app->cfg.personality)) studio_mark_dirty(app, true);
-        cy += 46;
+        /* Personality & Mood (only for characters with eyes/temperament) */
+        if (caps.has_personality) {
+            ui_text(u, UI_FONT_XS, x, cy, "PERSONALITY & TEMPERAMENT", UCOL_TEXT_DIM, 255);
+            cy += 18;
+            const char *pers[5] = { "Cozy", "Playful", "Sleepy", "Hunter", "Zen" };
+            if (ui_segmented(u, 640, x, cy, w, 34, pers, 5, &app->cfg.personality)) studio_mark_dirty(app, true);
+            cy += 48;
+        }
 
-        /* Living Habits & Ambient Auras */
+        /* Living Habits & Character-Supported Auras (dynamically sized, zero unsupported toggles!) */
         ui_text(u, UI_FONT_XS, x, cy, "LIVING HABITS & AURAS", UCOL_TEXT_DIM, 255);
         cy += 18;
-        ui_round_rect(u, x, cy, w, 198, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
-        ui_text(u, UI_FONT_SM, ix, cy + 14, "Spontaneous Idle Quirks", UCOL_TEXT, 255);
-        if (ui_toggle(u, 651, x + w - 52, cy + 11, &app->cfg.idle_life)) studio_mark_dirty(app, true);
+        int row_count = 1 + (caps.has_halo ? 1 : 0) + (caps.has_orbit ? 1 : 0) + (caps.has_night_glow ? 1 : 0);
+        int hab_h = 18 + row_count * 32 + (caps.has_gaze_speed ? 62 : 4);
+        ui_round_rect(u, x, cy, w, hab_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        int hy = cy + 12;
 
-        ui_text(u, UI_FONT_SM, ix, cy + 44, "Ambient Halo Ring", UCOL_TEXT, 255);
-        if (ui_toggle(u, 653, x + w - 52, cy + 41, &app->cfg.halo)) studio_mark_dirty(app, true);
+        ui_text(u, UI_FONT_SM, ix, hy + 3, "Spontaneous Idle Quirks", UCOL_TEXT, 255);
+        if (ui_toggle(u, 651, x + w - 54, hy, &app->cfg.idle_life)) studio_mark_dirty(app, true);
+        hy += 32;
 
-        ui_text(u, UI_FONT_SM, ix, cy + 74, "Orbiting Firefly Orb", UCOL_TEXT, 255);
-        if (ui_toggle(u, 654, x + w - 52, cy + 71, &app->cfg.orbit)) studio_mark_dirty(app, true);
+        if (caps.has_halo) {
+            ui_text(u, UI_FONT_SM, ix, hy + 3, "Ambient Halo Ring", UCOL_TEXT, 255);
+            if (ui_toggle(u, 653, x + w - 54, hy, &app->cfg.halo)) studio_mark_dirty(app, true);
+            hy += 32;
+        }
+        if (caps.has_orbit) {
+            ui_text(u, UI_FONT_SM, ix, hy + 3, "Orbiting Firefly Orb", UCOL_TEXT, 255);
+            if (ui_toggle(u, 654, x + w - 54, hy, &app->cfg.orbit)) studio_mark_dirty(app, true);
+            hy += 32;
+        }
+        if (caps.has_night_glow) {
+            ui_text(u, UI_FONT_SM, ix, hy + 3, "Night Glow Eyes", UCOL_TEXT, 255);
+            if (ui_toggle(u, 655, x + w - 54, hy, &app->cfg.night)) studio_mark_dirty(app, true);
+            hy += 32;
+        }
+        if (caps.has_gaze_speed) {
+            ui_fill_rect(u, ix, hy + 2, iw, 1, UCOL_LINE_SOFT, 255);
+            hy += 14;
+            ui_text(u, UI_FONT_XS, ix, hy, "Gaze Follow Speed", UCOL_TEXT_SUB, 255);
+            snprintf(ib, sizeof(ib), "%.2fx", (double)app->cfg.gaze_sensitivity);
+            ui_text(u, UI_FONT_MONO, x + w - 54, hy, ib, UCOL_TEXT, 255);
+            if (ui_slider(u, 652, ix, hy + 18, iw, &app->cfg.gaze_sensitivity, 0.2f, 2.2f)) studio_mark_dirty(app, false);
+        }
+        cy += hab_h + 14;
 
-        ui_text(u, UI_FONT_SM, ix, cy + 104, "Night Glow Eyes", UCOL_TEXT, 255);
-        if (ui_toggle(u, 655, x + w - 52, cy + 101, &app->cfg.night)) studio_mark_dirty(app, true);
-
-        ui_fill_rect(u, ix, cy + 134, iw, 1, UCOL_LINE_SOFT, 255);
-        ui_text(u, UI_FONT_XS, ix, cy + 146, "Gaze Follow Speed", UCOL_TEXT_SUB, 255);
-        snprintf(ib, sizeof(ib), "%.2fx", (double)app->cfg.gaze_sensitivity);
-        ui_text(u, UI_FONT_MONO, x + w - 54, cy + 146, ib, UCOL_TEXT, 255);
-        if (ui_slider(u, 652, ix, cy + 164, iw, &app->cfg.gaze_sensitivity, 0.2f, 2.2f)) studio_mark_dirty(app, false);
-        cy += 212;
-
-        /* Periodic Autonomous Animations */
+        /* Periodic Autonomous Animations (supported by all companions) */
         ui_text(u, UI_FONT_XS, x, cy, "PERIODIC AUTO-ANIMATIONS", UCOL_TEXT_DIM, 255);
         cy += 18;
-        ui_round_rect(u, x, cy, w, 114, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        ui_round_rect(u, x, cy, w, 120, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
         const char *rlbl[4] = { "Off", "10s", "25s", "60s" };
         const int rvals[4]  = { 0, 10, 25, 60 };
         int ri = 0; for (int i = 0; i < 4; i++) if (app->cfg.ripple_sec == rvals[i]) ri = i;
         ui_text(u, UI_FONT_XS, ix, cy + 12, "Auto Ripple Pulse", UCOL_TEXT_SUB, 255);
-        if (ui_segmented(u, 680, ix, cy + 28, iw, 26, rlbl, 4, &ri)) { app->cfg.ripple_sec = rvals[ri]; studio_mark_dirty(app, true); }
+        if (ui_segmented(u, 680, ix, cy + 28, iw, 28, rlbl, 4, &ri)) { app->cfg.ripple_sec = rvals[ri]; studio_mark_dirty(app, true); }
 
         const char *blbl[4] = { "Off", "15s", "30s", "60s" };
         const int bvals[4]  = { 0, 15, 30, 60 };
         int bi = 0; for (int i = 0; i < 4; i++) if (app->cfg.beam_sec == bvals[i]) bi = i;
-        ui_text(u, UI_FONT_XS, ix, cy + 62, "Auto Light Sweep", UCOL_TEXT_SUB, 255);
-        if (ui_segmented(u, 685, ix, cy + 78, iw, 26, blbl, 4, &bi)) { app->cfg.beam_sec = bvals[bi]; studio_mark_dirty(app, true); }
-        cy += 128;
+        ui_text(u, UI_FONT_XS, ix, cy + 64, "Auto Light Sweep", UCOL_TEXT_SUB, 255);
+        if (ui_segmented(u, 685, ix, cy + 80, iw, 28, blbl, 4, &bi)) { app->cfg.beam_sec = bvals[bi]; studio_mark_dirty(app, true); }
+        cy += 134;
 
-        /* Instant Animation Triggers */
+        /* Character-Filtered Instant Animation Triggers */
         ui_text(u, UI_FONT_XS, x, cy, "TRIGGER ANIMATION NOW", UCOL_TEXT_DIM, 255);
         cy += 18;
-        const char *tr_lbl[6] = { "Purr", "Wink", "Bounce", "Ripple", "Sweep", "Blink" };
-        const char *tr_cmd[6] = { "purr", "wink", "beat", "ripple", "beam", "blink" };
-        int bw3 = (w - 12) / 3;
-        for (int i = 0; i < 6; i++) {
-            if (ui_btn(u, 690 + i, x + (i % 3) * (bw3 + 6), cy + (i / 3) * 36, bw3, 30, tr_lbl[i], UI_BTN_SECONDARY, false)) {
-                trigger_action(&app->live_eng, tr_cmd[i], t);
-                if (app->wp_running) studio_send_trigger(tr_cmd[i]);
+        typedef struct { const char *lbl; const char *cmd; int uid; } TrigItem;
+        TrigItem trigs[6];
+        int tcnt = 0;
+        if (caps.can_happy) trigs[tcnt++] = (TrigItem){ caps.happy_trig, "purr", 0 };
+        if (caps.can_wink)  trigs[tcnt++] = (TrigItem){ "Wink", "wink", 1 };
+        trigs[tcnt++] = (TrigItem){ "Bounce", "bounce", 2 };
+        trigs[tcnt++] = (TrigItem){ "Ripple", "ripple", 3 };
+        trigs[tcnt++] = (TrigItem){ "Sweep",  "beam",   4 };
+        if (caps.can_blink) trigs[tcnt++] = (TrigItem){ "Blink", "blink", 5 };
+
+        int tcols = (tcnt <= 4) ? 2 : 3;
+        int tbtn_h = (u->ui_size == 2) ? 38 : 34;
+        int tbw = (w - (tcols - 1) * 6) / tcols;
+        for (int k = 0; k < tcnt; k++) {
+            int gx = x + (k % tcols) * (tbw + 6);
+            int gy = cy + (k / tcols) * (tbtn_h + 8);
+            if (ui_btn(u, 690 + trigs[k].uid, gx, gy, tbw, tbtn_h, trigs[k].lbl, UI_BTN_SECONDARY, false)) {
+                trigger_action(&app->live_eng, trigs[k].cmd, t);
+                if (app->wp_running) studio_send_trigger(trigs[k].cmd);
             }
         }
-        cy += 78;
+        int trows = (tcnt + tcols - 1) / tcols;
+        cy += trows * (tbtn_h + 8) + 8;
     }
     return cy - y + 12;
 }
@@ -1217,10 +1440,10 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
             studio_mark_dirty(app, true);
         }
         ui_round_rect(u, bx, by, cw, ch, 10.0f,
-                      act ? UCOL_ACCENT_BG : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
-                      act ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
+                      act ? ui_col_accent_bg(u) : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
+                      act ? ui_col_accent(u) : (hov ? ui_col_line_strong(u) : ui_col_line(u)), 255);
         ui_blit_rounded(u, bx + 5, by + 5, cw - 10, 44, 6.0f, app->scene_thumbs[i], 96, 52);
-        ui_text_center(u, act ? UI_FONT_SB : UI_FONT_XS, bx, by + 51, cw, 20, snames[i], act ? UCOL_ACCENT : UCOL_TEXT_SUB, 255);
+        ui_text_center(u, act ? UI_FONT_SB : UI_FONT_XS, bx, by + 51, cw, 20, snames[i], act ? ui_col_accent(u) : UCOL_TEXT_SUB, 255);
     }
     cy += ch * 2 + gap + 14;
 
@@ -1238,9 +1461,53 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
                 app->scene_thumbs_ready = false; studio_mark_dirty(app, true);
             }
         }
-        ui_circle(u, sx, sy, sel ? 10.0f : 8.5f, c, 255, sel ? UCOL_ACCENT : UCOL_LINE_STRONG, 255, sel ? 2.0f : 1.2f);
+        ui_circle(u, sx, sy, sel ? 10.0f : 8.5f, c, 255, sel ? ui_col_accent(u) : ui_col_line_strong(u), 255, sel ? 2.0f : 1.2f);
     }
-    cy += 34;
+    cy += 38;
+
+    /* Living Full-Screen Ambient Particles */
+    ui_text(u, UI_FONT_XS, x, cy, "LIVING AMBIENT PARTICLES", UCOL_TEXT_DIM, 255);
+    cy += 18;
+    int pcard_h = (app->cfg.ambient_particles != 6) ? 168 : 106;
+    ui_round_rect(u, x, cy, w, pcard_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+    int pix = x + 12, piw = w - 24, piy = cy + 12;
+    const char *pnames_r1[4] = { "Auto", "Fireflies", "Stardust", "Matrix" };
+    const char *pnames_r2[3] = { "Embers", "Petals", "Off" };
+    int pbw1 = (piw - 18) / 4;
+    for (int i = 0; i < 4; i++) {
+        bool act = (app->cfg.ambient_particles == i);
+        if (ui_btn(u, 760 + i, pix + i * (pbw1 + 6), piy, pbw1, 32, pnames_r1[i],
+                   UI_BTN_ACCENT_OUTLINE, act)) {
+            app->cfg.ambient_particles = i;
+            studio_mark_dirty(app, true);
+        }
+    }
+    piy += 38;
+    int pbw2 = (piw - 12) / 3;
+    for (int i = 0; i < 3; i++) {
+        int m = 4 + i;
+        bool act = (app->cfg.ambient_particles == m);
+        if (ui_btn(u, 764 + i, pix + i * (pbw2 + 6), piy, pbw2, 32, pnames_r2[i],
+                   UI_BTN_ACCENT_OUTLINE, act)) {
+            app->cfg.ambient_particles = m;
+            studio_mark_dirty(app, true);
+        }
+    }
+    piy += 40;
+    if (app->cfg.ambient_particles != 6) {
+        char pvb[24];
+        ui_text(u, UI_FONT_XS, pix, piy, "Particle Density", UCOL_TEXT_SUB, 255);
+        snprintf(pvb, sizeof(pvb), "%d%%", (int)lrintf(app->cfg.particle_density * 100.0f));
+        ui_text(u, UI_FONT_MONO, pix + piw - 42, piy, pvb, UCOL_TEXT, 255);
+        if (ui_slider(u, 770, pix, piy + 18, piw, &app->cfg.particle_density, 0.2f, 1.5f)) {
+            studio_mark_dirty(app, false);
+        }
+        const char *auto_hint = (app->cfg.ambient_particles == 0)
+            ? "Auto: Fireflies (Creatures) \xc2\xb7 Matrix (Mecha) \xc2\xb7 Stardust (Cosmic)"
+            : "Reacts gently to mouse parallax & music beats";
+        ui_text_ellip(u, UI_FONT_XS, pix, piy + 42, piw, auto_hint, UCOL_TEXT_DIM, 255);
+    }
+    cy += pcard_h + 16;
 
     ui_text(u, UI_FONT_XS, x, cy, "CUSTOM WALLPAPER PHOTO", UCOL_TEXT_DIM, 255);
     cy += 18;
@@ -1250,10 +1517,10 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
         studio_request_image_pick(app, 1);
     }
     ui_round_rect(u, x, cy, w, 92, 12.0f, phov ? UCOL_BG_SURF_HI : UCOL_BG_SURF, 255,
-                  app->cfg.bg_image_enabled ? UCOL_ACCENT_LINE : (phov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
-    ui_circle(u, (float)(x + w / 2), (float)(cy + 28), 15.0f, UCOL_BG_SURF_ACT, 255, UCOL_LINE_STRONG, 255, 1.0f);
+                  app->cfg.bg_image_enabled ? ui_col_accent_line(u) : (phov ? ui_col_line_strong(u) : ui_col_line(u)), 255);
+    ui_circle(u, (float)(x + w / 2), (float)(cy + 28), 15.0f, UCOL_BG_SURF_ACT, 255, ui_col_line_strong(u), 255, 1.0f);
     ui_draw_icon(u, UI_ICON_UPLOAD, (float)(x + w / 2), (float)(cy + 28), 14.0f,
-                 app->cfg.bg_image_enabled ? UCOL_ACCENT : UCOL_TEXT, 255);
+                 app->cfg.bg_image_enabled ? ui_col_accent(u) : UCOL_TEXT, 255);
     ui_text_center(u, UI_FONT_SB, x, cy + 48, w, 18,
                    app->cfg.bg_image_enabled ? "Photo active \xc2\xb7 Click to replace" : "Click to choose or drop a photo",
                    UCOL_TEXT, 255);
@@ -1579,8 +1846,13 @@ static void studio_render_frame(UiCtx *u, StudioApp *app, double t) {
 
     if (t - app->last_status_poll_ms >= 1200.0) {
         app->last_status_poll_ms = t;
-        app->wp_pid = studio_get_daemon_pid();
-        app->wp_running = (app->wp_pid > 0);
+        long dpid = studio_get_daemon_pid();
+        if (dpid <= 0 && app->wp_pid > 0 && studio_pid_alive(app->wp_pid)) {
+            dpid = app->wp_pid;
+            studio_write_daemon_state(dpid);
+        }
+        app->wp_pid = dpid;
+        app->wp_running = (dpid > 0);
     }
     studio_flush_auto_apply(app, t);
 
@@ -1672,22 +1944,53 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
     memset(&u, 0, sizeof(u));
     u.mx = 480; u.my = 410;
 
+    /* Use clean reproducible default visual config for QA & README showcase shots */
+    set_default_config(&app->cfg);
+    app->cfg.bg_preset = 1;
+    app->cfg.ambient_particles = 0;
+    app->cfg.particle_density = 1.0f;
+    app->cfg.ui_accent = 0;
+    app->wp_running = true;
+
     for (int i = 0; i < NUM_CAT_STYLES; i++) studio_bake_one_thumb(app, i);
     studio_bake_scene_thumbs(app);
 
-    const char *names[6] = { "gallery_all", "gallery_mecha", "gallery_cosmic", "settings_ui", "forge_build", "forge_cosmic" };
+    const char *names[6] = { "particles_creatures", "particles_mecha", "particles_cosmic", "anim_feline", "anim_mecha_core", "backdrop_particles" };
     for (int k = 0; k < 6; k++) {
-        app->forge.open = (k >= 4);
+        app->forge.open = false;
         app->move_mode = false;
         app->scroll_y[0] = 0.0f;
-        app->scroll_y[3] = 0.0f;
-        if (k == 0) { app->tab = 0; app->char_filter = 0; app->cfg.cat_style = 14; app->cfg.variant = 7; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
-        else if (k == 1) { app->tab = 0; app->char_filter = 2; app->cfg.cat_style = 26; app->cfg.variant = 2; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
-        else if (k == 2) { app->tab = 0; app->char_filter = 3; app->cfg.cat_style = 32; app->cfg.variant = 5; apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0); }
-        else if (k == 3) { app->tab = 3; app->scroll_y[3] = 90.0f; }
-        else if (k == 4) { forge_apply_preset(&app->forge, 10); app->forge.mode = 0; app->forge.build_tab = 0; app->forge.dirty = true; }
-        else if (k == 5) { forge_apply_preset(&app->forge, 13); app->forge.mode = 0; app->forge.build_tab = 1; app->forge.dirty = true; }
-        for (int f = 0; f < 4; f++) {
+        app->scroll_y[1] = 0.0f;
+        app->scroll_y[2] = 0.0f;
+        app->cfg.bg_image_enabled = false;
+        app->cfg.ambient_particles = 0;
+        app->cfg.particle_density = 1.0f;
+        if (k == 0) {
+            app->tab = 0; app->char_filter = 1; app->cfg.cat_style = 0; app->cfg.variant = 10;
+            app->cfg.bg_preset = 1;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+        } else if (k == 1) {
+            app->tab = 0; app->char_filter = 2; app->cfg.cat_style = 17; app->cfg.variant = 2;
+            app->cfg.bg_preset = 3;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+        } else if (k == 2) {
+            app->tab = 0; app->char_filter = 3; app->cfg.cat_style = 32; app->cfg.variant = 5;
+            app->cfg.bg_preset = 2;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+        } else if (k == 3) {
+            app->tab = 1; app->behavior_sub = 1; app->cfg.cat_style = 0; app->cfg.variant = 10;
+            app->cfg.bg_preset = 1; app->scroll_y[1] = 170.0f;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+        } else if (k == 4) {
+            app->tab = 1; app->behavior_sub = 1; app->cfg.cat_style = 17; app->cfg.variant = 2;
+            app->cfg.bg_preset = 1; app->scroll_y[1] = 110.0f;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+        } else if (k == 5) {
+            app->tab = 2; app->cfg.cat_style = 36; app->cfg.variant = 6;
+            app->cfg.ambient_particles = 4; app->cfg.bg_preset = 5;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+        }
+        for (int f = 0; f < 6; f++) {
             ui_begin(&u, fb, w, h);
             u.now_ms = 5000.0 + f * 16.0;
             studio_render_frame(&u, app, u.now_ms);

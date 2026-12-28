@@ -5,6 +5,8 @@
   "eye": "cat",
   "background": "#06070b",
   "bg_preset": "vignette",
+  "ambient_particles": "auto",
+  "particle_density": 0.90,
   "bg_image_enabled": false,
   "bg_image_blend": "overlay",
   "bg_image_fit": "cover",

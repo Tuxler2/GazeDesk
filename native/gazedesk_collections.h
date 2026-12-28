@@ -694,7 +694,7 @@ static void render_mecha_frame(Engine *e, double t, int style) {
                                 float cross = (style == 12) ? (expf(-fabsf(gx) * 85.0f) + expf(-fabsf(gy) * 85.0f)) * 0.55f : 0.0f;
                                 float blades = 0.5f + 0.5f * sinf(ia * 6.0f + (float)(t * 0.0018));
                                 float ol = clamp01(0.32f * smoothf((open_r - ir) / 0.016f) * (0.7f + 0.3f * blades)
-                                                 + r_out * 0.88f + r_in * 0.82f + cross + smoothf((0.038f - ir) / 0.010f) * 0.96f);
+                                                 + r_out * (0.88f + halo_pulse * 0.65f) + r_in * 0.82f + cross + smoothf((0.038f - ir) / 0.010f) * 0.96f);
                                 float cl = expf(-((gx + 0.036f)*(gx + 0.036f) + (gy + 0.036f)*(gy + 0.036f)) * 1200.0f);
                                 ol = clamp01(ol + cl * 0.95f);
                                 if (ol > l) { l = ol; h = cl > 0.3f ? 0.04f : 0.12f; if (use_regions) region = 1; }
@@ -711,7 +711,7 @@ static void render_mecha_frame(Engine *e, double t, int style) {
                             float trail = (style == 5) ? 0.45f * expf(-powf((iy - beam_y) / 0.024f, 2.0f)) * expf(-powf((ix - beam_x * 0.6f) / 0.18f, 2.0f))
                                                        : 0.55f * expf(-powf((iy - beam_y) / 0.026f, 2.0f)) * (1.0f - smoothf((fabsf(ix) - 0.26f) / 0.04f));
                             float sweep_glint = (style == 8) ? 0.65f * expf(-powf((ix - sinf((float)(t * 0.0025)) * 0.22f) / 0.045f, 2.0f)) * smoothf((0.06f - fabsf(iy - beam_y)) / 0.04f) : 0.0f;
-                            float ol = clamp01((core + trail + sweep_glint) * (1.0f - shut * 0.85f) * (0.85f + 0.35f * beat_glow));
+                            float ol = clamp01((core + trail + sweep_glint) * (1.0f - shut * 0.85f) * (0.85f + 0.35f * beat_glow + halo_pulse * 0.55f));
                             if (ol > l) { l = ol; h = core > 0.5f ? 0.05f : 0.14f; if (use_regions) region = 1; }
                         } else if (style == 10) {
                             /* TRI-OPTIC 3-LENS NIGHT VISION CLUSTER (dark goggle bezels + blazing lenses!) */
@@ -727,7 +727,7 @@ static void render_mecha_frame(Engine *e, double t, int style) {
                                     float cov = smoothf((0.052f * (1.0f - shut * 0.85f) - rr) / 0.010f);
                                     float ring = expf(-powf((gr - 0.058f) / 0.008f, 2.0f));
                                     float cl = expf(-((gx + 0.016f)*(gx + 0.016f) + (gy + 0.016f)*(gy + 0.016f)) * 4200.0f);
-                                    float ol = clamp01(cov * 0.88f + ring * 0.92f + cl);
+                                    float ol = clamp01(cov * 0.88f + ring * (0.92f + halo_pulse * 0.55f) + cl);
                                     if (ol > l) { l = ol; h = 0.08f; if (use_regions) region = 1; }
                                 }
                             }
@@ -742,7 +742,7 @@ static void render_mecha_frame(Engine *e, double t, int style) {
                                 float mid_r = expf(-powf((rr - 0.085f * pump) / 0.011f, 2.0f));
                                 float dome  = smoothf((0.048f * pump * (1.0f - shut * 0.75f) - rr) / 0.010f);
                                 float cl = expf(-((gx + 0.022f)*(gx + 0.022f) + (gy + 0.022f)*(gy + 0.022f)) * 2800.0f);
-                                float ol = clamp01(outer * 0.85f + mid_r * 0.78f + dome * 0.90f + cl);
+                                float ol = clamp01(outer * (0.85f + halo_pulse * 0.60f) + mid_r * 0.78f + dome * 0.90f + cl);
                                 if (ol > l) { l = ol; h = 0.10f; if (use_regions) region = 1; }
                             }
                         } else {

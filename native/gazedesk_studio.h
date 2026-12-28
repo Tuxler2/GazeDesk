@@ -37,8 +37,31 @@ static const uint32_t STUDIO_THEME_SWATCH[NUM_EYES] = {
 
 static const int STUDIO_THEME_ORDER[NUM_EYES] = { 10, 1, 0, 2, 3, 4, 5, 6, 7, 8, 9 };
 
-static const uint32_t STUDIO_BG_SWATCHES[6] = {
-    0x06070Bu, 0x0B0E17u, 0x110B18u, 0x081310u, 0x140B0Bu, 0x0C1018u
+/* Rich dark wallpaper base tints (actual desktop RGB) + vibrant swatch preview colors so every tint is immediately readable! */
+#define STUDIO_BG_SWATCH_COUNT 8
+static const uint32_t STUDIO_BG_SWATCHES[STUDIO_BG_SWATCH_COUNT] = {
+    0x06070Bu, /* Obsidian */
+    0x0E1B36u, /* Midnight Blue */
+    0x1F1238u, /* Royal Violet */
+    0x0B261Fu, /* Deep Emerald */
+    0x2E111Au, /* Crimson Wine */
+    0x2B1D0Eu, /* Warm Amber */
+    0x0C2630u, /* Ocean Teal */
+    0x1D2432u  /* Cool Slate */
+};
+static const uint32_t STUDIO_BG_SWATCH_VIS[STUDIO_BG_SWATCH_COUNT] = {
+    0x181C28u, /* Obsidian */
+    0x2563EBu, /* Midnight Blue */
+    0x8B5CF6u, /* Royal Violet */
+    0x10B981u, /* Deep Emerald */
+    0xE11D48u, /* Crimson Wine */
+    0xD97706u, /* Warm Amber */
+    0x06B6D4u, /* Ocean Teal */
+    0x64748Bu  /* Cool Slate */
+};
+static const char *STUDIO_BG_SWATCH_NAMES[STUDIO_BG_SWATCH_COUNT] = {
+    "Obsidian", "Midnight Blue", "Royal Violet", "Deep Emerald",
+    "Crimson Wine", "Warm Amber", "Ocean Teal", "Cool Slate"
 };
 
 typedef struct {
@@ -1447,13 +1470,30 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
     }
     cy += ch * 2 + gap + 14;
 
-    ui_text(u, UI_FONT_XS, x, cy + 4, "BASE TINT", UCOL_TEXT_DIM, 255);
-    for (int i = 0; i < 6; i++) {
+    /* Clearly colored, easy-to-pick Base Tint swatches with active tint name */
+    const char *tint_name = "Custom";
+    for (int i = 0; i < STUDIO_BG_SWATCH_COUNT; i++) {
         uint32_t c = STUDIO_BG_SWATCHES[i];
+        if (app->cfg.bg_r == ((c >> 16) & 255) && app->cfg.bg_g == ((c >> 8) & 255) && app->cfg.bg_b == (c & 255)) {
+            tint_name = STUDIO_BG_SWATCH_NAMES[i];
+            break;
+        }
+    }
+    char tint_hdr[64];
+    snprintf(tint_hdr, sizeof(tint_hdr), "BASE TINT \xc2\xb7 %s", tint_name);
+    ui_text(u, UI_FONT_XS, x, cy, tint_hdr, UCOL_TEXT_SUB, 255);
+    cy += 20;
+
+    int tint_h = (u->ui_size == 2) ? 50 : 44;
+    ui_round_rect(u, x, cy, w, tint_h, 11.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+    for (int i = 0; i < STUDIO_BG_SWATCH_COUNT; i++) {
+        uint32_t c = STUDIO_BG_SWATCHES[i];
+        uint32_t vis = STUDIO_BG_SWATCH_VIS[i];
         uint8_t cr = (uint8_t)((c >> 16) & 255), cg = (uint8_t)((c >> 8) & 255), cb = (uint8_t)(c & 255);
         bool sel = (app->cfg.bg_r == cr && app->cfg.bg_g == cg && app->cfg.bg_b == cb);
-        float sx = (float)(x + 88 + i * 32), sy = (float)(cy + 10);
-        bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 12.0f;
+        float sx = (float)x + 24.0f + (float)i * ((float)(w - 48) / (float)(STUDIO_BG_SWATCH_COUNT - 1));
+        float sy = (float)cy + (float)tint_h * 0.5f;
+        bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 14.0f;
         if (hov) {
             u->cursor = UI_CURSOR_HAND;
             if (u->pressed) {
@@ -1461,9 +1501,10 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
                 app->scene_thumbs_ready = false; studio_mark_dirty(app, true);
             }
         }
-        ui_circle(u, sx, sy, sel ? 10.0f : 8.5f, c, 255, sel ? ui_col_accent(u) : ui_col_line_strong(u), 255, sel ? 2.0f : 1.2f);
+        ui_circle(u, sx, sy, sel ? 12.5f : (hov ? 11.5f : 10.2f), vis, 255,
+                  sel ? UCOL_TEXT : (hov ? ui_col_line_strong(u) : UCOL_BG_WELL), 255, sel ? 2.4f : 1.4f);
     }
-    cy += 38;
+    cy += tint_h + 16;
 
     /* Living Full-Screen Ambient Particles */
     ui_text(u, UI_FONT_XS, x, cy, "LIVING AMBIENT PARTICLES", UCOL_TEXT_DIM, 255);
@@ -1504,7 +1545,7 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
         }
         const char *auto_hint = (app->cfg.ambient_particles == 0)
             ? "Auto: Fireflies (Creatures) \xc2\xb7 Matrix (Mecha) \xc2\xb7 Stardust (Cosmic)"
-            : "Reacts gently to mouse parallax & music beats";
+            : "Steered live by mouse direction & music beats";
         ui_text_ellip(u, UI_FONT_XS, pix, piy + 42, piw, auto_hint, UCOL_TEXT_DIM, 255);
     }
     cy += pcard_h + 16;

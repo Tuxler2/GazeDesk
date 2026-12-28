@@ -280,6 +280,8 @@ typedef struct {
     bool particles_init;
     float particle_clock;
     float next_streak_sec;
+    float cursor_dx, cursor_dy;      /* -1..+1 mouse direction from screen center */
+    float part_wind_x, part_wind_y;  /* smoothed directional flow velocity */
 
     uint32_t rng_state;
 } Engine;
@@ -2087,38 +2089,54 @@ static void engine_step_particles(Engine *e, float dt) {
     e->particle_clock += d;
     float beat_spd = 1.0f + clampf((e->vibe_beat * 1.10f + e->vibe_bass * 0.50f) * e->cfg.music_sensitivity, 0.0f, 1.8f);
 
+    /* Smoothly follow exact mouse direction (-1..+1 left/right, up/down from center) */
+    float w_blend = 1.0f - expf(-d * 7.5f);
+    float goal_wx = e->cfg.track_mouse ? e->cursor_dx : 0.0f;
+    float goal_wy = e->cfg.track_mouse ? e->cursor_dy : 0.0f;
+    e->part_wind_x += (goal_wx - e->part_wind_x) * w_blend;
+    e->part_wind_y += (goal_wy - e->part_wind_y) * w_blend;
+    float wind_mag = clamp01(hypotf(e->part_wind_x, e->part_wind_y));
+    float base_keep = 1.0f - 0.72f * wind_mag; /* mouse direction cleanly steers particles in all modes! */
+
     for (int i = 0; i < MAX_AMBIENT_PARTICLES; i++) {
         AmbientParticle *p = &e->particles[i];
         float dep = 0.42f + 0.58f * p->depth;
         p->phase += d * p->freq * (0.90f + 0.25f * beat_spd);
         if (p->phase > 628.3f) p->phase -= 628.3f;
 
+        float bx = 0.0f, by = 0.0f;
         if (mode == 1) {
             /* Fireflies: organic meandering flight with gentle buoyant drift */
             float wx = sinf(p->phase * 0.55f + p->y * 5.0f) * 0.015f;
             float wy = cosf(p->phase * 0.42f + p->x * 4.0f) * 0.010f - 0.008f;
-            p->x += (p->vx * 0.55f + wx) * d * dep * beat_spd;
-            p->y += (wy) * d * dep * beat_spd;
+            bx = (p->vx * 0.55f + wx) * d * dep * beat_spd;
+            by = wy * d * dep * beat_spd;
         } else if (mode == 2) {
             /* Stardust: serene multi-layer cosmic drift */
-            p->x += (0.005f + p->vx * 0.30f) * d * dep;
-            p->y += (-0.004f + p->vy * 0.25f) * d * dep;
+            bx = (0.005f + p->vx * 0.30f) * d * dep;
+            by = (-0.004f + p->vy * 0.25f) * d * dep;
         } else if (mode == 3) {
             /* Matrix: crisp vertical cyber streams */
             float dir = (i % 3 == 0) ? -1.0f : 1.0f;
-            p->y += dir * (0.032f + 0.048f * p->depth) * d * beat_spd;
-            p->x += sinf(p->phase * 0.3f) * 0.002f * d;
+            bx = sinf(p->phase * 0.3f) * 0.002f * d;
+            by = dir * (0.032f + 0.048f * p->depth) * d * beat_spd;
         } else if (mode == 4) {
             /* Embers: rising buoyant sparks with turbulent horizontal curl */
             float curl = sinf(p->y * 10.5f + p->phase * 0.85f) * 0.024f;
-            p->x += (p->vx * 0.4f + curl) * d * dep * beat_spd;
-            p->y -= (0.034f + 0.052f * p->depth) * d * beat_spd;
+            bx = (p->vx * 0.4f + curl) * d * dep * beat_spd;
+            by = -(0.034f + 0.052f * p->depth) * d * beat_spd;
         } else if (mode == 5) {
             /* Petals: graceful diagonal floating breeze */
             float flutter = sinf(p->phase * 0.90f) * 0.022f;
-            p->x += (0.022f + flutter) * d * dep;
-            p->y += (0.026f + 0.024f * p->depth) * d * dep;
+            bx = (0.022f + flutter) * d * dep;
+            by = (0.026f + 0.024f * p->depth) * d * dep;
         }
+
+        /* Mouse-steered directional wind: left -> left, right -> right, up -> up, down -> down! */
+        float flow_x = e->part_wind_x * 0.165f * d * dep * (0.85f + 0.30f * beat_spd);
+        float flow_y = e->part_wind_y * 0.145f * d * dep * (0.85f + 0.30f * beat_spd);
+        p->x += bx * base_keep + flow_x;
+        p->y += by * base_keep + flow_y;
 
         if (p->x < -0.04f) p->x += 1.08f;
         else if (p->x > 1.04f) p->x -= 1.08f;
@@ -3419,13 +3437,18 @@ static void engine_set_cursor(Engine *e, float nx, float ny, int click_btn, doub
     if (e->cfg.track_mouse) {
         float ox = e->cfg.offset_x / 100.0f;
         float oy = e->cfg.offset_y / 100.0f;
-        float dx = (nx - (0.5f + ox)) * (e->cfg.invert_x ? -1.0f : 1.0f);
-        float dy = (ny - (0.5f + oy)) * (e->cfg.invert_y ? -1.0f : 1.0f);
+        float inv_x = e->cfg.invert_x ? -1.0f : 1.0f;
+        float inv_y = e->cfg.invert_y ? -1.0f : 1.0f;
+        float dx = (nx - (0.5f + ox)) * inv_x;
+        float dy = (ny - (0.5f + oy)) * inv_y;
         float sens = e->cfg.gaze_sensitivity;
         float X = 650.0f + dx * 1300.0f * sens;
         float Y = 385.0f + dy * 795.0f * sens;
         e->target_x = 0.57f * tanhf((X - 650.0f) / 370.0f);
         e->target_y = 0.39f * tanhf((Y - 385.0f) / 240.0f);
+        /* Direct mouse direction vector from screen center (-1..+1) to steer ambient particles */
+        e->cursor_dx = clampf((nx - 0.5f) * 2.0f * inv_x, -1.0f, 1.0f);
+        e->cursor_dy = clampf((ny - 0.5f) * 2.0f * inv_y, -1.0f, 1.0f);
         e->last_input = t;
     }
     if (click_btn == 1) trigger_action(e, e->cfg.click_action, t);
@@ -3540,11 +3563,8 @@ static void engine_render_particles(Engine *e, uint32_t *dst, int sw, int sh) {
 
     for (int i = 0; i < count; i++) {
         const AmbientParticle *p = &e->particles[i];
-        /* Subtle 3D parallax driven by cursor gaze */
-        float par_x = -e->yaw * 0.028f * p->depth;
-        float par_y = -e->pitch * 0.022f * p->depth;
-        float nx = p->x + par_x;
-        float ny = p->y + par_y;
+        float nx = p->x;
+        float ny = p->y;
         if (nx < 0.0f) nx += 1.0f; else if (nx >= 1.0f) nx -= 1.0f;
         if (ny < 0.0f) ny += 1.0f; else if (ny >= 1.0f) ny -= 1.0f;
 
@@ -3631,15 +3651,16 @@ static void engine_render_particles(Engine *e, uint32_t *dst, int sw, int sh) {
                 draw_soft_disc_add(dst, sw, sh, px, ty, (2.2f + 1.6f * p->depth) * res_sc, cr, cg, cb, tk);
             }
         } else if (mode == 4) {
-            /* EMBERS: glowing rising fire sparks with hot core + short downward tail */
+            /* EMBERS: glowing sparks with hot core + trail streaming behind flight direction */
             float pulse = 0.42f + 0.58f * tw;
             float rad = (3.4f + 6.4f * p->depth * p->size) * res_sc;
             float inten = (0.40f + 0.54f * p->depth) * pulse * face_fade * beat_glow;
             draw_soft_disc_add(dst, sw, sh, px, py, rad, cr, cg, cb, inten);
-            /* Warm ember tail below the rising spark */
+            float tdx = -e->part_wind_x * 2.4f * res_sc;
+            float tdy = (2.4f - e->part_wind_y * 2.4f) * res_sc;
             for (int tl = 1; tl <= 4; tl++) {
-                float ty = py + (float)tl * (2.6f * res_sc);
-                float tx = px - sinf(p->y * 10.5f + p->phase * 0.85f) * (float)tl * 0.8f;
+                float ty = py + (float)tl * tdy;
+                float tx = px + (float)tl * tdx;
                 float tf = (1.0f - (float)tl / 5.0f) * inten * 0.42f;
                 draw_soft_disc_add(dst, sw, sh, tx, ty, rad * 0.48f, cr, cg * 0.78f, cb * 0.5f, tf);
             }

@@ -96,7 +96,14 @@ typedef struct {
     bool pressed;
     bool released;
     bool rmb_pressed;
+    bool rmb_down;
+    bool mmb_down;
     bool double_clicked;
+    bool shift_down;
+    bool ctrl_down;
+    bool key_undo;
+    bool key_redo;
+    int key_char;
     int wheel;
     double now_ms;
 
@@ -453,6 +460,144 @@ static void ui_blit_rounded(UiCtx *u, int x, int y, int w, int h, float r,
             }
         }
     }
+}
+
+/* Blit zoomed/panned crop [u0..u1] x [v0..v1] of src into (x,y,w,h) with crisp nearest pixels & rounded corners */
+static void ui_blit_rounded_crop(UiCtx *u, int x, int y, int w, int h, float r,
+                                 const uint32_t *src, int sw, int sh,
+                                 float u0, float v0, float u1, float v1) {
+    if (!src || w <= 0 || h <= 0 || sw <= 0 || sh <= 0) return;
+    int x0 = x < u->clip.x0 ? u->clip.x0 : x;
+    int y0 = y < u->clip.y0 ? u->clip.y0 : y;
+    int x1 = x + w > u->clip.x1 ? u->clip.x1 : x + w;
+    int y1 = y + h > u->clip.y1 ? u->clip.y1 : y + h;
+    if (x0 >= x1 || y0 >= y1) return;
+
+    float cx = (float)x + (float)w * 0.5f;
+    float cy = (float)y + (float)h * 0.5f;
+    float bx = (float)w * 0.5f;
+    float by = (float)h * 0.5f;
+    float inv_w = (u1 - u0) / (float)w;
+    float inv_h = (v1 - v0) / (float)h;
+
+    for (int yy = y0; yy < y1; yy++) {
+        float fv = (v0 + ((float)(yy - y) + 0.5f) * inv_h) * (float)sh;
+        int sy = (int)floorf(fv);
+        bool y_oob = (sy < 0 || sy >= sh);
+        const uint32_t *srow = y_oob ? NULL : (src + (size_t)sy * (size_t)sw);
+        uint32_t *drow = u->fb + (size_t)yy * (size_t)u->w;
+        float py = (float)yy + 0.5f - cy;
+        for (int xx = x0; xx < x1; xx++) {
+            float d = ui_sdf_rrect((float)xx + 0.5f - cx, py, bx, by, r);
+            if (d >= 0.5f) continue;
+            uint32_t col = 0xFF06080Du;
+            if (!y_oob) {
+                float fu = (u0 + ((float)(xx - x) + 0.5f) * inv_w) * (float)sw;
+                int sx = (int)floorf(fu);
+                if (sx >= 0 && sx < sw) col = 0xFF000000u | (srow[sx] & 0xFFFFFFu);
+            }
+            if (d <= -0.5f) drow[xx] = col;
+            else drow[xx] = ui_blend_rgb(drow[xx], col, (uint32_t)((0.5f - d) * 255.0f + 0.5f));
+        }
+    }
+}
+
+static inline uint32_t ui_hsv_to_rgb(float h_deg, float s, float v) {
+    float h = fmodf(h_deg, 360.0f);
+    if (h < 0.0f) h += 360.0f;
+    if (s < 0.0f) s = 0.0f; else if (s > 1.0f) s = 1.0f;
+    if (v < 0.0f) v = 0.0f; else if (v > 1.0f) v = 1.0f;
+    float c = v * s;
+    float x = c * (1.0f - fabsf(fmodf(h / 60.0f, 2.0f) - 1.0f));
+    float m = v - c;
+    float rf = 0, gf = 0, bf = 0;
+    if (h < 60.0f)       { rf = c; gf = x; bf = 0; }
+    else if (h < 120.0f) { rf = x; gf = c; bf = 0; }
+    else if (h < 180.0f) { rf = 0; gf = c; bf = x; }
+    else if (h < 240.0f) { rf = 0; gf = x; bf = c; }
+    else if (h < 300.0f) { rf = x; gf = 0; bf = c; }
+    else                 { rf = c; gf = 0; bf = x; }
+    uint32_t r = (uint32_t)((rf + m) * 255.0f + 0.5f);
+    uint32_t g = (uint32_t)((gf + m) * 255.0f + 0.5f);
+    uint32_t b = (uint32_t)((bf + m) * 255.0f + 0.5f);
+    if (r > 255u) r = 255u;
+    if (g > 255u) g = 255u;
+    if (b > 255u) b = 255u;
+    return (r << 16) | (g << 8) | b;
+}
+
+static inline void ui_rgb_to_hsv(uint32_t rgb, float *h_out, float *s_out, float *v_out) {
+    float r = (float)((rgb >> 16) & 255u) / 255.0f;
+    float g = (float)((rgb >> 8) & 255u) / 255.0f;
+    float b = (float)(rgb & 255u) / 255.0f;
+    float cmax = fmaxf(r, fmaxf(g, b));
+    float cmin = fminf(r, fminf(g, b));
+    float d = cmax - cmin;
+    float h = 0.0f;
+    if (d > 1e-5f) {
+        if (cmax == r)      h = 60.0f * fmodf((g - b) / d, 6.0f);
+        else if (cmax == g) h = 60.0f * ((b - r) / d + 2.0f);
+        else                h = 60.0f * ((r - g) / d + 4.0f);
+        if (h < 0.0f) h += 360.0f;
+    }
+    *h_out = h;
+    *s_out = (cmax > 1e-5f) ? (d / cmax) : 0.0f;
+    *v_out = cmax;
+}
+
+/* Tactile gradient slider bar for Hue (mode 0), Saturation (mode 1), and Brightness (mode 2) */
+static bool ui_hsv_slider(UiCtx *u, int id, int x, int y, int w, int mode,
+                          float h_deg, float s_val, float v_val, float *out) {
+    int h = 22;
+    bool hov = ui_in_rect(u, x - 8, y - 3, w + 16, h + 6);
+    if (hov) { u->hot_id = id; u->cursor = UI_CURSOR_HAND; }
+    if (hov && u->pressed) u->active_id = id;
+
+    bool changed = false;
+    float vmax = (mode == 0) ? 360.0f : 1.0f;
+    if (u->active_id == id && u->down) {
+        u->cursor = UI_CURSOR_HAND;
+        float t = (float)(u->mx - x) / (float)(w > 1 ? w : 1);
+        if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
+        float nv = t * vmax;
+        if (fabsf(nv - *out) > 0.0005f) { *out = nv; changed = true; }
+    }
+
+    int cy = y + h / 2;
+    int bar_y0 = cy - 5, bar_y1 = cy + 5;
+    int x0 = x < u->clip.x0 ? u->clip.x0 : x;
+    int x1 = x + w > u->clip.x1 ? u->clip.x1 : x + w;
+    int y0 = bar_y0 < u->clip.y0 ? u->clip.y0 : bar_y0;
+    int y1 = bar_y1 > u->clip.y1 ? u->clip.y1 : bar_y1;
+    if (x0 < x1 && y0 < y1) {
+        float cx_b = (float)x + (float)w * 0.5f;
+        float cy_b = (float)cy;
+        float bx = (float)w * 0.5f;
+        for (int xx = x0; xx < x1; xx++) {
+            float t = (float)(xx - x) / (float)(w > 1 ? w - 1 : 1);
+            uint32_t col = (mode == 0) ? ui_hsv_to_rgb(t * 360.0f, 0.92f, 0.96f)
+                         : ((mode == 1) ? ui_hsv_to_rgb(h_deg, t, fmaxf(v_val, 0.20f))
+                                        : ui_hsv_to_rgb(h_deg, s_val, t));
+            for (int yy = y0; yy < y1; yy++) {
+                float d = ui_sdf_rrect((float)xx + 0.5f - cx_b, (float)yy + 0.5f - cy_b, bx, 5.0f, 5.0f);
+                if (d < 0.5f) {
+                    uint32_t a = d <= -0.5f ? 255u : (uint32_t)((0.5f - d) * 255.0f + 0.5f);
+                    u->fb[(size_t)yy * (size_t)u->w + (size_t)xx] =
+                        (a >= 255u) ? ui_px_opaque(col) : ui_blend_rgb(u->fb[(size_t)yy * (size_t)u->w + (size_t)xx], col, a);
+                }
+            }
+        }
+    }
+    ui_round_rect(u, x, bar_y0, w, 10, 5.0f, 0, 0, ui_col_line_strong(u), 190);
+
+    float norm = *out / vmax;
+    if (norm < 0.0f) norm = 0.0f; else if (norm > 1.0f) norm = 1.0f;
+    float kx = (float)x + norm * (float)w;
+    uint32_t knob_col = (mode == 0) ? ui_hsv_to_rgb(*out, 0.95f, 0.98f)
+                                    : ui_hsv_to_rgb(h_deg, (mode == 1) ? *out : s_val, (mode == 2) ? *out : v_val);
+    bool active = (u->active_id == id) || hov;
+    ui_circle(u, kx, (float)cy, active ? 9.0f : 7.8f, knob_col, 255, UCOL_TEXT, 255, 2.2f);
+    return changed;
 }
 
 /* ==================== ANTI-ALIASED INTER / JETBRAINS MONO TEXT ==================== */

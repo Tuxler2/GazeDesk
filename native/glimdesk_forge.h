@@ -1,11 +1,12 @@
 /*
  * GlimDesk Native 3-Mode Character Forge (Pure C11)
- *   Mode 0: Build      — 12 presets (Cats, Mecha & Mythic), 10 head silhouettes, 10 headgear, 10 accessories,
+ *   Mode 0: Build      — 15 presets (Creatures, Mecha & Cosmic), 12 head silhouettes, 12 headgear, 10 accessories,
  *                        8 markings, 8 expressions, proportions & 3 color rails
  *   Mode 1: From Image — Non-cat-assuming Living Image Engine: 4 extraction modes, 4 ASCII styles, zoom/pan, Flip H
- *   Mode 2: Paint      — Symmetrical 128x88 freehand ASCII brush with crisp nearest-neighbor grid & 12-step undo
- * Center stage renders razor-sharp LIVE ASCII in Build & From Image modes (zero blurry upscaling!)
- * with interactive draggable Living Eyes (0, 1, or 2) and 5 Living Motion FX.
+ *   Mode 2: Paint      — Pro Artist Drawing Studio: 8 tools (Brush, Eraser, Fill, Picker, Line, Oval, Box, Shade),
+ *                        smooth interpolated strokes, opacity/hardness, Alpha Lock, Off/H/V/4-Way symmetry,
+ *                        4x zoom/pan, pixel grid, 24-step Undo/Redo, HSV + 5-step Auto Shade Ramp,
+ *                        and direct painting over any of the 45 built-in companions!
  */
 
 #ifndef GLIMDESK_FORGE_H
@@ -17,16 +18,27 @@
 #define FORGE_W 128
 #define FORGE_H 88
 #define FORGE_CELLS (FORGE_W * FORGE_H)
-#define FORGE_UNDO_MAX 12
-#define FORGE_STAGE_MAX_W 580
-#define FORGE_STAGE_MAX_H 400
+#define FORGE_UNDO_MAX 24
+#define FORGE_STAGE_MAX_W 640
+#define FORGE_STAGE_MAX_H 450
+
+enum {
+    FTOOL_BRUSH  = 0,
+    FTOOL_ERASER = 1,
+    FTOOL_FILL   = 2,
+    FTOOL_PICKER = 3,
+    FTOOL_LINE   = 4,
+    FTOOL_OVAL   = 5,
+    FTOOL_BOX    = 6,
+    FTOOL_SHADE  = 7
+};
 
 typedef struct {
     bool open;
     int mode;        /* 0=Build, 1=From Image, 2=Paint */
     int build_tab;   /* 0=Shape, 1=Head, 2=Face, 3=Colors */
     int cur_preset;
-    bool show_guide; /* false=Crisp Live ASCII (default), true=Flat Sculpt Guide */
+    bool show_guide; /* Build/Image: false=Live ASCII, true=Guide; Paint: false=Paint Canvas, true=Live ASCII */
     char edit_id[64];
     bool want_pick_image;
 
@@ -36,12 +48,12 @@ typedef struct {
     float right_scroll;
     float right_scroll_max;
 
-    /* Build mode parameters (Cats, Mecha & Mythic modular parts) */
-    int head_shape; /* 0=Plush Cat, 1=Fox/Wolf, 2=Mecha Helm, 3=CRT Screen, 4=AI Orb, 5=Owl, 6=Dragon, 7=Ghost, 8=Bear, 9=Drone */
-    int ears_type;  /* 0=Cat, 1=Tall Fox, 2=Bunny, 3=Dragon Horns, 4=Antennas, 5=V-Fin, 6=Moth Plumes, 7=Bat Ears, 8=Halo, 9=Crown */
-    int pattern;    /* 0=Solid, 1=Cheeks, 2=Stripes, 3=Owl/Panda, 4=Circuit, 5=Gem, 6=Blush, 7=Scars */
-    int mouth;      /* 0=Cute :3, 1=Fang, 2=Snout, 3=Beak, 4=LED Visor, 5=CRT EQ, 6=Dragon Grin, 7=None */
-    int accessory;  /* 0=None, 1=DJ Headset, 2=Cyber Shades, 3=Orbit Rings, 4=Mini Wings, 5=Flame Aura, 6=Bowtie, 7=Starry, 8=Armor Collar, 9=Cheek Vents */
+    /* Build mode parameters (Creatures, Mecha & Cosmic modular parts) */
+    int head_shape;
+    int ears_type;
+    int pattern;
+    int mouth;
+    int accessory;
     float prop_w;   /* 0.72..1.28 */
     float prop_h;   /* 0.72..1.28 */
     uint32_t col_body;
@@ -64,15 +76,37 @@ typedef struct {
     float pan_orig_x, pan_orig_y;
     char img_status[128];
 
-    /* Paint mode */
+    /* Pro Artist Paint Studio */
     uint8_t paint_cells[FORGE_CELLS * 6];
-    uint8_t undo_stack[FORGE_UNDO_MAX][FORGE_CELLS * 6];
+    uint8_t *undo_stack; /* FORGE_UNDO_MAX * FORGE_CELLS * 6 */
+    uint8_t *redo_stack; /* FORGE_UNDO_MAX * FORGE_CELLS * 6 */
     int undo_count;
-    int brush_tool; /* 0=Body, 1=Mark, 2=Glow, 3=Erase */
-    int brush_size; /* 0=S, 1=M, 2=L */
-    bool mirror_x;
+    int redo_count;
+    int brush_tool;      /* FTOOL_BRUSH .. FTOOL_SHADE */
+    float brush_rad;     /* 1.0 .. 14.0 cells */
+    float brush_opacity; /* 0.15 .. 1.0 */
+    float brush_hardness;/* 0.0 .. 1.0 (Soft Airbrush <-> Hard Ink) */
+    bool alpha_lock;     /* Paint strictly inside existing painted silhouette */
+    bool shape_filled;   /* Filled vs Outline for Oval/Box */
+    int shade_mode;      /* 0=Lighten, 1=Darken, 2=Soften */
+    int sym_mode;        /* 0=Off, 1=H, 2=V, 3=4-Way */
+    float paint_h, paint_s, paint_v;
+    uint32_t paint_color;
+    uint32_t paint_color_alt;
+    float paint_zoom;    /* 1.0 .. 4.0 */
+    float paint_pan_x;   /* 0.0 .. 1.0 (normalized viewport center) */
+    float paint_pan_y;
+    bool paint_grid;
+    bool paint_panning;
+    int ppan_sx, ppan_sy;
+    float ppan_ox, ppan_oy;
+    bool paint_move_eyes;/* Lock eye handles while drawing unless toggled ON */
     bool painting_stroke;
-    int last_px, last_py;
+    float last_px, last_py;
+    bool shape_dragging;
+    int shape_x0, shape_y0, shape_x1, shape_y1;
+    int trace_style;         /* 0..44 built-in companion selector in Paint */
+    int opened_builtin_style;/* >=0 if opened via Edit Selected on a built-in */
 
     /* Living Rig & Motion FX */
     int color_mode;    /* 0=Theme Colors, 1=Original RGB */
@@ -241,6 +275,15 @@ static void forge_apply_preset(ForgeState *f, int idx) {
     f->dirty = true;
 }
 
+static inline void forge_set_paint_rgb(ForgeState *f, uint32_t rgb) {
+    f->paint_color = rgb & 0xFFFFFFu;
+    ui_rgb_to_hsv(f->paint_color, &f->paint_h, &f->paint_s, &f->paint_v);
+}
+
+static inline void forge_sync_hsv_to_rgb(ForgeState *f) {
+    f->paint_color = ui_hsv_to_rgb(f->paint_h, f->paint_s, f->paint_v);
+}
+
 static void forge_init(ForgeState *f) {
     memset(f, 0, sizeof(*f));
     f->rng = 0x9E3779B9u;
@@ -249,23 +292,73 @@ static void forge_init(ForgeState *f) {
     f->img_zoom = 1.0f;
     f->prop_w = 1.0f;
     f->prop_h = 1.0f;
-    f->mirror_x = true;
-    f->brush_size = 1;
     f->drag_eye = -1;
-    forge_apply_preset(f, 1); /* Default to Mecha Unit-01 or Fox so Forge shows variety immediately */
+    f->opened_builtin_style = -1;
+
+    /* Pro Artist Paint Studio defaults */
+    f->undo_stack = (uint8_t *)malloc((size_t)FORGE_UNDO_MAX * FORGE_CELLS * 6u);
+    f->redo_stack = (uint8_t *)malloc((size_t)FORGE_UNDO_MAX * FORGE_CELLS * 6u);
+    f->brush_tool = FTOOL_BRUSH;
+    f->brush_rad = 3.2f;
+    f->brush_opacity = 1.0f;
+    f->brush_hardness = 0.78f;
+    f->shape_filled = true;
+    f->sym_mode = 1; /* Horizontal mirror symmetry by default */
+    f->paint_zoom = 1.0f;
+    f->paint_pan_x = 0.5f;
+    f->paint_pan_y = 0.5f;
+    forge_set_paint_rgb(f, 0xF59E42u);
+    f->paint_color_alt = 0xE2E8F0u;
+
+    forge_apply_preset(f, 0);
 }
 
 static void forge_free(ForgeState *f) {
-    free(f->img_rgba);
-    f->img_rgba = NULL;
+    free(f->img_rgba);   f->img_rgba = NULL;
+    free(f->undo_stack); f->undo_stack = NULL;
+    free(f->redo_stack); f->redo_stack = NULL;
 }
 
 static void forge_push_undo(ForgeState *f) {
+    if (!f->undo_stack) return;
+    size_t stride = (size_t)FORGE_CELLS * 6u;
     if (f->undo_count >= FORGE_UNDO_MAX) {
-        memmove(f->undo_stack[0], f->undo_stack[1], (size_t)(FORGE_UNDO_MAX - 1) * FORGE_CELLS * 6u);
+        memmove(f->undo_stack, f->undo_stack + stride, (size_t)(FORGE_UNDO_MAX - 1) * stride);
         f->undo_count = FORGE_UNDO_MAX - 1;
     }
-    memcpy(f->undo_stack[f->undo_count++], f->paint_cells, FORGE_CELLS * 6u);
+    memcpy(f->undo_stack + (size_t)f->undo_count * stride, f->paint_cells, stride);
+    f->undo_count++;
+    f->redo_count = 0;
+}
+
+static bool forge_do_undo(ForgeState *f) {
+    if (!f->undo_stack || !f->redo_stack || f->undo_count <= 0) return false;
+    size_t stride = (size_t)FORGE_CELLS * 6u;
+    if (f->redo_count >= FORGE_UNDO_MAX) {
+        memmove(f->redo_stack, f->redo_stack + stride, (size_t)(FORGE_UNDO_MAX - 1) * stride);
+        f->redo_count = FORGE_UNDO_MAX - 1;
+    }
+    memcpy(f->redo_stack + (size_t)f->redo_count * stride, f->paint_cells, stride);
+    f->redo_count++;
+    f->undo_count--;
+    memcpy(f->paint_cells, f->undo_stack + (size_t)f->undo_count * stride, stride);
+    f->dirty = true;
+    return true;
+}
+
+static bool forge_do_redo(ForgeState *f) {
+    if (!f->undo_stack || !f->redo_stack || f->redo_count <= 0) return false;
+    size_t stride = (size_t)FORGE_CELLS * 6u;
+    if (f->undo_count >= FORGE_UNDO_MAX) {
+        memmove(f->undo_stack, f->undo_stack + stride, (size_t)(FORGE_UNDO_MAX - 1) * stride);
+        f->undo_count = FORGE_UNDO_MAX - 1;
+    }
+    memcpy(f->undo_stack + (size_t)f->undo_count * stride, f->paint_cells, stride);
+    f->undo_count++;
+    f->redo_count--;
+    memcpy(f->paint_cells, f->redo_stack + (size_t)f->redo_count * stride, stride);
+    f->dirty = true;
+    return true;
 }
 
 static bool forge_open_existing_vgch(ForgeState *f, const char *char_id) {
@@ -319,9 +412,14 @@ static bool forge_open_existing_vgch(ForgeState *f, const char *char_id) {
     f->eye_tilt = clampf(et, -0.35f, 0.35f);
 
     snprintf(f->edit_id, sizeof(f->edit_id), "%s", char_id);
+    f->opened_builtin_style = -1;
     f->mode = 2;
     f->show_guide = false;
     f->undo_count = 0;
+    f->redo_count = 0;
+    f->paint_zoom = 1.0f;
+    f->paint_pan_x = 0.5f;
+    f->paint_pan_y = 0.5f;
     f->left_scroll = 0.0f;
     f->right_scroll = 0.0f;
     f->open = true;
@@ -329,12 +427,20 @@ static bool forge_open_existing_vgch(ForgeState *f, const char *char_id) {
     return true;
 }
 
-/* Open ANY of the 30 built-in characters (Cats 0..9, Mecha 10..19, Mythic 20..29) as a crisp procedural SDF build! */
+/* Open ANY of the 45 built-in companions (Creatures 0..14, Mecha 15..29, Cosmic 30..44) for Build or Paint! */
 static void forge_open_builtin_style(ForgeState *f, int cat_style, int variant) {
     int st = (cat_style >= 0 && cat_style < NUM_CAT_STYLES) ? cat_style : 0;
     int vi = (variant >= 0 && variant < NUM_EYES) ? variant : 10;
 
     f->edit_id[0] = '\0';
+    f->opened_builtin_style = st;
+    f->trace_style = st;
+    memset(f->paint_cells, 0, sizeof(f->paint_cells));
+    f->undo_count = 0;
+    f->redo_count = 0;
+    f->paint_zoom = 1.0f;
+    f->paint_pan_x = 0.5f;
+    f->paint_pan_y = 0.5f;
     f->mode = 0;
     f->build_tab = 0;
     f->show_guide = false;
@@ -918,42 +1024,498 @@ static void forge_bake_image(ForgeState *f) {
     }
 }
 
-/* ==================== PAINT MODE BRUSH ==================== */
+/* ==================== PRO ARTIST PAINT STUDIO ENGINE ==================== */
 
-static void forge_paint_dab(ForgeState *f, int gx, int gy) {
-    int rad = (f->brush_size == 0) ? 2 : ((f->brush_size == 1) ? 4 : 7);
-    uint32_t col = (f->brush_tool == 1) ? f->col_mark : ((f->brush_tool == 2) ? f->col_glow : f->col_body);
-    uint8_t rr = (uint8_t)((col >> 16) & 255), gg = (uint8_t)((col >> 8) & 255), bb = (uint8_t)(col & 255);
-    uint8_t reg = (f->brush_tool == 1) ? 2 : ((f->brush_tool == 2) ? 1 : 0);
-    bool erase = (f->brush_tool == 3);
+static inline uint8_t forge_calc_cell_lum(uint8_t r, uint8_t g, uint8_t b) {
+    float l = 0.299f * (float)r + 0.587f * (float)g + 0.114f * (float)b;
+    /* Keep ASCII glyph density vibrant (112..255) so painted RGB colors stay rich & faithful in Live ASCII */
+    return (uint8_t)clampf(112.0f + l * 0.56f, 112.0f, 255.0f);
+}
 
-    int passes = f->mirror_x ? 2 : 1;
+static inline uint8_t forge_auto_region(uint8_t r, uint8_t g, uint8_t b) {
+    float rf = (float)r / 255.0f, gf = (float)g / 255.0f, bf = (float)b / 255.0f;
+    float mx = fmaxf(rf, fmaxf(gf, bf));
+    float mn = fminf(rf, fminf(gf, bf));
+    float sat = (mx > 0.01f) ? ((mx - mn) / mx) : 0.0f;
+    if (mx > 0.72f && sat > 0.55f) return 1; /* vivid neon/glow accent */
+    if (mx > 0.76f && sat <= 0.35f) return 2; /* crisp light highlight/mark */
+    return 0; /* body */
+}
+
+static int forge_sym_coords_f(int sym_mode, float gx, float gy, float out_x[4], float out_y[4]) {
+    float mx = (float)(FORGE_W - 1) - gx;
+    float my = (float)(FORGE_H - 1) - gy;
+    out_x[0] = gx; out_y[0] = gy;
+    if (sym_mode == 1) { out_x[1] = mx; out_y[1] = gy; return 2; }
+    if (sym_mode == 2) { out_x[1] = gx; out_y[1] = my; return 2; }
+    if (sym_mode == 3) {
+        out_x[1] = mx; out_y[1] = gy;
+        out_x[2] = gx; out_y[2] = my;
+        out_x[3] = mx; out_y[3] = my;
+        return 4;
+    }
+    return 1;
+}
+
+static inline void forge_blend_cell_rgb(uint8_t *c, float sr, float sg, float sb, float st, bool alpha_lock) {
+    if (st <= 0.002f) return;
+    if (alpha_lock && c[3] < 4) return;
+    if (alpha_lock) {
+        float nr = mixf((float)c[0], sr, st);
+        float ng = mixf((float)c[1], sg, st);
+        float nb = mixf((float)c[2], sb, st);
+        c[0] = (uint8_t)clampf(nr, 0.0f, 255.0f);
+        c[1] = (uint8_t)clampf(ng, 0.0f, 255.0f);
+        c[2] = (uint8_t)clampf(nb, 0.0f, 255.0f);
+        c[4] = forge_auto_region(c[0], c[1], c[2]);
+        c[5] = forge_calc_cell_lum(c[0], c[1], c[2]);
+        return;
+    }
+    float da = (float)c[3] / 255.0f;
+    float oa = st + da * (1.0f - st);
+    if (oa < 0.004f) return;
+    float inv_oa = 1.0f / oa;
+    float nr = (sr * st + (float)c[0] * da * (1.0f - st)) * inv_oa;
+    float ng = (sg * st + (float)c[1] * da * (1.0f - st)) * inv_oa;
+    float nb = (sb * st + (float)c[2] * da * (1.0f - st)) * inv_oa;
+    c[0] = (uint8_t)clampf(nr, 0.0f, 255.0f);
+    c[1] = (uint8_t)clampf(ng, 0.0f, 255.0f);
+    c[2] = (uint8_t)clampf(nb, 0.0f, 255.0f);
+    c[3] = (uint8_t)clampf(oa * 255.0f, 0.0f, 255.0f);
+    c[4] = forge_auto_region(c[0], c[1], c[2]);
+    c[5] = forge_calc_cell_lum(c[0], c[1], c[2]);
+}
+
+static void forge_paint_dab_f(ForgeState *f, float gx, float gy, int tool) {
+    float rad = clampf(f->brush_rad, 0.8f, 14.0f);
+    float op = clampf(f->brush_opacity, 0.08f, 1.0f);
+    float hard = clampf(f->brush_hardness, 0.0f, 1.0f);
+    float sr = (float)((f->paint_color >> 16) & 255u);
+    float sg = (float)((f->paint_color >> 8) & 255u);
+    float sb = (float)(f->paint_color & 255u);
+
+    float px[4], py[4];
+    int passes = forge_sym_coords_f(f->sym_mode, gx, gy, px, py);
+
+    /* For Soften brush, read neighbors from a small local snapshot so smudge is smooth & directional-free */
+    uint8_t *soft_snap = NULL;
+    if (tool == FTOOL_SHADE && f->shade_mode == 2) {
+        soft_snap = (uint8_t *)malloc(FORGE_CELLS * 6u);
+        if (soft_snap) memcpy(soft_snap, f->paint_cells, FORGE_CELLS * 6u);
+    }
+
+    int irad = (int)ceilf(rad);
     for (int p = 0; p < passes; p++) {
-        int cx = (p == 0) ? gx : (FORGE_W - 1 - gx);
-        for (int dy = -rad; dy <= rad; dy++) {
-            int y = gy + dy;
-            if (y < 0 || y >= FORGE_H) continue;
-            for (int dx = -rad; dx <= rad; dx++) {
-                int x = cx + dx;
-                if (x < 0 || x >= FORGE_W) continue;
-                float d = hypotf((float)dx, (float)dy) / (float)(rad > 0 ? rad : 1);
-                if (d > 1.0f) continue;
+        int x0 = (int)floorf(px[p]) - irad; if (x0 < 0) x0 = 0;
+        int x1 = (int)ceilf(px[p])  + irad; if (x1 >= FORGE_W) x1 = FORGE_W - 1;
+        int y0 = (int)floorf(py[p]) - irad; if (y0 < 0) y0 = 0;
+        int y1 = (int)ceilf(py[p])  + irad; if (y1 >= FORGE_H) y1 = FORGE_H - 1;
+
+        for (int y = y0; y <= y1; y++) {
+            for (int x = x0; x <= x1; x++) {
+                float d = hypotf((float)x - px[p], (float)y - py[p]) / rad;
+                if (rad <= 1.15f) {
+                    if (fabsf((float)x - px[p]) > 0.6f || fabsf((float)y - py[p]) > 0.6f) continue;
+                    d = 0.0f;
+                } else if (d > 1.0f) continue;
+
+                float fall = 1.0f;
+                if (hard < 0.96f) {
+                    float edge = hard * 0.88f;
+                    fall = (d <= edge) ? 1.0f : (1.0f - smoothf((d - edge) / fmaxf(1.0f - edge, 0.06f)));
+                }
+                float st = fall * op;
                 uint8_t *c = f->paint_cells + ((size_t)y * FORGE_W + (size_t)x) * 6u;
-                if (erase) {
-                    c[0]=c[1]=c[2]=c[3]=c[4]=c[5]=0;
-                } else {
-                    float soft = 1.0f - smoothf((d - 0.55f) / 0.45f);
-                    uint8_t na = (uint8_t)clampf(soft * 255.0f, 0, 255);
-                    if (na >= c[3] || c[3] == 0) {
-                        c[0] = rr; c[1] = gg; c[2] = bb;
-                        c[3] = na > c[3] ? na : c[3];
-                        c[4] = reg;
-                        c[5] = (uint8_t)clampf((0.62f + 0.34f * (1.0f - d)) * 255.0f, 0, 255);
+
+                if (tool == FTOOL_ERASER) {
+                    if (c[3] == 0) continue;
+                    float na = (float)c[3] * (1.0f - st);
+                    if (na < 5.0f) { c[0]=c[1]=c[2]=c[3]=c[4]=c[5]=0; }
+                    else c[3] = (uint8_t)na;
+                } else if (tool == FTOOL_SHADE) {
+                    if (c[3] < 8) continue; /* never spill outside painted art */
+                    if (f->shade_mode == 0) { /* Lighten / Dodge */
+                        float k = st * 0.22f;
+                        c[0] = (uint8_t)clampf((float)c[0] + (255.0f - (float)c[0]) * k + 10.0f * k, 0.0f, 255.0f);
+                        c[1] = (uint8_t)clampf((float)c[1] + (255.0f - (float)c[1]) * k + 8.0f * k,  0.0f, 255.0f);
+                        c[2] = (uint8_t)clampf((float)c[2] + (255.0f - (float)c[2]) * k + 6.0f * k,  0.0f, 255.0f);
+                        c[5] = forge_calc_cell_lum(c[0], c[1], c[2]);
+                    } else if (f->shade_mode == 1) { /* Darken / Burn */
+                        float k = 1.0f - st * 0.18f;
+                        c[0] = (uint8_t)clampf((float)c[0] * k, 12.0f, 255.0f);
+                        c[1] = (uint8_t)clampf((float)c[1] * k, 12.0f, 255.0f);
+                        c[2] = (uint8_t)clampf((float)c[2] * k, 14.0f, 255.0f);
+                        c[5] = forge_calc_cell_lum(c[0], c[1], c[2]);
+                    } else if (soft_snap) { /* Soften / Blend */
+                        float ar = 0, ag = 0, ab = 0, aw = 0;
+                        for (int oy = -1; oy <= 1; oy++) {
+                            int ny = y + oy; if (ny < 0 || ny >= FORGE_H) continue;
+                            for (int ox = -1; ox <= 1; ox++) {
+                                int nx = x + ox; if (nx < 0 || nx >= FORGE_W) continue;
+                                const uint8_t *nc = soft_snap + ((size_t)ny * FORGE_W + (size_t)nx) * 6u;
+                                if (nc[3] < 8) continue;
+                                float w = (ox == 0 && oy == 0) ? 2.0f : 1.0f;
+                                ar += (float)nc[0] * w; ag += (float)nc[1] * w; ab += (float)nc[2] * w; aw += w;
+                            }
+                        }
+                        if (aw > 0.0f) {
+                            float k = st * 0.42f;
+                            c[0] = (uint8_t)clampf(mixf((float)c[0], ar / aw, k), 0.0f, 255.0f);
+                            c[1] = (uint8_t)clampf(mixf((float)c[1], ag / aw, k), 0.0f, 255.0f);
+                            c[2] = (uint8_t)clampf(mixf((float)c[2], ab / aw, k), 0.0f, 255.0f);
+                            c[5] = forge_calc_cell_lum(c[0], c[1], c[2]);
+                        }
                     }
+                } else { /* Brush */
+                    forge_blend_cell_rgb(c, sr, sg, sb, st, f->alpha_lock);
                 }
             }
         }
     }
+    free(soft_snap);
+    f->dirty = true;
+}
+
+static void forge_stroke_segment(ForgeState *f, float x0, float y0, float x1, float y1, int tool) {
+    float dist = hypotf(x1 - x0, y1 - y0);
+    float step = fmaxf(0.45f, f->brush_rad * 0.28f);
+    int n = (int)ceilf(dist / step);
+    if (n < 1) n = 1;
+    if (n > 256) n = 256;
+    for (int s = 1; s <= n; s++) {
+        float k = (float)s / (float)n;
+        forge_paint_dab_f(f, x0 + (x1 - x0) * k, y0 + (y1 - y0) * k, tool);
+    }
+}
+
+static void forge_flood_fill_single(ForgeState *f, int sx, int sy) {
+    if (sx < 0 || sx >= FORGE_W || sy < 0 || sy >= FORGE_H) return;
+    const uint8_t *seed = f->paint_cells + ((size_t)sy * FORGE_W + (size_t)sx) * 6u;
+    uint8_t tr = seed[0], tg = seed[1], tb = seed[2], ta = seed[3];
+    if (f->alpha_lock && ta < 16) return;
+
+    float sr = (float)((f->paint_color >> 16) & 255u);
+    float sg = (float)((f->paint_color >> 8) & 255u);
+    float sb = (float)(f->paint_color & 255u);
+    float op = clampf(f->brush_opacity, 0.15f, 1.0f);
+
+    if (ta >= 245 && op >= 0.99f &&
+        abs((int)tr - (int)sr) <= 3 && abs((int)tg - (int)sg) <= 3 && abs((int)tb - (int)sb) <= 3) {
+        return;
+    }
+
+    int *queue = (int *)malloc((size_t)FORGE_CELLS * sizeof(int));
+    uint8_t *vis = (uint8_t *)calloc((size_t)FORGE_CELLS, 1u);
+    if (!queue || !vis) { free(queue); free(vis); return; }
+
+    bool fill_empty = (ta < 24);
+    int qh = 0, qt = 0;
+    int start_idx = sy * FORGE_W + sx;
+    vis[start_idx] = 1;
+    queue[qt++] = start_idx;
+
+    while (qh < qt) {
+        int idx = queue[qh++];
+        uint8_t *c = f->paint_cells + (size_t)idx * 6u;
+        forge_blend_cell_rgb(c, sr, sg, sb, op, f->alpha_lock);
+
+        int cx = idx % FORGE_W, cy = idx / FORGE_W;
+        const int dx[4] = {-1, 1, 0, 0}, dy[4] = {0, 0, -1, 1};
+        for (int d = 0; d < 4; d++) {
+            int nx = cx + dx[d], ny = cy + dy[d];
+            if (nx < 0 || nx >= FORGE_W || ny < 0 || ny >= FORGE_H) continue;
+            int ni = ny * FORGE_W + nx;
+            if (vis[ni]) continue;
+            const uint8_t *nc = f->paint_cells + (size_t)ni * 6u;
+            bool match = false;
+            if (fill_empty) {
+                match = (nc[3] < 24);
+            } else if (nc[3] >= 16) {
+                int diff = abs((int)nc[0] - (int)tr) + abs((int)nc[1] - (int)tg) + abs((int)nc[2] - (int)tb);
+                match = (diff <= 88);
+            }
+            if (match) { vis[ni] = 1; queue[qt++] = ni; }
+        }
+    }
+    free(queue);
+    free(vis);
+    f->dirty = true;
+}
+
+static void forge_flood_fill(ForgeState *f, int gx, int gy) {
+    float px[4], py[4];
+    int passes = forge_sym_coords_f(f->sym_mode, (float)gx, (float)gy, px, py);
+    for (int p = 0; p < passes; p++) {
+        forge_flood_fill_single(f, (int)lrintf(px[p]), (int)lrintf(py[p]));
+    }
+}
+
+static void forge_constrain_shape(int tool, int x0, int y0, int *x1, int *y1, bool shift) {
+    if (!shift) return;
+    int dx = *x1 - x0, dy = *y1 - y0;
+    if (tool == FTOOL_LINE) {
+        float ang = atan2f((float)dy, (float)dx);
+        float snap = floorf((ang + (float)M_PI / 8.0f) / ((float)M_PI / 4.0f)) * ((float)M_PI / 4.0f);
+        float len = hypotf((float)dx, (float)dy);
+        *x1 = x0 + (int)lrintf(cosf(snap) * len);
+        *y1 = y0 + (int)lrintf(sinf(snap) * len);
+    } else {
+        int m = abs(dx) > abs(dy) ? abs(dx) : abs(dy);
+        *x1 = x0 + (dx >= 0 ? m : -m);
+        *y1 = y0 + (dy >= 0 ? m : -m);
+    }
+}
+
+static void forge_commit_shape(ForgeState *f, int x0, int y0, int x1, int y1, int tool, bool shift) {
+    forge_constrain_shape(tool, x0, y0, &x1, &y1, shift);
+    float sr = (float)((f->paint_color >> 16) & 255u);
+    float sg = (float)((f->paint_color >> 8) & 255u);
+    float sb = (float)(f->paint_color & 255u);
+    float op = clampf(f->brush_opacity, 0.10f, 1.0f);
+
+    if (tool == FTOOL_LINE) {
+        forge_paint_dab_f(f, (float)x0, (float)y0, FTOOL_BRUSH);
+        forge_stroke_segment(f, (float)x0, (float)y0, (float)x1, (float)y1, FTOOL_BRUSH);
+        return;
+    }
+
+    int minx = x0 < x1 ? x0 : x1, maxx = x0 > x1 ? x0 : x1;
+    int miny = y0 < y1 ? y0 : y1, maxy = y0 > y1 ? y0 : y1;
+
+    if (tool == FTOOL_BOX) {
+        if (f->shape_filled) {
+            for (int y = miny; y <= maxy; y++) {
+                for (int x = minx; x <= maxx; x++) {
+                    float px[4], py[4];
+                    int passes = forge_sym_coords_f(f->sym_mode, (float)x, (float)y, px, py);
+                    for (int p = 0; p < passes; p++) {
+                        int tx = (int)lrintf(px[p]), ty = (int)lrintf(py[p]);
+                        if (tx >= 0 && tx < FORGE_W && ty >= 0 && ty < FORGE_H) {
+                            forge_blend_cell_rgb(f->paint_cells + ((size_t)ty * FORGE_W + (size_t)tx) * 6u,
+                                                 sr, sg, sb, op, f->alpha_lock);
+                        }
+                    }
+                }
+            }
+            f->dirty = true;
+        } else {
+            forge_stroke_segment(f, (float)minx, (float)miny, (float)maxx, (float)miny, FTOOL_BRUSH);
+            forge_stroke_segment(f, (float)maxx, (float)miny, (float)maxx, (float)maxy, FTOOL_BRUSH);
+            forge_stroke_segment(f, (float)maxx, (float)maxy, (float)minx, (float)maxy, FTOOL_BRUSH);
+            forge_stroke_segment(f, (float)minx, (float)maxy, (float)minx, (float)miny, FTOOL_BRUSH);
+        }
+        return;
+    }
+
+    if (tool == FTOOL_OVAL) {
+        float cx = (float)(minx + maxx) * 0.5f;
+        float cy = (float)(miny + maxy) * 0.5f;
+        float rx = fmaxf((float)(maxx - minx) * 0.5f, 0.6f);
+        float ry = fmaxf((float)(maxy - miny) * 0.5f, 0.6f);
+        if (f->shape_filled) {
+            int bx0 = minx - 1; if (bx0 < 0) bx0 = 0;
+            int bx1 = maxx + 1; if (bx1 >= FORGE_W) bx1 = FORGE_W - 1;
+            int by0 = miny - 1; if (by0 < 0) by0 = 0;
+            int by1 = maxy + 1; if (by1 >= FORGE_H) by1 = FORGE_H - 1;
+            for (int y = by0; y <= by1; y++) {
+                float ny = ((float)y - cy) / ry;
+                for (int x = bx0; x <= bx1; x++) {
+                    float nx = ((float)x - cx) / rx;
+                    float r2 = nx * nx + ny * ny;
+                    if (r2 > 1.06f) continue;
+                    float edge = (r2 <= 0.90f) ? 1.0f : (1.0f - smoothf((r2 - 0.90f) / 0.16f));
+                    float px[4], py[4];
+                    int passes = forge_sym_coords_f(f->sym_mode, (float)x, (float)y, px, py);
+                    for (int p = 0; p < passes; p++) {
+                        int tx = (int)lrintf(px[p]), ty = (int)lrintf(py[p]);
+                        if (tx >= 0 && tx < FORGE_W && ty >= 0 && ty < FORGE_H) {
+                            forge_blend_cell_rgb(f->paint_cells + ((size_t)ty * FORGE_W + (size_t)tx) * 6u,
+                                                 sr, sg, sb, op * edge, f->alpha_lock);
+                        }
+                    }
+                }
+            }
+            f->dirty = true;
+        } else {
+            int segs = 72;
+            float ox = cx + rx, oy = cy;
+            for (int s = 1; s <= segs; s++) {
+                float a = (float)s * (2.0f * (float)M_PI / (float)segs);
+                float nx = cx + cosf(a) * rx, ny = cy + sinf(a) * ry;
+                forge_stroke_segment(f, ox, oy, nx, ny, FTOOL_BRUSH);
+                ox = nx; oy = ny;
+            }
+        }
+    }
+}
+
+static void forge_pick_color_at(ForgeState *f, int gx, int gy) {
+    if (gx < 0 || gx >= FORGE_W || gy < 0 || gy >= FORGE_H) return;
+    const uint8_t *c = f->paint_cells + ((size_t)gy * FORGE_W + (size_t)gx) * 6u;
+    if (c[3] < 8) return;
+    uint32_t rgb = ((uint32_t)c[0] << 16) | ((uint32_t)c[1] << 8) | (uint32_t)c[2];
+    forge_set_paint_rgb(f, rgb);
+}
+
+/* Render ANY of the 45 built-in companions straight onto the editable Paint canvas at crisp full color! */
+static void forge_load_builtin_to_paint(ForgeState *f, Engine *prev_eng, int style_idx, int variant) {
+    int st = (style_idx >= 0 && style_idx < NUM_CAT_STYLES) ? style_idx : 0;
+    Config saved_cfg = prev_eng->cfg;
+    bool saved_valid = prev_eng->cchar.valid;
+
+    Config tc;
+    set_default_config(&tc);
+    tc.cat_mode = true;
+    tc.cat_style = st;
+    tc.variant = (variant >= 0 && variant < NUM_EYES) ? variant : 10;
+    tc.custom_char_id[0] = '\0';
+
+    prev_eng->blink_start = -5000.0;
+    prev_eng->next_blink = 999999.0;
+    prev_eng->lid = 0.0f;
+    prev_eng->yaw = 0.0f;
+    prev_eng->pitch = 0.0f;
+    prev_eng->target_x = 0.0f;
+    prev_eng->target_y = 0.0f;
+    prev_eng->bob_y = 0.0f;
+    prev_eng->vibe_lvl = prev_eng->vibe_bass = prev_eng->vibe_beat = 0.0f;
+    prev_eng->last_t = 4184.0;
+    apply_config_to_engine(prev_eng, &tc, 4200.0);
+    render_eye_frame(prev_eng, 4200.0);
+
+    forge_push_undo(f);
+    memset(f->paint_cells, 0, sizeof(f->paint_cells));
+
+    /* Sample eye_buf + cell_alpha into 128x88 cells using peak-boosted sampling so ASCII gaps never dim the art! */
+    for (int y = 0; y < FORGE_H; y++) {
+        float v = ((float)y + 0.5f) / (float)FORGE_H;
+        int cy_a = (int)(v * (float)ROWS);
+        if (cy_a < 0) cy_a = 0; else if (cy_a >= ROWS) cy_a = ROWS - 1;
+        int ey0 = (int)((float)y * (float)EYE_H / (float)FORGE_H);
+        int ey1 = (int)((float)(y + 1) * (float)EYE_H / (float)FORGE_H);
+        if (ey1 <= ey0) ey1 = ey0 + 1;
+        if (ey1 > EYE_H) ey1 = EYE_H;
+
+        for (int x = 0; x < FORGE_W; x++) {
+            float u = ((float)x + 0.5f) / (float)FORGE_W;
+            int cx_a = (int)(u * (float)COLS);
+            if (cx_a < 0) cx_a = 0; else if (cx_a >= COLS) cx_a = COLS - 1;
+            uint8_t ca = prev_eng->cell_alpha[cy_a * COLS + cx_a];
+            if (ca < 18) continue;
+
+            int ex0 = (int)((float)x * (float)EYE_W / (float)FORGE_W);
+            int ex1 = (int)((float)(x + 1) * (float)EYE_W / (float)FORGE_W);
+            if (ex1 <= ex0) ex1 = ex0 + 1;
+            if (ex1 > EYE_W) ex1 = EYE_W;
+
+            uint32_t mr = 0, mg = 0, mb = 0;
+            for (int sy = ey0; sy < ey1; sy++) {
+                const uint32_t *row = prev_eng->eye_buf + (size_t)sy * EYE_W;
+                for (int sx = ex0; sx < ex1; sx++) {
+                    uint32_t p = row[sx];
+                    uint32_t r = (p >> 16) & 255u, g = (p >> 8) & 255u, b = p & 255u;
+                    if (r > mr) mr = r;
+                    if (g > mg) mg = g;
+                    if (b > mb) mb = b;
+                }
+            }
+            /* Use crisp peak-ink color per cell so loaded companions stay bright & vibrant in Paint AND Live ASCII */
+            uint8_t rr = (uint8_t)clampf((float)mr * 1.15f, 0.0f, 255.0f);
+            uint8_t gg = (uint8_t)clampf((float)mg * 1.15f, 0.0f, 255.0f);
+            uint8_t bb = (uint8_t)clampf((float)mb * 1.15f, 0.0f, 255.0f);
+            uint8_t *c = f->paint_cells + ((size_t)y * FORGE_W + (size_t)x) * 6u;
+            c[0] = rr; c[1] = gg; c[2] = bb;
+            c[3] = ca;
+            c[4] = forge_auto_region(rr, gg, bb);
+            c[5] = forge_calc_cell_lum(rr, gg, bb);
+        }
+    }
+
+    prev_eng->cchar.valid = saved_valid;
+    saved_cfg.cat_style = -1;
+    saved_cfg.custom_char_id[0] = '\0';
+    apply_config_to_engine(prev_eng, &saved_cfg, 4200.0);
+
+    f->color_mode = 1; /* Full RGB so the painted artwork preserves every color */
+    f->eye_count = 0;  /* Companion already has its own drawn eyes; user can add Living Eyes anytime */
+    f->trace_style = st;
+    f->dirty = true;
+}
+
+static void forge_canvas_auto_outline(ForgeState *f) {
+    uint8_t *copy = (uint8_t *)malloc(FORGE_CELLS * 6u);
+    if (!copy) return;
+    forge_push_undo(f);
+    memcpy(copy, f->paint_cells, FORGE_CELLS * 6u);
+    uint8_t or_c = (uint8_t)((f->paint_color_alt >> 16) & 255u);
+    uint8_t og_c = (uint8_t)((f->paint_color_alt >> 8) & 255u);
+    uint8_t ob_c = (uint8_t)(f->paint_color_alt & 255u);
+    uint8_t oreg = forge_auto_region(or_c, og_c, ob_c);
+    uint8_t olum = forge_calc_cell_lum(or_c, og_c, ob_c);
+    for (int y = 0; y < FORGE_H; y++) {
+        for (int x = 0; x < FORGE_W; x++) {
+            uint8_t *c = f->paint_cells + ((size_t)y * FORGE_W + (size_t)x) * 6u;
+            if (c[3] >= 40) continue;
+            bool touch = false;
+            for (int dy = -1; dy <= 1 && !touch; dy++) {
+                int ny = y + dy; if (ny < 0 || ny >= FORGE_H) continue;
+                for (int dx = -1; dx <= 1 && !touch; dx++) {
+                    if (dx == 0 && dy == 0) continue;
+                    int nx = x + dx; if (nx < 0 || nx >= FORGE_W) continue;
+                    if (copy[((size_t)ny * FORGE_W + (size_t)nx) * 6u + 3u] >= 90) touch = true;
+                }
+            }
+            if (touch) {
+                c[0] = or_c; c[1] = og_c; c[2] = ob_c; c[3] = 235; c[4] = oreg; c[5] = olum;
+            }
+        }
+    }
+    free(copy);
+    f->dirty = true;
+}
+
+static void forge_canvas_flip_h(ForgeState *f) {
+    forge_push_undo(f);
+    for (int y = 0; y < FORGE_H; y++) {
+        for (int x = 0; x < FORGE_W / 2; x++) {
+            uint8_t *a = f->paint_cells + ((size_t)y * FORGE_W + (size_t)x) * 6u;
+            uint8_t *b = f->paint_cells + ((size_t)y * FORGE_W + (size_t)(FORGE_W - 1 - x)) * 6u;
+            uint8_t tmp[6];
+            memcpy(tmp, a, 6); memcpy(a, b, 6); memcpy(b, tmp, 6);
+        }
+    }
+    f->dirty = true;
+}
+
+static void forge_canvas_center(ForgeState *f) {
+    int minx = FORGE_W, maxx = -1, miny = FORGE_H, maxy = -1;
+    for (int y = 0; y < FORGE_H; y++) {
+        for (int x = 0; x < FORGE_W; x++) {
+            if (f->paint_cells[((size_t)y * FORGE_W + (size_t)x) * 6u + 3u] >= 16) {
+                if (x < minx) minx = x;
+                if (x > maxx) maxx = x;
+                if (y < miny) miny = y;
+                if (y > maxy) maxy = y;
+            }
+        }
+    }
+    if (maxx < minx || maxy < miny) return;
+    int dx = (FORGE_W / 2) - ((minx + maxx) / 2);
+    int dy = (FORGE_H / 2) - ((miny + maxy) / 2);
+    if (dx == 0 && dy == 0) return;
+    uint8_t *copy = (uint8_t *)calloc(FORGE_CELLS, 6u);
+    if (!copy) return;
+    forge_push_undo(f);
+    for (int y = 0; y < FORGE_H; y++) {
+        int ny = y + dy; if (ny < 0 || ny >= FORGE_H) continue;
+        for (int x = 0; x < FORGE_W; x++) {
+            int nx = x + dx; if (nx < 0 || nx >= FORGE_W) continue;
+            memcpy(copy + ((size_t)ny * FORGE_W + (size_t)nx) * 6u,
+                   f->paint_cells + ((size_t)y * FORGE_W + (size_t)x) * 6u, 6u);
+        }
+    }
+    memcpy(f->paint_cells, copy, FORGE_CELLS * 6u);
+    free(copy);
     f->dirty = true;
 }
 
@@ -1016,6 +1578,10 @@ static void forge_sync_preview(ForgeState *f, Engine *prev_eng) {
             uint32_t bg = (((x >> 2) + (y >> 2)) & 1) ? 0x0E121Bu : 0x090C13u;
             if (c[3] == 0) {
                 f->sculpt_fb[(size_t)y * FORGE_W + (size_t)x] = ui_px_opaque(bg);
+            } else if (f->mode == 2) {
+                /* True 1:1 RGB fidelity on the Paint canvas so colors match swatches & eyedropper exactly */
+                uint32_t col = ((uint32_t)c[0] << 16) | ((uint32_t)c[1] << 8) | (uint32_t)c[2];
+                f->sculpt_fb[(size_t)y * FORGE_W + (size_t)x] = ui_blend_rgb(ui_px_opaque(bg), col, c[3]);
             } else {
                 float lum = 0.45f + 0.55f * ((float)c[5] / 255.0f);
                 uint32_t rr = (uint32_t)clampf((float)c[0] * lum, 0, 255);
@@ -1121,13 +1687,49 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
     int seg_w = 340;
     if (ui_segmented(u, 8000, mx + (mw - seg_w) / 2, my + 12, seg_w, 38, modes, 3, &f->mode)) {
         f->left_scroll = 0.0f;
+        f->right_scroll = 0.0f;
         f->show_guide = false;
+        f->shape_dragging = false;
         if (f->mode == 2) {
             bool empty = true;
             for (int i = 0; i < FORGE_CELLS; i++) if (f->paint_cells[i * 6 + 3] > 0) { empty = false; break; }
-            if (empty) memcpy(f->paint_cells, f->cells, sizeof(f->cells));
+            if (empty) {
+                if (f->opened_builtin_style >= 0) {
+                    forge_load_builtin_to_paint(f, prev_eng, f->opened_builtin_style, variant);
+                } else {
+                    memcpy(f->paint_cells, f->cells, sizeof(f->cells));
+                    f->color_mode = 1;
+                }
+            }
         }
         f->dirty = true;
+    }
+
+    /* Artist keyboard shortcuts active inside Paint mode */
+    if (f->mode == 2) {
+        if (u->key_undo) forge_do_undo(f);
+        if (u->key_redo) forge_do_redo(f);
+        switch (u->key_char) {
+            case 'B': f->brush_tool = FTOOL_BRUSH;  break;
+            case 'E': f->brush_tool = FTOOL_ERASER; break;
+            case 'G': f->brush_tool = FTOOL_FILL;   break;
+            case 'I': f->brush_tool = FTOOL_PICKER; break;
+            case 'L': f->brush_tool = FTOOL_LINE;   break;
+            case 'O': f->brush_tool = FTOOL_OVAL;   break;
+            case 'R': f->brush_tool = FTOOL_BOX;    break;
+            case 'S': f->brush_tool = FTOOL_SHADE;  break;
+            case '[': f->brush_rad = clampf(f->brush_rad - 1.0f, 1.0f, 14.0f); break;
+            case ']': f->brush_rad = clampf(f->brush_rad + 1.0f, 1.0f, 14.0f); break;
+            case 'X': {
+                uint32_t tmp = f->paint_color;
+                forge_set_paint_rgb(f, f->paint_color_alt);
+                f->paint_color_alt = tmp;
+                break;
+            }
+            case 'M': f->sym_mode = (f->sym_mode + 1) & 3; break;
+            case '0': f->paint_zoom = 1.0f; f->paint_pan_x = 0.5f; f->paint_pan_y = 0.5f; break;
+            default: break;
+        }
     }
 
     int right_btn_x = mx + mw - 18;
@@ -1397,50 +1999,160 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
             f->img_zoom = 1.0f; f->img_pan_x = 0.0f; f->img_pan_y = 0.0f; f->dirty = true;
         }
         ly += 38;
-    } else { /* PAINT MODE */
-        ui_text(u, UI_FONT_XS, lx, ly, "BRUSH TOOL", UCOL_TEXT_DIM, 255); ly += 18;
-        const char *tools[4] = { "Body", "Mark", "Glow", "Erase" };
-        for (int i = 0; i < 4; i++) {
-            int bw = (lw - 8) / 2;
-            if (ui_btn(u, 8200 + i, lx + (i % 2) * (bw + 8), ly + (i / 2) * 34, bw, 28, tools[i], UI_BTN_ACCENT_OUTLINE, f->brush_tool == i)) {
+    } else { /* PRO ARTIST PAINT STUDIO — LEFT TOOL & CANVAS PANEL */
+        int lg = u->font_large ? 1 : 0;
+        int lh_xs = ui_get_font(u, UI_FONT_XS)->line_h;
+        int tb_h = lg ? 38 : 34;
+
+        ui_text(u, UI_FONT_XS, lx, ly, "DRAWING TOOLS", UCOL_TEXT_DIM, 255);
+        ly += lh_xs + 6;
+        const char *tools[8] = { "Brush", "Eraser", "Fill", "Picker", "Line", "Oval", "Box", "Shade" };
+        int tbw = (lw - 8) / 2;
+        for (int i = 0; i < 8; i++) {
+            int tx = lx + (i % 2) * (tbw + 8);
+            int ty = ly + (i / 2) * (tb_h + 6);
+            if (ui_btn(u, 8200 + i, tx, ty, tbw, tb_h, tools[i], UI_BTN_ACCENT_OUTLINE, f->brush_tool == i)) {
                 f->brush_tool = i;
+                f->shape_dragging = false;
             }
         }
-        ly += 76;
+        ly += 4 * (tb_h + 6) + 10;
 
-        ui_text(u, UI_FONT_XS, lx, ly, "BRUSH SIZE", UCOL_TEXT_DIM, 255); ly += 18;
-        const char *bsz[3] = { "Small", "Medium", "Large" };
-        ui_segmented(u, 8210, lx, ly, lw, 30, bsz, 3, &f->brush_size);
-        ly += 42;
+        /* Contextual Tool Settings Card — only shows controls relevant to the selected tool! */
+        bool show_size = (f->brush_tool != FTOOL_FILL && f->brush_tool != FTOOL_PICKER &&
+                          !((f->brush_tool == FTOOL_OVAL || f->brush_tool == FTOOL_BOX) && f->shape_filled));
+        bool show_op   = (f->brush_tool != FTOOL_PICKER);
+        bool show_hard = (f->brush_tool == FTOOL_BRUSH || f->brush_tool == FTOOL_ERASER ||
+                          f->brush_tool == FTOOL_LINE  || f->brush_tool == FTOOL_SHADE);
+        bool show_shape_mode = (f->brush_tool == FTOOL_OVAL || f->brush_tool == FTOOL_BOX);
+        bool show_shade_mode = (f->brush_tool == FTOOL_SHADE);
+        bool show_alock = (f->brush_tool == FTOOL_BRUSH || f->brush_tool == FTOOL_FILL ||
+                           f->brush_tool == FTOOL_LINE  || f->brush_tool == FTOOL_OVAL || f->brush_tool == FTOOL_BOX);
 
-        ui_text(u, UI_FONT_SM, lx, ly + 3, "Mirror Symmetry (X)", UCOL_TEXT, 255);
-        ui_toggle(u, 8215, lx + lw - 38, ly, &f->mirror_x);
-        ly += 38;
+        int sl_step = lg ? 50 : 44;
+        int opt_h = 22;
+        if (f->brush_tool == FTOOL_PICKER) opt_h += (lg ? 46 : 40);
+        if (show_shape_mode) opt_h += (lg ? 44 : 38);
+        if (show_shade_mode) opt_h += (lg ? 44 : 38);
+        if (show_size)  opt_h += sl_step;
+        if (show_op)    opt_h += sl_step;
+        if (show_hard)  opt_h += sl_step;
+        if (show_alock) opt_h += (lg ? 38 : 34);
 
-        ui_text(u, UI_FONT_XS, lx, ly, "BRUSH COLOR", UCOL_TEXT_DIM, 255); ly += 22;
-        uint32_t *cur_col = (f->brush_tool == 1) ? &f->col_mark : ((f->brush_tool == 2) ? &f->col_glow : &f->col_body);
-        for (int c = 0; c < 8; c++) {
-            int sx = lx + 14 + c * 31;
-            bool sel = (*cur_col == PAL_SW[c]);
-            bool hov = ui_in_rect(u, sx - 12, ly - 12, 24, 24);
-            if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) *cur_col = PAL_SW[c]; }
-            ui_circle(u, (float)sx, (float)ly, sel ? 10.0f : 8.5f, PAL_SW[c], 255, UCOL_TEXT, sel ? 255 : 0, 2.0f);
+        ui_text(u, UI_FONT_XS, lx, ly, "TOOL OPTIONS", UCOL_TEXT_DIM, 255);
+        ly += lh_xs + 6;
+        ui_round_rect(u, lx, ly, lw, opt_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        int ox = lx + 12, ow = lw - 24, oy = ly + 12;
+        char vb[24];
+
+        if (f->brush_tool == FTOOL_PICKER) {
+            ui_text_ellip(u, UI_FONT_SM, ox, oy, ow, "Click canvas to sample color.", UCOL_TEXT, 255);
+            ui_text_ellip(u, UI_FONT_XS, ox, oy + (lg ? 22 : 18), ow, "Tip: Right-click anytime to pick!", UCOL_TEXT_SUB, 255);
+            oy += lg ? 44 : 38;
         }
-        ly += 34;
-
-        int bw = (lw - 8) / 2;
-        if (ui_btn(u, 8220, lx, ly, bw, 32, "Undo", UI_BTN_SECONDARY, false)) {
-            if (f->undo_count > 0) {
-                memcpy(f->paint_cells, f->undo_stack[--f->undo_count], FORGE_CELLS * 6u);
-                f->dirty = true;
-            }
+        if (show_shape_mode) {
+            const char *smodes[2] = { "Outline", "Filled" };
+            int sm = f->shape_filled ? 1 : 0;
+            if (ui_segmented(u, 8212, ox, oy, ow, lg ? 34 : 30, smodes, 2, &sm)) f->shape_filled = (sm == 1);
+            oy += lg ? 44 : 38;
         }
-        if (ui_btn(u, 8221, lx + bw + 8, ly, bw, 32, "Clear", UI_BTN_DANGER, false)) {
+        if (show_shade_mode) {
+            const char *shmodes[3] = { "Lighten", "Darken", "Soften" };
+            ui_segmented(u, 8213, ox, oy, ow, lg ? 34 : 30, shmodes, 3, &f->shade_mode);
+            oy += lg ? 44 : 38;
+        }
+        if (show_size) {
+            ui_text(u, UI_FONT_XS, ox, oy, "Size", UCOL_TEXT_SUB, 255);
+            snprintf(vb, sizeof(vb), "%d px", (int)lrintf(f->brush_rad));
+            ui_text(u, UI_FONT_MONO, ox + ow - ui_text_w_ctx(u, UI_FONT_MONO, vb), oy, vb, UCOL_TEXT, 255);
+            ui_slider(u, 8214, ox, oy + (lg ? 20 : 17), ow, &f->brush_rad, 1.0f, 14.0f);
+            oy += sl_step;
+        }
+        if (show_op) {
+            ui_text(u, UI_FONT_XS, ox, oy, "Opacity", UCOL_TEXT_SUB, 255);
+            snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(f->brush_opacity * 100.0f));
+            ui_text(u, UI_FONT_MONO, ox + ow - ui_text_w_ctx(u, UI_FONT_MONO, vb), oy, vb, UCOL_TEXT, 255);
+            ui_slider(u, 8215, ox, oy + (lg ? 20 : 17), ow, &f->brush_opacity, 0.15f, 1.0f);
+            oy += sl_step;
+        }
+        if (show_hard) {
+            ui_text(u, UI_FONT_XS, ox, oy, "Edge Hardness", UCOL_TEXT_SUB, 255);
+            snprintf(vb, sizeof(vb), "%s", f->brush_hardness > 0.85f ? "Hard" : (f->brush_hardness < 0.25f ? "Soft" : "Smooth"));
+            ui_text(u, UI_FONT_MONO, ox + ow - ui_text_w_ctx(u, UI_FONT_MONO, vb), oy, vb, UCOL_TEXT, 255);
+            ui_slider(u, 8216, ox, oy + (lg ? 20 : 17), ow, &f->brush_hardness, 0.0f, 1.0f);
+            oy += sl_step;
+        }
+        if (show_alock) {
+            ui_text_ellip(u, UI_FONT_SM, ox, oy + 3, ow - 52, "Alpha Lock (Paint Inside)", UCOL_TEXT, 255);
+            ui_toggle(u, 8217, ox + ow - 44, oy, &f->alpha_lock);
+        }
+        ly += opt_h + 14;
+
+        /* Symmetry & Canvas Guides */
+        ui_text(u, UI_FONT_XS, lx, ly, "SYMMETRY & GUIDES", UCOL_TEXT_DIM, 255);
+        ly += lh_xs + 6;
+        const char *syms[4] = { "Off", "H", "V", "4-Way" };
+        ui_segmented(u, 8225, lx, ly, lw, lg ? 36 : 32, syms, 4, &f->sym_mode);
+        ly += (lg ? 44 : 40);
+
+        int guide_h = lg ? 84 : 74;
+        ui_round_rect(u, lx, ly, lw, guide_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        int gx_u = lx + 12, gw_u = lw - 24, gy_u = ly + 12;
+        ui_text_ellip(u, UI_FONT_SM, gx_u, gy_u + 2, gw_u - 52, "Show Pixel Grid", UCOL_TEXT, 255);
+        ui_toggle(u, 8226, gx_u + gw_u - 44, gy_u, &f->paint_grid);
+        gy_u += lg ? 36 : 32;
+        ui_text_ellip(u, UI_FONT_SM, gx_u, gy_u + 2, gw_u - 52, "Move Eye Rings", UCOL_TEXT, 255);
+        ui_toggle(u, 8227, gx_u + gw_u - 44, gy_u, &f->paint_move_eyes);
+        ly += guide_h + 14;
+
+        /* Canvas Base: Start Blank OR Load Any of the 45 Built-In Companions to Paint Over! */
+        ui_text(u, UI_FONT_XS, lx, ly, "START FROM / PAINT OVER", UCOL_TEXT_DIM, 255);
+        ly += lh_xs + 6;
+        int cyc_w = lw - (lg ? 90 : 82);
+        int cyc_h = lg ? 38 : 34;
+        ui_round_rect(u, lx, ly, cyc_w, cyc_h, 9.0f, UCOL_BG_SURF, 255, ui_col_line_strong(u), 255);
+        if (ui_btn(u, 8230, lx + 3, ly + 3, 28, cyc_h - 6, "<", UI_BTN_GHOST, false)) {
+            f->trace_style = (f->trace_style + NUM_CAT_STYLES - 1) % NUM_CAT_STYLES;
+        }
+        char comp_lbl[40];
+        if (f->trace_style < 15) snprintf(comp_lbl, sizeof(comp_lbl), "Creature #%d", f->trace_style + 1);
+        else if (f->trace_style < 30) snprintf(comp_lbl, sizeof(comp_lbl), "Mecha #%d", f->trace_style - 14);
+        else snprintf(comp_lbl, sizeof(comp_lbl), "Cosmic #%d", f->trace_style - 29);
+        ui_text_center(u, UI_FONT_SB, lx + 32, ly, cyc_w - 64, cyc_h, comp_lbl, UCOL_TEXT, 255);
+        if (ui_btn(u, 8231, lx + cyc_w - 31, ly + 3, 28, cyc_h - 6, ">", UI_BTN_GHOST, false)) {
+            f->trace_style = (f->trace_style + 1) % NUM_CAT_STYLES;
+        }
+        if (ui_btn(u, 8232, lx + cyc_w + 6, ly, lw - cyc_w - 6, cyc_h, "Load", UI_BTN_ACCENT_OUTLINE, true)) {
+            forge_load_builtin_to_paint(f, prev_eng, f->trace_style, variant);
+        }
+        ly += cyc_h + 8;
+
+        int bw3 = (lw - 12) / 3;
+        if (ui_btn(u, 8233, lx, ly, bw3, tb_h, "Blank", UI_BTN_DANGER, false)) {
             forge_push_undo(f);
             memset(f->paint_cells, 0, sizeof(f->paint_cells));
             f->dirty = true;
         }
-        ly += 42;
+        if (ui_btn(u, 8234, lx + bw3 + 6, ly, bw3, tb_h, "From Build", UI_BTN_SECONDARY, false)) {
+            forge_push_undo(f);
+            forge_bake_build(f);
+            memcpy(f->paint_cells, f->cells, sizeof(f->cells));
+            f->color_mode = 1;
+            f->dirty = true;
+        }
+        if (ui_btn(u, 8235, lx + (bw3 + 6) * 2, ly, lw - (bw3 + 6) * 2, tb_h, "Center", UI_BTN_SECONDARY, false)) {
+            forge_canvas_center(f);
+        }
+        ly += tb_h + 8;
+
+        int bw2p = (lw - 8) / 2;
+        if (ui_btn(u, 8236, lx, ly, bw2p, tb_h, "Auto Outline", UI_BTN_SECONDARY, false)) {
+            forge_canvas_auto_outline(f);
+        }
+        if (ui_btn(u, 8237, lx + bw2p + 8, ly, bw2p, tb_h, "Flip H", UI_BTN_SECONDARY, false)) {
+            forge_canvas_flip_h(f);
+        }
+        ly += tb_h + 14;
     }
 
     int left_content_h = ly - start_ly + 20;
@@ -1454,26 +2166,51 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
     }
     ui_clip_pop(u);
 
-    /* ==================== CENTER CRISP HIGH-RES ASCII STAGE ==================== */
-    int cw = mid_w - 36;
+    /* ==================== CENTER CRISP HIGH-RES STAGE ==================== */
+    int cw = mid_w - 28;
     if (cw > FORGE_STAGE_MAX_W) cw = FORGE_STAGE_MAX_W;
     if (cw < 240) cw = 240;
-    int ch = (cw * 100) / 160; /* Matches 192*6 : 100*7 (~1.645:1) ASCII frame cleanly! */
-    if (ch > body_h - 110) { ch = body_h - 110; cw = (ch * 160) / 100; }
+    int ch = (cw * 100) / 146; /* Spacious 128x88 / 192x100 drawing stage */
+    if (ch > body_h - 104) { ch = body_h - 104; cw = (ch * 146) / 100; }
     if (cw > FORGE_STAGE_MAX_W) cw = FORGE_STAGE_MAX_W;
     if (ch > FORGE_STAGE_MAX_H) ch = FORGE_STAGE_MAX_H;
     int cx = mid_x + (mid_w - cw) / 2;
-    int cy = body_y + (body_h - ch - 20) / 2 + 10;
+    int cy = body_y + (body_h - ch) / 2 + 6;
 
-    /* Top bar above center stage: crisp mode badge + Live ASCII / Guide view switch */
+    /* Top bar above center stage: Undo/Redo + Zoom controls in Paint, or Mode Badge + Live/Guide switch */
     if (!(f->mode == 1 && !f->img_rgba)) {
-        const char *mode_pill = (f->mode == 0) ? "BUILD · LIVE" : ((f->mode == 1) ? "IMAGE · LIVE" : "PAINT · 128x88");
-        ui_round_rect(u, cx, cy - 36, 114, 24, 7.0f, UCOL_ACCENT_BG, 235, UCOL_ACCENT_LINE, 255);
-        ui_text_center(u, UI_FONT_MONO, cx, cy - 36, 114, 24, mode_pill, UCOL_ACCENT, 255);
+        if (f->mode == 2) {
+            int ux = cx;
+            if (ui_btn(u, 8270, ux, cy - 38, 62, 28, "Undo", UI_BTN_SECONDARY, f->undo_count > 0)) {
+                forge_do_undo(f);
+            }
+            ux += 68;
+            if (ui_btn(u, 8271, ux, cy - 38, 62, 28, "Redo", UI_BTN_SECONDARY, f->redo_count > 0)) {
+                forge_do_redo(f);
+            }
+            ux += 70;
+            /* Zoom Pill (- / 100% / +) */
+            if (ui_btn(u, 8272, ux, cy - 38, 28, 28, "-", UI_BTN_SECONDARY, false)) {
+                f->paint_zoom = clampf(f->paint_zoom - 0.5f, 1.0f, 4.0f);
+            }
+            char ztxt[16];
+            snprintf(ztxt, sizeof(ztxt), "%d%%", (int)lrintf(f->paint_zoom * 100.0f));
+            if (ui_btn(u, 8273, ux + 30, cy - 38, 52, 28, ztxt, UI_BTN_GHOST, f->paint_zoom > 1.05f)) {
+                f->paint_zoom = 1.0f; f->paint_pan_x = 0.5f; f->paint_pan_y = 0.5f;
+            }
+            if (ui_btn(u, 8274, ux + 84, cy - 38, 28, 28, "+", UI_BTN_SECONDARY, false)) {
+                f->paint_zoom = clampf(f->paint_zoom + 0.5f, 1.0f, 4.0f);
+            }
+        } else {
+            const char *mode_pill = (f->mode == 0) ? "BUILD \xc2\xb7 LIVE" : "IMAGE \xc2\xb7 LIVE";
+            ui_round_rect(u, cx, cy - 36, 118, 24, 7.0f, ui_col_accent_bg(u), 235, ui_col_accent_line(u), 255);
+            ui_text_center(u, UI_FONT_MONO, cx, cy - 36, 118, 24, mode_pill, ui_col_accent(u), 255);
+        }
 
         int vmode = f->show_guide ? 1 : 0;
-        const char *vlabs[2] = { (f->mode == 2) ? "Paint Grid" : "Live ASCII", (f->mode == 2) ? "Live ASCII" : "Guide" };
-        if (ui_segmented(u, 8280, cx + cw - 170, cy - 38, 170, 28, vlabs, 2, &vmode)) {
+        int vw_seg = u->font_large ? 168 : 158;
+        const char *vlabs[2] = { (f->mode == 2) ? "Canvas" : "ASCII", (f->mode == 2) ? "ASCII" : "Guide" };
+        if (ui_segmented(u, 8280, cx + cw - vw_seg, cy - 38, vw_seg, 28, vlabs, 2, &vmode)) {
             f->show_guide = (vmode == 1);
         }
     }
@@ -1490,45 +2227,89 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
 
     if (f->mode == 1 && !f->img_rgba) {
         ui_round_rect(u, cx, cy, cw, ch, 12.0f, UCOL_BG_CHROME, 255, UCOL_LINE, 255);
-        ui_circle(u, (float)(cx + cw / 2), (float)(cy + ch / 2 - 44), 24.0f, UCOL_ACCENT_BG, 255, UCOL_ACCENT_LINE, 255, 1.5f);
-        ui_draw_icon(u, UI_ICON_UPLOAD, (float)(cx + cw / 2), (float)(cy + ch / 2 - 44), 20.0f, UCOL_ACCENT, 255);
+        ui_circle(u, (float)(cx + cw / 2), (float)(cy + ch / 2 - 44), 24.0f, ui_col_accent_bg(u), 255, ui_col_accent_line(u), 255, 1.5f);
+        ui_draw_icon(u, UI_ICON_UPLOAD, (float)(cx + cw / 2), (float)(cy + ch / 2 - 44), 20.0f, ui_col_accent(u), 255);
         ui_text_center(u, UI_FONT_MD, cx, cy + ch / 2 - 6, cw, 22, "Turn Any Image Into a Living ASCII Companion", UCOL_TEXT, 255);
-        ui_text_center(u, UI_FONT_XS, cx, cy + ch / 2 + 18, cw, 18, "Anime, portraits, logos, planets, pets — Ink Sketch, Neon Edges & 3D Parallax.", UCOL_TEXT_SUB, 255);
+        ui_text_center(u, UI_FONT_XS, cx, cy + ch / 2 + 18, cw, 18, "Anime, portraits, logos, planets, pets \xe2\x80\x94 Ink Sketch, Neon Edges & 3D Parallax.", UCOL_TEXT_SUB, 255);
         if (ui_btn(u, 8290, cx + (cw - 200) / 2, cy + ch / 2 + 48, 200, 36, "Choose Image File...", UI_BTN_PRIMARY, false)) {
             f->want_pick_image = true;
         }
     } else {
+        /* Compute Paint zoom/pan viewport bounds [pu0..pu1] x [pv0..pv1] */
+        float pz = (f->mode == 2 && !f->show_guide) ? clampf(f->paint_zoom, 1.0f, 4.0f) : 1.0f;
+        float half_v = 0.5f / pz;
+        f->paint_pan_x = clampf(f->paint_pan_x, half_v, 1.0f - half_v);
+        f->paint_pan_y = clampf(f->paint_pan_y, half_v, 1.0f - half_v);
+        float pu0 = (pz > 1.01f) ? (f->paint_pan_x - half_v) : 0.0f;
+        float pv0 = (pz > 1.01f) ? (f->paint_pan_y - half_v) : 0.0f;
+        float pu1 = (pz > 1.01f) ? (f->paint_pan_x + half_v) : 1.0f;
+        float pv1 = (pz > 1.01f) ? (f->paint_pan_y + half_v) : 1.0f;
+
         bool draw_live_ascii = (f->mode == 2) ? f->show_guide : !f->show_guide;
         if (draw_live_ascii && prev_eng->cchar.valid) {
             /* RAZOR-SHARP FULL-RESOLUTION LIVE ASCII RIGHT IN THE BIG CENTER CANVAS! */
             blit_to_screen(prev_eng, f->stage_fb, cw, ch, f->stage_xmap);
             ui_blit_rounded(u, cx, cy, cw, ch, 12.0f, f->stage_fb, cw, ch);
         } else {
-            /* Crisp nearest-neighbor studio pixel grid (ZERO muddy bilinear smear!) */
-            ui_blit_rounded(u, cx, cy, cw, ch, 12.0f, f->sculpt_fb, FORGE_W, FORGE_H);
-            if (f->mode == 2 && f->mirror_x) {
-                ui_fill_rect(u, cx + cw / 2, cy + 8, 1, ch - 16, UCOL_ACCENT, 70);
+            /* Crisp nearest-neighbor zoomed/panned Paint canvas (ZERO muddy bilinear smear!) */
+            ui_blit_rounded_crop(u, cx, cy, cw, ch, 12.0f, f->sculpt_fb, FORGE_W, FORGE_H, pu0, pv0, pu1, pv1);
+
+            ui_clip_push(u, cx + 1, cy + 1, cw - 2, ch - 2);
+            /* Optional subtle pixel grid overlay */
+            if (f->mode == 2 && f->paint_grid) {
+                float cell_px_w = (float)cw / ((pu1 - pu0) * (float)FORGE_W);
+                float cell_px_h = (float)ch / ((pv1 - pv0) * (float)FORGE_H);
+                int step_g = (cell_px_w < 5.0f) ? 4 : ((cell_px_w < 9.0f) ? 2 : 1);
+                int gx_start = (int)floorf(pu0 * (float)FORGE_W);
+                int gx_end   = (int)ceilf(pu1 * (float)FORGE_W);
+                for (int gx = gx_start - (gx_start % step_g); gx <= gx_end; gx += step_g) {
+                    int sx = cx + (int)lrintf((((float)gx / (float)FORGE_W) - pu0) / (pu1 - pu0) * (float)cw);
+                    ui_fill_rect(u, sx, cy, 1, ch, UCOL_LINE_STRONG, 52);
+                }
+                int gy_start = (int)floorf(pv0 * (float)FORGE_H);
+                int gy_end   = (int)ceilf(pv1 * (float)FORGE_H);
+                for (int gy = gy_start - (gy_start % step_g); gy <= gy_end; gy += step_g) {
+                    int sy = cy + (int)lrintf((((float)gy / (float)FORGE_H) - pv0) / (pv1 - pv0) * (float)ch);
+                    ui_fill_rect(u, cx, sy, cw, 1, UCOL_LINE_STRONG, 52);
+                }
+                (void)cell_px_h;
             }
+            /* Crisp subtle dashed Symmetry Guides (H / V / 4-Way) */
+            if (f->mode == 2 && f->sym_mode > 0) {
+                uint32_t acc = ui_col_accent(u);
+                if (f->sym_mode == 1 || f->sym_mode == 3) {
+                    int sx = cx + (int)lrintf((0.5f - pu0) / (pu1 - pu0) * (float)cw);
+                    for (int dy = 6; dy < ch - 6; dy += 10) ui_fill_rect(u, sx, cy + dy, 1, 5, acc, 115);
+                }
+                if (f->sym_mode == 2 || f->sym_mode == 3) {
+                    int sy = cy + (int)lrintf((0.5f - pv0) / (pv1 - pv0) * (float)ch);
+                    for (int dx = 6; dx < cw - 6; dx += 10) ui_fill_rect(u, cx + dx, sy, 5, 1, acc, 115);
+                }
+            }
+            ui_clip_pop(u);
         }
 
-        /* Interactive draggable eye rings (subtle crosshair unless hovered/dragging so ASCII stays super clean!) */
+        /* Interactive draggable eye rings (in Paint mode, locked out of the way unless Move Eye Rings is ON!) */
         bool stage_hov = ui_in_rect(u, cx, cy, cw, ch);
+        bool eyes_editable = (f->mode != 2) || f->paint_move_eyes;
         bool over_eye = false;
-        for (int ei = 0; ei < f->eye_count; ei++) {
-            float ex = (float)cx + f->eye_x[ei] * (float)cw;
-            float ey = (float)cy + f->eye_y[ei] * (float)ch;
-            float r = (f->eye_w * (float)cw * 0.56f + f->eye_h * (float)ch * 0.74f) * 0.5f;
-            if (hypotf((float)u->mx - ex, (float)u->my - ey) <= r + 8.0f) {
-                over_eye = true;
-                u->cursor = UI_CURSOR_MOVE;
-                if (u->pressed && f->drag_eye < 0) { f->drag_eye = ei; u->active_id = 8300 + ei; }
+        if (eyes_editable) {
+            for (int ei = 0; ei < f->eye_count; ei++) {
+                float ex = (float)cx + ((f->eye_x[ei] - pu0) / (pu1 - pu0)) * (float)cw;
+                float ey = (float)cy + ((f->eye_y[ei] - pv0) / (pv1 - pv0)) * (float)ch;
+                float r = (f->eye_w * (float)cw * 0.56f + f->eye_h * (float)ch * 0.74f) * 0.5f * pz;
+                if (hypotf((float)u->mx - ex, (float)u->my - ey) <= r + 8.0f) {
+                    over_eye = true;
+                    u->cursor = UI_CURSOR_MOVE;
+                    if (u->pressed && f->drag_eye < 0) { f->drag_eye = ei; u->active_id = 8300 + ei; }
+                }
             }
         }
         if (f->drag_eye >= 0) {
             if (u->down) {
                 u->cursor = UI_CURSOR_MOVE;
-                float nu = clampf((float)(u->mx - cx) / (float)cw, 0.12f, 0.88f);
-                float nv = clampf((float)(u->my - cy) / (float)ch, 0.12f, 0.88f);
+                float nu = clampf(pu0 + ((float)(u->mx - cx) / (float)cw) * (pu1 - pu0), 0.12f, 0.88f);
+                float nv = clampf(pv0 + ((float)(u->my - cy) / (float)ch) * (pv1 - pv0), 0.12f, 0.88f);
                 f->eye_x[f->drag_eye] = nu; f->eye_y[f->drag_eye] = nv;
                 if (f->eye_count == 2) {
                     int other = 1 - f->drag_eye;
@@ -1562,47 +2343,156 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
             } else f->img_panning = false;
         }
 
-        if (f->mode == 2 && f->drag_eye < 0 && !over_eye && stage_hov) {
-            u->cursor = UI_CURSOR_CROSS;
-            int gx = (int)(((float)(u->mx - cx) / (float)cw) * (float)FORGE_W);
-            int gy = (int)(((float)(u->my - cy) / (float)ch) * (float)FORGE_H);
-            if (u->pressed) {
-                forge_push_undo(f);
-                f->painting_stroke = true;
-                f->last_px = gx; f->last_py = gy;
-                forge_paint_dab(f, gx, gy);
-            } else if (u->down && f->painting_stroke) {
-                int steps = abs(gx - f->last_px) + abs(gy - f->last_py) + 1;
-                if (steps > 64) steps = 64;
-                for (int s = 1; s <= steps; s++) {
-                    forge_paint_dab(f, f->last_px + ((gx - f->last_px) * s) / steps,
-                                       f->last_py + ((gy - f->last_py) * s) / steps);
-                }
-                f->last_px = gx; f->last_py = gy;
+        /* ==================== PRO PAINT CANVAS INTERACTION ==================== */
+        if (f->mode == 2 && !draw_live_ascii && f->drag_eye < 0 && !over_eye) {
+            /* Middle-mouse pan when zoomed */
+            if (stage_hov && u->mmb_down && !f->paint_panning) {
+                f->paint_panning = true;
+                f->ppan_sx = u->mx; f->ppan_sy = u->my;
+                f->ppan_ox = f->paint_pan_x; f->ppan_oy = f->paint_pan_y;
             }
+            if (f->paint_panning) {
+                if (u->mmb_down) {
+                    u->cursor = UI_CURSOR_MOVE;
+                    f->paint_pan_x = clampf(f->ppan_ox - (float)(u->mx - f->ppan_sx) / (float)cw * (pu1 - pu0), half_v, 1.0f - half_v);
+                    f->paint_pan_y = clampf(f->ppan_oy - (float)(u->my - f->ppan_sy) / (float)ch * (pv1 - pv0), half_v, 1.0f - half_v);
+                } else f->paint_panning = false;
+            }
+
+            /* Scroll wheel zooms smoothly around cursor */
+            if (stage_hov && u->wheel != 0) {
+                float nu = pu0 + ((float)(u->mx - cx) / (float)cw) * (pu1 - pu0);
+                float nv = pv0 + ((float)(u->my - cy) / (float)ch) * (pv1 - pv0);
+                float nz = clampf(f->paint_zoom + (float)u->wheel * 0.35f, 1.0f, 4.0f);
+                f->paint_zoom = nz;
+                if (nz <= 1.02f) { f->paint_zoom = 1.0f; f->paint_pan_x = 0.5f; f->paint_pan_y = 0.5f; }
+                else {
+                    float nh = 0.5f / nz;
+                    f->paint_pan_x = clampf(mixf(f->paint_pan_x, nu, 0.25f), nh, 1.0f - nh);
+                    f->paint_pan_y = clampf(mixf(f->paint_pan_y, nv, 0.25f), nh, 1.0f - nh);
+                }
+            }
+
+            float fgx = (pu0 + ((float)(u->mx - cx) / (float)cw) * (pu1 - pu0)) * (float)FORGE_W;
+            float fgy = (pv0 + ((float)(u->my - cy) / (float)ch) * (pv1 - pv0)) * (float)FORGE_H;
+            int igx = (int)floorf(fgx), igy = (int)floorf(fgy);
+            if (igx < 0) igx = 0; else if (igx >= FORGE_W) igx = FORGE_W - 1;
+            if (igy < 0) igy = 0; else if (igy >= FORGE_H) igy = FORGE_H - 1;
+
+            /* Instant Right-Click Eyedropper anytime without leaving your active tool! */
+            if (stage_hov && u->rmb_pressed) {
+                forge_pick_color_at(f, igx, igy);
+            }
+
+            if (stage_hov && !f->paint_panning) {
+                u->cursor = UI_CURSOR_CROSS;
+                if (u->pressed) {
+                    if (f->brush_tool == FTOOL_PICKER) {
+                        forge_pick_color_at(f, igx, igy);
+                    } else if (f->brush_tool == FTOOL_FILL) {
+                        forge_push_undo(f);
+                        f->color_mode = 1;
+                        forge_flood_fill(f, igx, igy);
+                    } else if (f->brush_tool == FTOOL_LINE || f->brush_tool == FTOOL_OVAL || f->brush_tool == FTOOL_BOX) {
+                        f->color_mode = 1;
+                        f->shape_dragging = true;
+                        f->shape_x0 = f->shape_x1 = igx;
+                        f->shape_y0 = f->shape_y1 = igy;
+                    } else {
+                        forge_push_undo(f);
+                        if (f->brush_tool == FTOOL_BRUSH) f->color_mode = 1;
+                        f->painting_stroke = true;
+                        f->last_px = fgx; f->last_py = fgy;
+                        forge_paint_dab_f(f, fgx, fgy, f->brush_tool);
+                    }
+                }
+            }
+
+            if (f->painting_stroke && u->down) {
+                forge_stroke_segment(f, f->last_px, f->last_py, fgx, fgy, f->brush_tool);
+                f->last_px = fgx; f->last_py = fgy;
+            }
+            if (f->shape_dragging) {
+                f->shape_x1 = igx; f->shape_y1 = igy;
+                if (!u->down) {
+                    forge_push_undo(f);
+                    forge_commit_shape(f, f->shape_x0, f->shape_y0, f->shape_x1, f->shape_y1, f->brush_tool, u->shift_down);
+                    f->shape_dragging = false;
+                }
+            }
+
+            /* Live Rubber-Band Shape Preview + Crisp Circular Brush Cursor Preview! */
+            ui_clip_push(u, cx + 1, cy + 1, cw - 2, ch - 2);
+            if (f->shape_dragging) {
+                int sx0 = f->shape_x0, sy0 = f->shape_y0, sx1 = f->shape_x1, sy1 = f->shape_y1;
+                forge_constrain_shape(f->brush_tool, sx0, sy0, &sx1, &sy1, u->shift_down);
+                float p0x[4], p0y[4], p1x[4], p1y[4];
+                int np = forge_sym_coords_f(f->sym_mode, (float)sx0, (float)sy0, p0x, p0y);
+                forge_sym_coords_f(f->sym_mode, (float)sx1, (float)sy1, p1x, p1y);
+                uint32_t pcol = f->paint_color;
+                for (int p = 0; p < np; p++) {
+                    float ax = (float)cx + ((p0x[p] / (float)FORGE_W - pu0) / (pu1 - pu0)) * (float)cw;
+                    float ay = (float)cy + ((p0y[p] / (float)FORGE_H - pv0) / (pv1 - pv0)) * (float)ch;
+                    float bx = (float)cx + ((p1x[p] / (float)FORGE_W - pu0) / (pu1 - pu0)) * (float)cw;
+                    float by = (float)cy + ((p1y[p] / (float)FORGE_H - pv0) / (pv1 - pv0)) * (float)ch;
+                    if (f->brush_tool == FTOOL_LINE) {
+                        ui_line_aa(u, ax, ay, bx, by, 2.0f, pcol, 230);
+                    } else if (f->brush_tool == FTOOL_BOX) {
+                        int rx0 = (int)fminf(ax, bx), ry0 = (int)fminf(ay, by);
+                        int rw0 = (int)fabsf(bx - ax) + 1, rh0 = (int)fabsf(by - ay) + 1;
+                        ui_round_rect(u, rx0, ry0, rw0, rh0, 0.0f, pcol, f->shape_filled ? 60 : 0, pcol, 235);
+                    } else if (f->brush_tool == FTOOL_OVAL) {
+                        float ecx = (ax + bx) * 0.5f, ecy = (ay + by) * 0.5f;
+                        float erx = fabsf(bx - ax) * 0.5f, ery = fabsf(by - ay) * 0.5f;
+                        float ox = ecx + erx, oy = ecy;
+                        for (int k = 1; k <= 40; k++) {
+                            float ang = (float)k * (2.0f * (float)M_PI / 40.0f);
+                            float nx = ecx + cosf(ang) * erx, ny = ecy + sinf(ang) * ery;
+                            ui_line_aa(u, ox, oy, nx, ny, 1.8f, pcol, 230);
+                            ox = nx; oy = ny;
+                        }
+                    }
+                }
+            } else if (stage_hov && !f->paint_panning &&
+                       (f->brush_tool == FTOOL_BRUSH || f->brush_tool == FTOOL_ERASER || f->brush_tool == FTOOL_SHADE)) {
+                float px_rad = f->brush_rad * ((float)cw / ((pu1 - pu0) * (float)FORGE_W));
+                if (px_rad < 3.0f) px_rad = 3.0f;
+                uint32_t ring_col = (f->brush_tool == FTOOL_ERASER) ? UCOL_DANGER
+                                  : ((f->brush_tool == FTOOL_SHADE) ? UCOL_WARN : f->paint_color);
+                float gpx[4], gpy[4];
+                int np = forge_sym_coords_f(f->sym_mode, fgx, fgy, gpx, gpy);
+                for (int p = 0; p < np; p++) {
+                    float sx = (float)cx + ((gpx[p] / (float)FORGE_W - pu0) / (pu1 - pu0)) * (float)cw;
+                    float sy = (float)cy + ((gpy[p] / (float)FORGE_H - pv0) / (pv1 - pv0)) * (float)ch;
+                    ui_circle(u, sx, sy, px_rad, 0, 0, ring_col, (p == 0) ? 235 : 110, (p == 0) ? 1.6f : 1.1f);
+                }
+            }
+            ui_clip_pop(u);
         }
         if (!u->down) f->painting_stroke = false;
 
-        /* Draw clean eye handles when hovered/dragging or in Solid Guide mode */
-        if (stage_hov || f->drag_eye >= 0 || !draw_live_ascii) {
+        /* Draw clean eye handles when enabled and hovered/dragging or in Solid Guide mode */
+        if (eyes_editable && (stage_hov || f->drag_eye >= 0 || !draw_live_ascii)) {
+            ui_clip_push(u, cx + 1, cy + 1, cw - 2, ch - 2);
             for (int ei = 0; ei < f->eye_count; ei++) {
-                float ex = (float)cx + f->eye_x[ei] * (float)cw;
-                float ey = (float)cy + f->eye_y[ei] * (float)ch;
-                float r = (f->eye_w * (float)cw * 0.54f + f->eye_h * (float)ch * 0.70f) * 0.5f;
+                float ex = (float)cx + ((f->eye_x[ei] - pu0) / (pu1 - pu0)) * (float)cw;
+                float ey = (float)cy + ((f->eye_y[ei] - pv0) / (pv1 - pv0)) * (float)ch;
+                float r = (f->eye_w * (float)cw * 0.54f + f->eye_h * (float)ch * 0.70f) * 0.5f * pz;
                 bool act = (f->drag_eye == ei);
-                ui_circle(u, ex, ey, r, UCOL_ACCENT, act ? 36 : 12, UCOL_ACCENT, act ? 245 : 155, act ? 2.0f : 1.3f);
-                ui_circle(u, ex, ey, 2.5f, UCOL_ACCENT, 220, 0, 0, 0);
+                ui_circle(u, ex, ey, r, ui_col_accent(u), act ? 36 : 12, ui_col_accent(u), act ? 245 : 155, act ? 2.0f : 1.3f);
+                ui_circle(u, ex, ey, 2.5f, ui_col_accent(u), 220, 0, 0, 0);
             }
+            ui_clip_pop(u);
         }
     }
 
     const char *hint = (f->mode == 1)
-        ? "Drag to frame image · Scroll to zoom · Toggle Living Motion FX on the right"
-        : ((f->mode == 2) ? "Paint directly on the grid · Live ASCII updates on the right · Drag green rings for eyes"
-                          : "Live high-res ASCII preview · Hover canvas to drag eye placement · Switch parts on the left");
+        ? "Drag to frame image \xc2\xb7 Scroll to zoom \xc2\xb7 Toggle Living Motion FX on the right"
+        : ((f->mode == 2) ? "Drag: Paint \xc2\xb7 RMB: Pick \xc2\xb7 Scroll: Zoom \xc2\xb7 MMB: Pan \xc2\xb7 Ctrl+Z/Y"
+                          : "Live high-res ASCII preview \xc2\xb7 Hover canvas to drag eye placement");
     ui_text_center(u, UI_FONT_XS, mid_x, cy + ch + 14, mid_w, 18, hint, UCOL_TEXT_DIM, 255);
 
-    /* ==================== RIGHT PANEL (LIVING FX + RIGGING) ==================== */
+    /* ==================== RIGHT PANEL (COLOR STUDIO + LIVE ASCII + LIVING FX) ==================== */
     if (ui_in_rect(u, right_x, body_y, right_w, body_h) && u->wheel != 0) f->right_scroll -= (float)u->wheel * 34.0f;
     if (f->right_scroll < 0.0f) f->right_scroll = 0.0f;
     if (f->right_scroll > f->right_scroll_max) f->right_scroll = f->right_scroll_max;
@@ -1612,15 +2502,103 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
     int start_ry = body_y + 16 - (int)lrintf(f->right_scroll);
     int ry = start_ry;
 
-    /* In Paint mode, show crisp Live ASCII preview box on the right while painting on the grid */
-    if (f->mode == 2 && prev_eng->cchar.valid) {
-        ui_text(u, UI_FONT_XS, rx, ry, "LIVE ASCII OUTPUT", UCOL_TEXT_DIM, 255); ry += 18;
-        int pw = rw; if (pw > 272) pw = 272;
-        int ph = 160;
-        blit_to_screen(prev_eng, f->preview_fb, pw, ph, f->preview_xmap);
-        ui_round_rect(u, rx - 1, ry - 1, pw + 2, ph + 2, 11.0f, UCOL_BG_WELL, 255, UCOL_LINE_STRONG, 255);
-        ui_blit_rounded(u, rx, ry, pw, ph, 10.0f, f->preview_fb, pw, ph);
-        ry += ph + 16;
+    /* In Paint mode, show crisp Live ASCII Output + Pro Color Studio right on the top! */
+    if (f->mode == 2) {
+        int lg = u->font_large ? 1 : 0;
+        int lh_xs = ui_get_font(u, UI_FONT_XS)->line_h;
+
+        if (prev_eng->cchar.valid) {
+            ui_text(u, UI_FONT_XS, rx, ry, "LIVE ASCII OUTPUT", UCOL_TEXT_DIM, 255);
+            ry += lh_xs + 4;
+            int pw = rw; if (pw > 286) pw = 286;
+            int ph = 152;
+            blit_to_screen(prev_eng, f->preview_fb, pw, ph, f->preview_xmap);
+            ui_round_rect(u, rx - 1, ry - 1, pw + 2, ph + 2, 11.0f, UCOL_BG_WELL, 255, UCOL_LINE_STRONG, 255);
+            ui_blit_rounded(u, rx, ry, pw, ph, 10.0f, f->preview_fb, pw, ph);
+            ry += ph + 14;
+        }
+
+        /* Artist Color Studio: Primary/Secondary + Auto 5-Step Shade Ramp + 16 Swatches + HSV Bars */
+        ui_text(u, UI_FONT_SB, rx, ry, "COLOR STUDIO", UCOL_TEXT_SUB, 255);
+        char hex_s[16];
+        snprintf(hex_s, sizeof(hex_s), "#%06X", (unsigned)(f->paint_color & 0xFFFFFFu));
+        ui_text(u, UI_FONT_MONO, rx + rw - ui_text_w_ctx(u, UI_FONT_MONO, hex_s), ry + 1, hex_s, UCOL_TEXT_SUB, 255);
+        ry += ui_get_font(u, UI_FONT_SB)->line_h + 6;
+
+        int ccard_h = lg ? 286 : 262;
+        ui_round_rect(u, rx, ry, rw, ccard_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        int cx_r = rx + 12, cw_r = rw - 24, cy_r = ry + 12;
+
+        /* Primary & Secondary Swatch Chips + Swap (X) button */
+        ui_round_rect(u, cx_r, cy_r, 56, 30, 8.0f, f->paint_color, 255, UCOL_TEXT, 220);
+        if (ui_btn(u, 8360, cx_r + 62, cy_r, 64, 30, "Swap", UI_BTN_SECONDARY, false)) {
+            uint32_t tmp = f->paint_color;
+            forge_set_paint_rgb(f, f->paint_color_alt);
+            f->paint_color_alt = tmp;
+        }
+        bool alt_hov = ui_in_rect(u, cx_r + 132, cy_r, 42, 30);
+        if (alt_hov) {
+            u->cursor = UI_CURSOR_HAND;
+            if (u->pressed) {
+                uint32_t tmp = f->paint_color;
+                forge_set_paint_rgb(f, f->paint_color_alt);
+                f->paint_color_alt = tmp;
+            }
+        }
+        ui_round_rect(u, cx_r + 132, cy_r, 42, 30, 8.0f, f->paint_color_alt, 255, alt_hov ? UCOL_TEXT : ui_col_line_strong(u), 255);
+        ui_text_ellip(u, UI_FONT_XS, cx_r + 180, cy_r + 7, cw_r - 180, "2nd / Rim", UCOL_TEXT_DIM, 255);
+        cy_r += 38;
+
+        /* 5-Step Auto Shade Ramp (Shadow -> Base -> Highlight) — makes pro shading 1-click easy! */
+        ui_text(u, UI_FONT_XS, cx_r, cy_r, "SHADE RAMP", UCOL_TEXT_DIM, 255);
+        cy_r += lh_xs + 3;
+        int ramp_gap = 5, ramp_w = (cw_r - ramp_gap * 4) / 5;
+        float rv_mult[5] = { 0.38f, 0.66f, 1.00f, 1.00f, 1.00f };
+        float rs_mult[5] = { 1.12f, 1.06f, 1.00f, 0.68f, 0.30f };
+        float rv_lift[5] = { 0.00f, 0.00f, 0.00f, 0.24f, 0.56f };
+        for (int s = 0; s < 5; s++) {
+            float sh = f->paint_h;
+            float ss = clamp01(f->paint_s * rs_mult[s]);
+            float sv = clamp01(f->paint_v * rv_mult[s] + rv_lift[s]);
+            uint32_t sc = ui_hsv_to_rgb(sh, ss, sv);
+            int sx = cx_r + s * (ramp_w + ramp_gap);
+            bool hov = ui_in_rect(u, sx, cy_r, ramp_w, 22);
+            if (hov) {
+                u->cursor = UI_CURSOR_HAND;
+                if (u->pressed) { forge_set_paint_rgb(f, sc); f->color_mode = 1; f->dirty = true; }
+            }
+            ui_round_rect(u, sx, cy_r, ramp_w, 22, 6.0f, sc, 255, hov ? UCOL_TEXT : ui_col_line(u), hov ? 255 : 180);
+        }
+        cy_r += 30;
+
+        /* 16 Curated Artist Swatches (2 rows x 8) */
+        static const uint32_t ART_PAL[16] = {
+            0xFFF8F0u, 0xFCD5B5u, 0xF59E42u, 0xFACC15u, 0x8FE64Cu, 0x34D399u, 0x38BDF8u, 0x6366F1u,
+            0xC084FCu, 0xF472B6u, 0xEF4444u, 0xB45309u, 0x94A3B8u, 0x475569u, 0x1E293Bu, 0x0F1117u
+        };
+        for (int i = 0; i < 16; i++) {
+            int col = i % 8, row = i / 8;
+            float sx = (float)cx_r + 13.0f + (float)col * ((float)(cw_r - 26) / 7.0f);
+            float sy = (float)cy_r + 12.0f + (float)row * 29.0f;
+            bool sel = (f->paint_color == ART_PAL[i]);
+            bool hov = hypotf((float)u->mx - sx, (float)u->my - sy) <= 12.5f;
+            if (hov) {
+                u->cursor = UI_CURSOR_HAND;
+                if (u->pressed) { forge_set_paint_rgb(f, ART_PAL[i]); f->color_mode = 1; f->dirty = true; }
+            }
+            ui_circle(u, sx, sy, sel ? 11.5f : (hov ? 10.8f : 9.8f), ART_PAL[i], 255,
+                      sel ? UCOL_TEXT : ui_col_line_strong(u), sel ? 255 : 160, sel ? 2.2f : 1.0f);
+        }
+        cy_r += 62;
+
+        /* Rainbow Hue + Saturation + Brightness Gradient Sliders */
+        if (ui_hsv_slider(u, 8370, cx_r, cy_r, cw_r, 0, f->paint_h, f->paint_s, f->paint_v, &f->paint_h)) { forge_sync_hsv_to_rgb(f); f->color_mode = 1; }
+        cy_r += lg ? 30 : 27;
+        if (ui_hsv_slider(u, 8371, cx_r, cy_r, cw_r, 1, f->paint_h, f->paint_s, f->paint_v, &f->paint_s)) { forge_sync_hsv_to_rgb(f); f->color_mode = 1; }
+        cy_r += lg ? 30 : 27;
+        if (ui_hsv_slider(u, 8372, cx_r, cy_r, cw_r, 2, f->paint_h, f->paint_s, f->paint_v, &f->paint_v)) { forge_sync_hsv_to_rgb(f); f->color_mode = 1; }
+
+        ry += ccard_h + 16;
     }
 
     ui_text(u, UI_FONT_SB, rx, ry, "COLOR MODE", UCOL_TEXT_SUB, 255); ry += 22;

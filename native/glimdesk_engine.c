@@ -246,7 +246,7 @@ typedef struct {
     uint32_t *bg_scaled;
     int bg_scaled_w, bg_scaled_h;
     float bg_scaled_dim;
-    int bg_scaled_preset, bg_scaled_fit, bg_scaled_blur, bg_scaled_var;
+    int bg_scaled_preset, bg_scaled_fit, bg_scaled_blur;
     uint8_t bg_scaled_r, bg_scaled_g, bg_scaled_b;
     bool bg_scaled_is_photo;
 
@@ -416,11 +416,11 @@ static void apply_color_filters(const Config *cfg, float ink, float *r, float *g
 
     fr = clamp01(fr); fg = clamp01(fg); fb = clamp01(fb);
 
-    /* Blend seamlessly onto exact background color by ink coverage & opacity */
-    float cov = smoothf(ink * 7.5f) * cfg->opacity;
-    float br = cfg->bg_r / 255.0f;
-    float bg = cfg->bg_g / 255.0f;
-    float bb = cfg->bg_b / 255.0f;
+    /* Blend cleanly onto fixed neutral dark ink base (6,7,11) so Backdrop Base Tint NEVER bleeds into the character! */
+    float cov = smoothf(ink * 7.5f);
+    const float br = 6.0f / 255.0f;
+    const float bg = 7.0f / 255.0f;
+    const float bb = 11.0f / 255.0f;
     fr = mixf(br, fr, cov);
     fg = mixf(bg, fg, cov);
     fb = mixf(bb, fb, cov);
@@ -452,13 +452,13 @@ static void rebuild_tiles(Engine *e) {
                         float ink = lum * (0.16f + 0.84f * ((float)mask[p] / 255.0f));
                         float r, g, b;
                         if (use_pal) {
-                            r = (float)cfg->bg_r + ink * mixf(pale[0], deep[0], red);
-                            g = (float)cfg->bg_g + ink * mixf(pale[1], deep[1], red);
-                            b = (float)cfg->bg_b + ink * mixf(pale[2], deep[2], red);
+                            r = 6.0f + ink * mixf(pale[0], deep[0], red);
+                            g = 7.0f + ink * mixf(pale[1], deep[1], red);
+                            b = 11.0f + ink * mixf(pale[2], deep[2], red);
                         } else {
-                            r = (float)cfg->bg_r + 247.0f * ink;
-                            g = (float)cfg->bg_g + (235.0f - 201.0f * red) * ink;
-                            b = (float)cfg->bg_b + (225.0f - 187.0f * red) * ink;
+                            r = 6.0f + 247.0f * ink;
+                            g = 7.0f + (235.0f - 201.0f * red) * ink;
+                            b = 11.0f + (225.0f - 187.0f * red) * ink;
                         }
                         apply_color_filters(cfg, ink, &r, &g, &b);
                         /* BGRX little-endian (matches X11 TrueColor & Windows DIB) */
@@ -2009,9 +2009,9 @@ static void render_custom_char_frame(Engine *e, double t) {
                 for (int y = 0; y < VE_GH; y++, dst += EYE_W) {
                     for (int x = 0; x < VE_GW; x++) {
                         float ink = l * (0.14f + 0.86f * ((float)mask[y * VE_GW + x] / 255.0f));
-                        float r = (float)cfg->bg_r + ink * sr * 1.15f;
-                        float g = (float)cfg->bg_g + ink * sg * 1.15f;
-                        float b = (float)cfg->bg_b + ink * sb * 1.15f;
+                        float r = 6.0f + ink * sr * 1.15f;
+                        float g = 7.0f + ink * sg * 1.15f;
+                        float b = 11.0f + ink * sb * 1.15f;
                         apply_color_filters(cfg, ink, &r, &g, &b);
                         dst[x] = (0xFFu << 24) | ((uint32_t)(uint8_t)r << 16) | ((uint32_t)(uint8_t)g << 8) | (uint32_t)(uint8_t)b;
                     }
@@ -3253,11 +3253,38 @@ static void engine_box_blur_bg(uint32_t *buf, int w, int h, int radius) {
     free(tmp);
 }
 
+/* Derive ambient backdrop & particle accent strictly from Backdrop Base Tint (bg_r/g/b),
+ * completely decoupled from Gallery character color (cfg->variant). */
+static void engine_backdrop_accent(const Config *cfg, int preset_hint, float *ar, float *ag, float *ab) {
+    float br = (float)cfg->bg_r, bg = (float)cfg->bg_g, bb = (float)cfg->bg_b;
+    float cmax = fmaxf(br, fmaxf(bg, bb));
+    float cmin = fminf(br, fminf(bg, bb));
+    float chroma = cmax - cmin;
+    if (chroma >= 10.0f) {
+        float nr = (br - cmin) / chroma;
+        float ng = (bg - cmin) / chroma;
+        float nb = (bb - cmin) / chroma;
+        float sat = clamp01((chroma / fmaxf(cmax, 1.0f) - 0.18f) / 0.55f);
+        float k = 0.35f + 0.65f * sat;
+        *ar = mixf(145.0f, 38.0f + nr * 212.0f, k);
+        *ag = mixf(165.0f, 38.0f + ng * 212.0f, k);
+        *ab = mixf(205.0f, 38.0f + nb * 212.0f, k);
+        return;
+    }
+    switch (preset_hint) {
+        case 1: *ar = 140.0f; *ag = 162.0f; *ab = 208.0f; break;
+        case 2: *ar = 84.0f;  *ag = 192.0f; *ab = 238.0f; break;
+        case 3: *ar = 88.0f;  *ag = 188.0f; *ab = 228.0f; break;
+        case 4: *ar = 166.0f; *ag = 196.0f; *ab = 248.0f; break;
+        case 5: *ar = 242.0f; *ag = 128.0f; *ab = 62.0f;  break;
+        default: *ar = 148.0f; *ag = 186.0f; *ab = 236.0f; break;
+    }
+}
+
 static void engine_render_ambient_bg(Engine *e, int sw, int sh) {
     if (e->bg_scaled && !e->bg_scaled_is_photo &&
         e->bg_scaled_w == sw && e->bg_scaled_h == sh &&
         e->bg_scaled_preset == e->cfg.bg_preset &&
-        e->bg_scaled_var == e->cfg.variant &&
         e->bg_scaled_r == e->cfg.bg_r && e->bg_scaled_g == e->cfg.bg_g && e->bg_scaled_b == e->cfg.bg_b) {
         return;
     }
@@ -3266,18 +3293,13 @@ static void engine_render_ambient_bg(Engine *e, int sw, int sh) {
     if (!e->bg_scaled) return;
     e->bg_scaled_w = sw; e->bg_scaled_h = sh;
     e->bg_scaled_preset = e->cfg.bg_preset;
-    e->bg_scaled_var = e->cfg.variant;
     e->bg_scaled_r = e->cfg.bg_r; e->bg_scaled_g = e->cfg.bg_g; e->bg_scaled_b = e->cfg.bg_b;
     e->bg_scaled_is_photo = false;
 
-    /* Theme accent color for ambient presets */
-    int v = e->cfg.variant;
-    if (v < 0 || v >= NUM_EYES) v = 10;
-    float ar = (v == 0) ? 224.0f : INKS[v][1][0][0];
-    float ag = (v == 0) ? 72.0f  : INKS[v][1][0][1];
-    float ab = (v == 0) ? 90.0f  : INKS[v][1][0][2];
-    float br = (float)e->cfg.bg_r, bg = (float)e->cfg.bg_g, bb = (float)e->cfg.bg_b;
     int preset = e->cfg.bg_preset;
+    float ar = 140.0f, ag = 162.0f, ab = 208.0f;
+    engine_backdrop_accent(&e->cfg, preset, &ar, &ag, &ab);
+    float br = (float)e->cfg.bg_r, bg = (float)e->cfg.bg_g, bb = (float)e->cfg.bg_b;
 
     for (int y = 0; y < sh; y++) {
         float ny = ((float)y + 0.5f) / (float)sh;
@@ -3530,28 +3552,38 @@ static void engine_render_particles(Engine *e, uint32_t *dst, int sw, int sh) {
     if (count < 8) count = 8;
     if (count > MAX_AMBIENT_PARTICLES) count = MAX_AMBIENT_PARTICLES;
 
-    /* Theme-harmonized particle colors */
-    int v = e->cfg.variant;
-    if (v < 0 || v >= NUM_EYES) v = 10;
-    const float *p_hi = e->cfg.custom_palette ? e->cfg.cp[1][0] : INKS[v][1][0];
-    const float *p_lo = e->cfg.custom_palette ? e->cfg.cp[0][0] : INKS[v][0][0];
-    float tr = (v == 0 && !e->cfg.custom_palette) ? 242.0f : p_hi[0];
-    float tg = (v == 0 && !e->cfg.custom_palette) ? 94.0f  : p_hi[1];
-    float tb = (v == 0 && !e->cfg.custom_palette) ? 114.0f : p_hi[2];
-    float sr = (v == 0 && !e->cfg.custom_palette) ? 255.0f : p_lo[0];
-    float sg = (v == 0 && !e->cfg.custom_palette) ? 186.0f : p_lo[1];
-    float sb = (v == 0 && !e->cfg.custom_palette) ? 196.0f : p_lo[2];
+    /* Backdrop-harmonized particle colors (independent of Gallery character color!) */
+    float br = (float)e->cfg.bg_r, bg = (float)e->cfg.bg_g, bb = (float)e->cfg.bg_b;
+    float bg_chroma = fmaxf(br, fmaxf(bg, bb)) - fminf(br, fminf(bg, bb));
+    float bar = 148.0f, bag = 186.0f, bab = 236.0f;
+    engine_backdrop_accent(&e->cfg, e->cfg.bg_preset, &bar, &bag, &bab);
 
-    if (mode == 4) {
-        /* Embers: warm fiery orange-gold blended with active theme */
-        tr = mixf(255.0f, tr, 0.30f);
-        tg = mixf(142.0f, tg, 0.30f);
-        tb = mixf(52.0f,  tb, 0.30f);
-    } else if (mode == 5) {
-        /* Petals: luminous pastel blossom tint */
-        tr = mixf(255.0f, tr, 0.48f);
-        tg = mixf(198.0f, tg, 0.48f);
-        tb = mixf(226.0f, tb, 0.48f);
+    float tr = 246.0f, tg = 212.0f, tb = 118.0f;
+    float sr = 255.0f, sg = 234.0f, sb = 186.0f;
+    if (mode == 1) { /* Fireflies */
+        tr = 246.0f; tg = 210.0f; tb = 112.0f;
+        sr = 255.0f; sg = 238.0f; sb = 184.0f;
+    } else if (mode == 2) { /* Stardust */
+        tr = 166.0f; tg = 204.0f; tb = 255.0f;
+        sr = 224.0f; sg = 236.0f; sb = 255.0f;
+    } else if (mode == 3) { /* Matrix */
+        tr = 86.0f;  tg = 236.0f; tb = 132.0f;
+        sr = 168.0f; sg = 255.0f; sb = 196.0f;
+    } else if (mode == 4) { /* Embers */
+        tr = 255.0f; tg = 138.0f; tb = 52.0f;
+        sr = 255.0f; sg = 204.0f; sb = 116.0f;
+    } else if (mode == 5) { /* Petals */
+        tr = 255.0f; tg = 176.0f; tb = 216.0f;
+        sr = 255.0f; sg = 222.0f; sb = 238.0f;
+    }
+    if (bg_chroma >= 10.0f) {
+        float tint_k = (mode == 4 || mode == 5) ? 0.35f : 0.65f;
+        tr = mixf(tr, bar, tint_k);
+        tg = mixf(tg, bag, tint_k);
+        tb = mixf(tb, bab, tint_k);
+        sr = mixf(sr, mixf(bar, 255.0f, 0.35f), tint_k);
+        sg = mixf(sg, mixf(bag, 255.0f, 0.35f), tint_k);
+        sb = mixf(sb, mixf(bab, 255.0f, 0.35f), tint_k);
     }
 
     float res_sc = (float)sh / 1080.0f;
@@ -3785,11 +3817,11 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
         x_map[x] = ex;
     }
 
+    uint32_t op256 = (uint32_t)lrintf(clampf(e->cfg.opacity, 0.1f, 1.0f) * 256.0f);
+
     if (bg_img) {
         /* Composite companion ON TOP of background image or ambient backdrop! */
-        uint32_t op256 = (uint32_t)lrintf(clampf(e->cfg.opacity, 0.1f, 1.0f) * 256.0f);
         bool is_screen = e->cfg.bg_image_enabled && e->cfg.bg_image_screen;
-        int br = (int)e->cfg.bg_r, bgc = (int)e->cfg.bg_g, bb = (int)e->cfg.bg_b;
         for (int y = y0; y < y1; y++) {
             uint32_t *row = dst + (size_t)y * sw;
             const uint32_t *bgrow = bg_img + (size_t)y * sw;
@@ -3804,7 +3836,7 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
                     int ex = x_map[x];
                     uint32_t ca = arow[ex / VE_GW];
                     if (ca == 0) row[x] = bgrow[x];
-                    else row[x] = screen_px(bgrow[x], src[ex], br, bgc, bb, (ca * op256) >> 8);
+                    else row[x] = screen_px(bgrow[x], src[ex], 6, 7, 11, (ca * op256) >> 8);
                 }
             } else {
                 for (int x = x0; x < x1; x++) {
@@ -3825,21 +3857,8 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
         return;
     }
 
+    /* Solid Base Tint backdrop: composite character strictly via cell_alpha so Base Tint ONLY colors the backdrop! */
     bool any_exposed = (x0 > 0) || (x1 < sw) || (y0 > 0) || (y1 < sh);
-    if (!any_exposed) {
-        /* Fast path: 100% fullscreen cover, zero overhead */
-        for (int y = 0; y < sh; y++) {
-            uint32_t *row = dst + (size_t)y * sw;
-            int ey = (int)((float)(y - oy) * inv_dh);
-            if (ey >= EYE_H) ey = EYE_H - 1;
-            const uint32_t *src = e->eye_buf + (size_t)ey * EYE_W;
-            for (int x = 0; x < sw; x++) row[x] = src[x_map[x]];
-        }
-        engine_render_particles(e, dst, sw, sh);
-        return;
-    }
-
-    /* Zoomed-out / shifted path: smooth 5% edge fade into bg_px on exposed borders */
     int fx_w = dw / 20; if (fx_w < 1) fx_w = 1;
     int fy_h = dh / 16; if (fy_h < 1) fy_h = 1;
     for (int y = y0; y < y1; y++) {
@@ -3848,24 +3867,38 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
         int ey = (int)((float)(y - oy) * inv_dh);
         if (ey >= EYE_H) ey = EYE_H - 1;
         const uint32_t *src = e->eye_buf + (size_t)ey * EYE_W;
+        const uint8_t *arow = e->cell_alpha + (size_t)(ey / VE_GH) * COLS;
 
         float vy = 1.0f;
-        if (y0 > 0 && (y - y0) < fy_h) vy = smoothf((float)(y - y0) / (float)fy_h);
-        if (y1 < sh && (y1 - 1 - y) < fy_h) {
-            float vy2 = smoothf((float)(y1 - 1 - y) / (float)fy_h);
-            if (vy2 < vy) vy = vy2;
+        if (any_exposed) {
+            if (y0 > 0 && (y - y0) < fy_h) vy = smoothf((float)(y - y0) / (float)fy_h);
+            if (y1 < sh && (y1 - 1 - y) < fy_h) {
+                float vy2 = smoothf((float)(y1 - 1 - y) / (float)fy_h);
+                if (vy2 < vy) vy = vy2;
+            }
         }
 
         for (int x = x0; x < x1; x++) {
-            float vx = 1.0f;
-            if (x0 > 0 && (x - x0) < fx_w) vx = smoothf((float)(x - x0) / (float)fx_w);
-            if (x1 < sw && (x1 - 1 - x) < fx_w) {
-                float vx2 = smoothf((float)(x1 - 1 - x) / (float)fx_w);
-                if (vx2 < vx) vx = vx2;
+            int ex = x_map[x];
+            uint32_t ca = arow[ex / VE_GW];
+            if (ca == 0) {
+                row[x] = bg_px;
+                continue;
             }
-            float v = vx * vy;
-            if (v >= 0.996f) row[x] = src[x_map[x]];
-            else row[x] = blend_px(bg_px, src[x_map[x]], (uint32_t)(v * 256.0f));
+            uint32_t a = (ca * op256) >> 8;
+            if (any_exposed) {
+                float vx = 1.0f;
+                if (x0 > 0 && (x - x0) < fx_w) vx = smoothf((float)(x - x0) / (float)fx_w);
+                if (x1 < sw && (x1 - 1 - x) < fx_w) {
+                    float vx2 = smoothf((float)(x1 - 1 - x) / (float)fx_w);
+                    if (vx2 < vx) vx = vx2;
+                }
+                float v = vx * vy;
+                if (v < 0.996f) a = (uint32_t)((float)a * v);
+            }
+            if (a >= 254u) row[x] = src[ex];
+            else if (a == 0u) row[x] = bg_px;
+            else row[x] = blend_px(bg_px, src[ex], a);
         }
         for (int x = x1; x < sw; x++) row[x] = bg_px;
     }

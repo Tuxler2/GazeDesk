@@ -33,7 +33,8 @@ Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat 
 - **Instant Auto-Sync (Zero Dropouts)**: Every click, palette change, standing animation, or stage drag hot-reloads the running desktop wallpaper silently in-place without turning it off or flashing.
 - **Character-Aware Animations**: `Behavior → Animations`, quick triggers, and the live stage dock automatically show only the animations, auras, and triggers supported by the currently selected companion.
 - **Music-Reactive & Alive**: Real-time 3-band system audio analysis (Bass / Mid / Treble), beat onset detection, median BPM locking, live equalizer mouths on Mecha screens, and 6 standing idle animations.
-- **3-Mode Character Forge**: Sculpt custom Creatures, Mecha & Cosmic characters with a crisp full-resolution **Live ASCII** stage, convert **any photo** into an animated ASCII companion with 3D mouse parallax & FX, or paint freely with mirror symmetry.
+- **Independent Character & Backdrop Colors**: Selecting a color in **Gallery** applies strictly to the character (never tinting ambient scenes or particles), while selecting a **Backdrop Tint** or scene in **Backdrop** applies strictly to the background (never tinting the character).
+- **3-Mode Character Forge + Pro Paint Studio**: Sculpt custom Creatures, Mecha & Cosmic characters with a crisp full-resolution **Live ASCII** stage, convert **any photo** into an animated ASCII companion with 3D mouse parallax & FX, or sketch from scratch / paint over any of the 45 built-in companions in the **Pro Paint Studio** (8 drawing tools, smooth strokes, opacity & hardness, Alpha Lock, 4-Way symmetry, 4× zoom/pan, pixel grid, 24-step Undo/Redo, and HSV + 5-step Auto Shade Ramp).
 - **Native Performance**: Renders 1080p in ~5–10 ms/frame (~12 MB RAM) and automatically pauses at **0% CPU** whenever fullscreen games or videos are running.
 - **Built-in Updater**: Checks GitHub Releases in-app and updates itself in one click with release notes.
 
@@ -53,11 +54,11 @@ Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat 
 
 | Section | What You Can Do |
 | --- | --- |
-| **Gallery** | Pure visual ASCII gallery organized into **Creatures (15)**, **Mecha (15)**, **Cosmic (15)**, and **Custom** sections with clear section header bars, instant palette swatches, and one-click **+ New** / **Edit Selected** into Character Forge. |
+| **Gallery** | Pure visual ASCII gallery organized into **Creatures (15)**, **Mecha (15)**, **Cosmic (15)**, and **Custom** sections with clear section header bars, character-only palette swatches, and one-click **+ New** / **Edit Selected** into Character Forge. |
 | **Behavior — Music** | System audio loopback (WASAPI on Windows with automatic device hot-switching; PulseAudio/PipeWire on Linux), live 28-bar spectrum & Now Playing readout, 5 dance styles (*Headbob*, *Sway & Groove*, *Hyper Rave*, *Chill Lo-Fi*, *Soundwave Aura*), beat rim glow, and sparkle bursts. |
 | **Behavior — Animations** | Character-aware animation controls showing only the standing animations, habits, auras, and instant triggers supported by the active companion (e.g., *Happy Purr* / *Cozy Sleep* / *Wink* on Felines, *Standby* / *Happy ^ ^* on Screen-Bots, single-optic filtering on Cyclops/Seraph/Eyeless characters), plus 5 personalities and periodic auto-animations. |
-| **Character Forge** | Full-resolution **Live ASCII** center stage with large accessible controls: **Build** mode (15 Creature/Mecha/Cosmic presets, 12 head silhouettes, 12 headgear styles, 10 accessories, 8 markings, 8 expressions, 3 color rails), **From Image** (*Auto Cutout*, *Ink Sketch*, *Luma Pop*, *Soft Frame* + *3D Mouse Parallax*, *Energy Scan Wave*, *Orbiting Sparks*), and mirror-symmetry **Paint** mode. |
-| **Backdrop** | 6 built-in ambient scenes (*Pure Solid*, *Spotlight*, *Aurora*, *Synth Grid*, *Starfield*, *Warm Ember*), **Living Ambient Particles** (*Auto*, *Fireflies*, *Stardust*, *Matrix*, *Embers*, *Petals*, *Off* + density slider), or any custom wallpaper image with *Fill / Fit / Center* framing, 2-pass *Bokeh Blur*, *Darken*, *Overlay / Hologram* blending, and automatic companion palette matching. |
+| **Character Forge** | Full-resolution **Live ASCII** stage with large accessible controls: **Build** mode (15 Creature/Mecha/Cosmic presets, 12 head silhouettes, 12 headgear styles, 10 accessories, 8 markings, 8 expressions, 3 color rails), **From Image** (*Auto Cutout*, *Ink Sketch*, *Luma Pop*, *Soft Frame* + *3D Mouse Parallax*, *Energy Scan Wave*, *Orbiting Sparks*), and **Pro Paint Studio** (*Brush*, *Eraser*, *Fill*, *Picker*, *Line*, *Oval*, *Box*, *Shade* Lighten/Darken/Soften, *Alpha Lock*, *Off/H/V/4-Way* symmetry, 4× zoom & pan, pixel grid, 24-step `Ctrl+Z/Y` Undo/Redo, *Color Studio* with 5-step Auto Shade Ramp, *Auto Outline*, and 1-click loading of any built-in companion to paint over). |
+| **Backdrop** | 6 built-in ambient scenes (*Pure Solid*, *Spotlight*, *Aurora*, *Synth Grid*, *Starfield*, *Warm Ember*) + 8 backdrop-only **Backdrop Tints**, **Living Ambient Particles** (*Auto*, *Fireflies*, *Stardust*, *Matrix*, *Embers*, *Petals*, *Off* + density & speed sliders), or any custom wallpaper image with *Fill / Fit / Center* framing, 2-pass *Bokeh Blur*, *Darken*, *Overlay / Hologram* blending, and optional companion palette matching. |
 | **1:1 Stage & Controls** | Exact desktop-aspect stage showing real screen bounds; press **`M`** or click **Move & Size** to drag, corner-resize, or scroll-zoom your companion directly on screen. |
 | **Settings** | Clean application-wide preferences: Built-in UI Font (*Sans* / *Mono* / *Serif*), Text Size (*Normal* / *Large*), Control & Bar Scale, 6 UI Accents, High Contrast Borders, Wallpaper daemon status, Start on Login, Fullscreen Auto-Pause, FPS cap, in-app Update checker, and Config folder quick-open. |
 
@@ -72,8 +73,8 @@ Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat 
       <sub><b>Gallery · Cosmic</b> — 15 Celestial, Elemental &amp; Supernatural companions</sub>
     </td>
     <td width="50%">
-      <img src="assets/preview-forge.png" alt="Character Forge — Live ASCII Build Stage" width="100%" /><br />
-      <sub><b>Character Forge · Build</b> — Crisp Live ASCII stage with Creature, Mecha &amp; Cosmic modular parts</sub>
+      <img src="assets/preview-forge.png" alt="Character Forge — Pro Artist Paint Studio" width="100%" /><br />
+      <sub><b>Character Forge · Pro Paint Studio</b> — 8 drawing tools, Alpha Lock, 4-Way symmetry, Shade Ramp &amp; live ASCII preview</sub>
     </td>
   </tr>
   <tr>

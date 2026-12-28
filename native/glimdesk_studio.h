@@ -508,7 +508,6 @@ static void studio_bake_scene_thumbs(StudioApp *app) {
     for (int p = 0; p < 6; p++) {
         Config c;
         set_default_config(&c);
-        c.variant = app->cfg.variant;
         c.bg_r = app->cfg.bg_r; c.bg_g = app->cfg.bg_g; c.bg_b = app->cfg.bg_b;
         c.bg_preset = p;
         app->thumb_eng.cfg = c;
@@ -551,7 +550,7 @@ static void studio_init(StudioApp *app) {
     engine_set_cfg_dir_from_path(&app->forge_eng, cfg_path);
     forge_init(&app->forge);
 
-    app->adapt_photo_colors = true;
+    app->adapt_photo_colors = false;
     app->auto_apply = true;
     app->thumbs_variant = app->cfg.variant;
     app->thumbs_custom_pal = app->cfg.custom_palette;
@@ -931,6 +930,10 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
     int abw = (w - 10) / 2;
     if (ui_btn(u, 300, x, cy, abw, btn_h, "+ New", UI_BTN_PRIMARY, false)) {
         app->forge.edit_id[0] = '\0';
+        app->forge.opened_builtin_style = -1;
+        memset(app->forge.paint_cells, 0, sizeof(app->forge.paint_cells));
+        app->forge.undo_count = 0;
+        app->forge.redo_count = 0;
         app->forge.mode = 0;
         app->forge.build_tab = 0;
         app->forge.left_scroll = 0.0f;
@@ -956,7 +959,9 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
     }
     cy += bar_h_seg + 12;
 
-    /* Bigger Color Theme Swatch Rail */
+    /* Character Color Swatch Rail (applies strictly to the character, never the backdrop) */
+    ui_text(u, UI_FONT_XS, x, cy, "CHARACTER COLOR", UCOL_TEXT_DIM, 255);
+    cy += ui_get_font(u, UI_FONT_XS)->line_h + 4;
     int pal_h = (u->ui_size == 2) ? 50 : 46;
     ui_round_rect(u, x, cy, w, pal_h, 11.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
     for (int i = 0; i < NUM_EYES; i++) {
@@ -971,7 +976,6 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
             if (u->active_id == 530 + i && u->released) {
                 app->cfg.variant = vi;
                 app->cfg.custom_palette = false;
-                app->scene_thumbs_ready = false;
                 studio_mark_dirty(app, true);
             }
         }
@@ -1534,9 +1538,9 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
         }
     }
     char tint_hdr[64];
-    snprintf(tint_hdr, sizeof(tint_hdr), "BASE TINT \xc2\xb7 %s", tint_name);
+    snprintf(tint_hdr, sizeof(tint_hdr), "BACKDROP TINT \xc2\xb7 %s", tint_name);
     ui_text(u, UI_FONT_XS, x, cy, tint_hdr, UCOL_TEXT_SUB, 255);
-    cy += 20;
+    cy += ui_get_font(u, UI_FONT_XS)->line_h + 6;
 
     int tint_h = (u->ui_size == 2) ? 50 : 44;
     ui_round_rect(u, x, cy, w, tint_h, 11.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
@@ -2114,7 +2118,7 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
     for (int i = 0; i < NUM_CAT_STYLES; i++) studio_bake_one_thumb(app, i);
     studio_bake_scene_thumbs(app);
 
-    const char *names[6] = { "settings_large_top", "settings_large_bot", "backdrop_large", "anim_large", "headroom_bunny_up", "showcase_cosmic" };
+    const char *names[6] = { "iso_emerald_on_violet", "iso_crimson_on_violet", "iso_lime_on_obsidian", "iso_lime_on_crimson", "paint_pro_cat", "paint_pro_large" };
     for (int k = 0; k < 6; k++) {
         app->forge.open = false;
         app->move_mode = false;
@@ -2126,40 +2130,75 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
         app->cfg.ambient_particles = 0;
         app->cfg.particle_density = 0.95f;
         app->cfg.particle_speed = 0.75f;
-        app->cfg.ui_text_size = (k < 4) ? 1 : 0; /* Test Large text across Settings/Backdrop/Behavior! */
+        app->cfg.ui_text_size = 0;
         app->cfg.idle_anim = 0;
+        u.mx = 480; u.my = 410;
         if (k == 0) {
-            app->tab = 3; app->cfg.cat_style = 0; app->cfg.variant = 10;
-            app->cfg.bg_preset = 1; app->scroll_y[3] = 0.0f;
+            app->tab = 0; app->char_filter = 1; app->cfg.cat_style = 0; app->cfg.variant = 4;
+            app->cfg.bg_preset = 2; app->cfg.bg_r = 0x1F; app->cfg.bg_g = 0x12; app->cfg.bg_b = 0x38;
+            studio_bake_scene_thumbs(app);
             apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
         } else if (k == 1) {
-            app->tab = 3; app->cfg.cat_style = 0; app->cfg.variant = 10;
-            app->cfg.bg_preset = 1; app->scroll_y[3] = 740.0f;
+            app->tab = 0; app->char_filter = 1; app->cfg.cat_style = 0; app->cfg.variant = 0;
+            app->cfg.bg_preset = 2; app->cfg.bg_r = 0x1F; app->cfg.bg_g = 0x12; app->cfg.bg_b = 0x38;
+            studio_bake_scene_thumbs(app);
             apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
         } else if (k == 2) {
-            app->tab = 2; app->cfg.cat_style = 36; app->cfg.variant = 6;
-            app->cfg.ambient_particles = 4; app->cfg.bg_preset = 5;
+            app->tab = 2; app->cfg.cat_style = 0; app->cfg.variant = 10;
+            app->cfg.bg_preset = 0; app->cfg.bg_r = 0x06; app->cfg.bg_g = 0x07; app->cfg.bg_b = 0x0B;
+            studio_bake_scene_thumbs(app);
             apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
         } else if (k == 3) {
-            app->tab = 1; app->behavior_sub = 1; app->cfg.cat_style = 17; app->cfg.variant = 2;
-            app->cfg.bg_preset = 1; app->scroll_y[1] = 90.0f;
+            app->tab = 2; app->cfg.cat_style = 0; app->cfg.variant = 10;
+            app->cfg.bg_preset = 0; app->cfg.bg_r = 0x2E; app->cfg.bg_g = 0x11; app->cfg.bg_b = 0x1A;
+            studio_bake_scene_thumbs(app);
             apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
         } else if (k == 4) {
-            /* Extreme upward bounce test on Moon Bunny (tallest ears!) to verify zero ceiling clip */
-            app->tab = 0; app->char_filter = 1; app->cfg.cat_style = 9; app->cfg.variant = 7;
-            app->cfg.bg_preset = 1; app->cfg.idle_anim = 1;
-            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
-            app->live_eng.bob_y = -0.055f;
-            app->live_eng.pitch = -0.22f;
+            /* Pro Paint Studio with built-in Creature #1 loaded + artist highlights & crown sketch */
+            forge_open_builtin_style(&app->forge, 0, 10);
+            app->forge.mode = 2;
+            app->forge.show_guide = false;
+            forge_load_builtin_to_paint(&app->forge, &app->forge_eng, 0, 10);
+            app->forge.sym_mode = 1;
+            app->forge.brush_rad = 2.6f;
+            app->forge.brush_opacity = 0.92f;
+            forge_set_paint_rgb(&app->forge, 0xFACC15u);
+            /* Sketch a crisp golden crown on top of Creature #1 using Line tool + H symmetry! */
+            forge_commit_shape(&app->forge, 52, 16, 64, 10, FTOOL_LINE, false);
+            forge_commit_shape(&app->forge, 48, 22, 52, 16, FTOOL_LINE, false);
+            forge_commit_shape(&app->forge, 48, 22, 64, 22, FTOOL_LINE, false);
+            forge_set_paint_rgb(&app->forge, 0x38BDF8u);
+            app->forge.brush_tool = FTOOL_BRUSH;
+            app->forge.brush_rad = 3.5f;
+            u.mx = 620; u.my = 360;
         } else if (k == 5) {
-            app->tab = 0; app->char_filter = 3; app->cfg.cat_style = 32; app->cfg.variant = 5;
-            app->cfg.bg_preset = 2;
-            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+            /* Pro Paint Studio in Text Size = Large with original hand-drawn character + Auto Outline + Shade */
+            app->cfg.ui_text_size = 1;
+            forge_open_builtin_style(&app->forge, 0, 10);
+            app->forge.mode = 2;
+            app->forge.color_mode = 1;
+            app->forge.show_guide = false;
+            app->forge.left_scroll = 140.0f;
+            memset(app->forge.paint_cells, 0, sizeof(app->forge.paint_cells));
+            app->forge.sym_mode = 1;
+            app->forge.shape_filled = true;
+            forge_set_paint_rgb(&app->forge, 0xA855F7u);
+            forge_commit_shape(&app->forge, 36, 22, 92, 72, FTOOL_OVAL, false);
+            forge_set_paint_rgb(&app->forge, 0x38BDF8u);
+            app->forge.brush_rad = 4.0f;
+            forge_stroke_segment(&app->forge, 44.0f, 34.0f, 32.0f, 12.0f, FTOOL_BRUSH);
+            forge_stroke_segment(&app->forge, 32.0f, 12.0f, 54.0f, 26.0f, FTOOL_BRUSH);
+            app->forge.paint_color_alt = 0xE2E8F0u;
+            forge_canvas_auto_outline(&app->forge);
+            app->forge.eye_count = 2;
+            app->forge.eye_shape = 4;
+            app->forge.paint_grid = true;
+            app->forge.brush_tool = FTOOL_SHADE;
+            u.mx = 650; u.my = 400;
         }
         for (int f = 0; f < 6; f++) {
             ui_begin(&u, fb, w, h);
             u.now_ms = 5000.0 + f * 16.0;
-            if (k == 4) { app->live_eng.bob_y = -0.055f; app->live_eng.pitch = -0.22f; }
             studio_render_frame(&u, app, u.now_ms);
         }
         char path[1024];
@@ -2304,17 +2343,47 @@ static LRESULT CALLBACK win_studio_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARA
             h->ui.mx = (int)(short)LOWORD(lp);
             h->ui.my = (int)(short)HIWORD(lp);
             h->ui.rmb_pressed = true;
+            h->ui.rmb_down = true;
+            return 0;
+        case WM_RBUTTONUP:
+            h->ui.rmb_down = false;
+            return 0;
+        case WM_MBUTTONDOWN:
+            SetCapture(hwnd);
+            h->ui.mx = (int)(short)LOWORD(lp);
+            h->ui.my = (int)(short)HIWORD(lp);
+            h->ui.mmb_down = true;
+            return 0;
+        case WM_MBUTTONUP:
+            ReleaseCapture();
+            h->ui.mmb_down = false;
             return 0;
         case WM_MOUSEWHEEL: {
             int delta = GET_WHEEL_DELTA_WPARAM(wp);
             h->ui.wheel += (delta > 0 ? 1 : (delta < 0 ? -1 : 0));
             return 0;
         }
-        case WM_KEYDOWN:
-            if (wp == 'M' && !h->app->forge.open) h->app->move_mode = !h->app->move_mode;
-            else if (wp == VK_ESCAPE) { h->app->picker.open = false; h->app->move_mode = false; h->app->forge.open = false; }
-            else if (wp >= '1' && wp <= '4' && !h->app->forge.open) h->app->tab = (int)(wp - '1');
+        case WM_KEYDOWN: {
+            bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+            bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+            if (ctrl && wp == 'Z') {
+                if (shift) h->ui.key_redo = true;
+                else h->ui.key_undo = true;
+            } else if (ctrl && wp == 'Y') {
+                h->ui.key_redo = true;
+            } else if (wp == VK_ESCAPE) {
+                h->app->picker.open = false; h->app->move_mode = false; h->app->forge.open = false;
+            } else if (h->app->forge.open && !ctrl) {
+                if (wp == VK_OEM_4) h->ui.key_char = '[';
+                else if (wp == VK_OEM_6) h->ui.key_char = ']';
+                else if (wp >= 'A' && wp <= 'Z') h->ui.key_char = (int)wp;
+                else if (wp >= '0' && wp <= '9') h->ui.key_char = (int)wp;
+            } else if (!h->app->forge.open && !ctrl) {
+                if (wp == 'M') h->app->move_mode = !h->app->move_mode;
+                else if (wp >= '1' && wp <= '4') h->app->tab = (int)(wp - '1');
+            }
             return 0;
+        }
         case WM_DROPFILES: {
             HDROP hdrop = (HDROP)wp;
             wchar_t wpath[1024] = {0};
@@ -2419,7 +2488,12 @@ static int run_studio_gui_native(void) {
         host.ui.released = false;
         host.ui.rmb_pressed = false;
         host.ui.double_clicked = false;
+        host.ui.key_undo = false;
+        host.ui.key_redo = false;
+        host.ui.key_char = 0;
         host.ui.wheel = 0;
+        host.ui.shift_down = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+        host.ui.ctrl_down  = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
 
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) host.running = false;
@@ -2548,7 +2622,7 @@ static int run_studio_gui_native(void) {
     memset(&swa, 0, sizeof(swa));
     swa.background_pixmap = None;
     swa.bit_gravity = NorthWestGravity;
-    swa.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask |
+    swa.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask |
                      ButtonPressMask | ButtonReleaseMask | PointerMotionMask;
 
     x.win = XCreateWindow(dpy, root, (sw - init_w) / 2, (sh - init_h) / 2,
@@ -2610,6 +2684,9 @@ static int run_studio_gui_native(void) {
         u.released = false;
         u.rmb_pressed = false;
         u.double_clicked = false;
+        u.key_undo = false;
+        u.key_redo = false;
+        u.key_char = 0;
         u.wheel = 0;
 
         while (XPending(dpy) > 0) {
@@ -2627,27 +2704,53 @@ static int run_studio_gui_native(void) {
                 XFlush(dpy);
             } else if (ev.type == MotionNotify) {
                 u.mx = ev.xmotion.x; u.my = ev.xmotion.y;
+                u.shift_down = (ev.xmotion.state & ShiftMask) != 0;
+                u.ctrl_down  = (ev.xmotion.state & ControlMask) != 0;
             } else if (ev.type == ButtonPress) {
                 u.mx = ev.xbutton.x; u.my = ev.xbutton.y;
+                u.shift_down = (ev.xbutton.state & ShiftMask) != 0;
+                u.ctrl_down  = (ev.xbutton.state & ControlMask) != 0;
                 if (ev.xbutton.button == Button1) {
                     u.down = true; u.pressed = true;
                     if (t0 - last_click_ms < 360.0 && abs(u.mx - last_cx) < 8 && abs(u.my - last_cy) < 8) u.double_clicked = true;
                     last_click_ms = t0; last_cx = u.mx; last_cy = u.my;
-                } else if (ev.xbutton.button == Button3) u.rmb_pressed = true;
+                } else if (ev.xbutton.button == Button2) u.mmb_down = true;
+                else if (ev.xbutton.button == Button3) { u.rmb_pressed = true; u.rmb_down = true; }
                 else if (ev.xbutton.button == Button4) u.wheel += 1;
                 else if (ev.xbutton.button == Button5) u.wheel -= 1;
             } else if (ev.type == ButtonRelease) {
                 u.mx = ev.xbutton.x; u.my = ev.xbutton.y;
                 if (ev.xbutton.button == Button1) { u.down = false; u.released = true; }
+                else if (ev.xbutton.button == Button2) u.mmb_down = false;
+                else if (ev.xbutton.button == Button3) u.rmb_down = false;
+            } else if (ev.type == KeyRelease) {
+                KeySym ks = XLookupKeysym(&ev.xkey, 0);
+                if (ks == XK_Shift_L || ks == XK_Shift_R) u.shift_down = false;
+                else if (ks == XK_Control_L || ks == XK_Control_R) u.ctrl_down = false;
             } else if (ev.type == KeyPress) {
                 KeySym ks = XLookupKeysym(&ev.xkey, 0);
-                if ((ks == XK_m || ks == XK_M) && !app->forge.open && !app->picker.open) app->move_mode = !app->move_mode;
-                else if (ks == XK_Escape) {
+                bool ctrl  = (ev.xkey.state & ControlMask) != 0;
+                bool shift = (ev.xkey.state & ShiftMask) != 0;
+                if (ks == XK_Shift_L || ks == XK_Shift_R) u.shift_down = true;
+                else if (ks == XK_Control_L || ks == XK_Control_R) u.ctrl_down = true;
+                else if (ctrl && (ks == XK_z || ks == XK_Z)) {
+                    if (shift) u.key_redo = true;
+                    else u.key_undo = true;
+                } else if (ctrl && (ks == XK_y || ks == XK_Y)) {
+                    u.key_redo = true;
+                } else if (ks == XK_Escape) {
                     if (app->picker.open) app->picker.open = false;
                     else if (app->forge.open) app->forge.open = false;
                     else app->move_mode = false;
-                } else if (ks >= XK_1 && ks <= XK_4 && !app->forge.open && !app->picker.open) {
-                    app->tab = (int)(ks - XK_1);
+                } else if (app->forge.open && !app->picker.open && !ctrl) {
+                    if (ks == XK_bracketleft) u.key_char = '[';
+                    else if (ks == XK_bracketright) u.key_char = ']';
+                    else if (ks >= XK_a && ks <= XK_z) u.key_char = (int)('A' + (ks - XK_a));
+                    else if (ks >= XK_A && ks <= XK_Z) u.key_char = (int)ks;
+                    else if (ks >= XK_0 && ks <= XK_9) u.key_char = (int)ks;
+                } else if (!app->forge.open && !app->picker.open && !ctrl) {
+                    if (ks == XK_m || ks == XK_M) app->move_mode = !app->move_mode;
+                    else if (ks >= XK_1 && ks <= XK_4) app->tab = (int)(ks - XK_1);
                 }
             }
         }

@@ -25,11 +25,11 @@
 
 ## Why GlimDesk?
 
-Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat hundreds of megabytes of RAM. **GlimDesk compiles both the desktop wallpaper engine and the full Studio GUI into a single ~740 KB native C11 executable** — zero browser windows, zero external runtime dependencies.
+Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat hundreds of megabytes of RAM. **GlimDesk compiles both the desktop wallpaper engine and the full Studio GUI into a single ~1.4 MB native C11 executable** — zero browser windows, zero external runtime dependencies.
 
 - **45 Built-in Companions Across 3 Collections**: **15 Creatures** (Cats, Kitsune, Owl, Dragon, Wolf, Bunny, Bat, Panda, Moth, Tree Frog, Coral Axolotl), **15 Unique Mecha** (CRT Bot, DJ Synth, Nova AI Core, Gundam V-Fin, Cyber Fox, Cylon Stealth Drone, Byte Cube, Winged Valkyrie, Full-Visor Dome, Arcade Cabinet, Tri-Optic Stealth, Boombox Stereo, Spider Turret, Brass Deep-Sea Mech, Holo-Crystal Matrix), and **15 Cosmic Entities** (Astral Ghost, Oni Mask, Ringed Saturn, Crescent Moon, Solar Eclipse, Ophanim Seraph, Ember Flame, Storm Cloud, Crystal Spire, Void Black Hole, Masquerade Mask, Harvest Lantern, Arcane Wizard Hat, Crowned Slime, Spectral Skull) — plus unlimited custom characters.
 - **Customizable Built-in UI & Fonts**: Switch live between 3 embedded UI font families (*Sans*, *Mono*, *Serif*), *Normal* / *Large* text sizes, *Compact* / *Normal* / *Large* control & bar sizing, 6 UI accent colors, and *High Contrast Borders* right inside *Settings*.
-- **Living Ambient Particles Around Companions**: Full-screen theme-harmonized ambient particles (`Auto`, `Fireflies`, `Stardust` with shooting stars, `Matrix` ASCII streams, `Embers`, `Petals`, `Off`) with 3D mouse parallax, beat-reactive glow, and soft face attenuation so the whole desktop comes alive.
+- **Living Ambient Particles Around Companions**: Full-screen backdrop-harmonized ambient particles (`Auto`, `Fireflies`, `Stardust` with shooting stars, `Matrix` ASCII streams, `Embers`, `Petals`, `Off`) that drift in your mouse direction with adjustable density & speed, beat-reactive glow, and soft face attenuation so the whole desktop comes alive.
 - **Instant Auto-Sync (Zero Dropouts)**: Every click, palette change, standing animation, or stage drag hot-reloads the running desktop wallpaper silently in-place without turning it off or flashing.
 - **Character-Aware Animations**: `Behavior → Animations`, quick triggers, and the live stage dock automatically show only the animations, auras, and triggers supported by the currently selected companion.
 - **Music-Reactive & Alive**: Real-time 3-band system audio analysis (Bass / Mid / Treble), beat onset detection, median BPM locking, live equalizer mouths on Mecha screens, and 6 standing idle animations.
@@ -136,9 +136,23 @@ GlimDesk --config <path>      Run wallpaper engine with a custom config file
 | --- | --- |
 | `1` – `4` | Switch tabs (*Gallery*, *Behavior*, *Backdrop*, *Settings*) |
 | `M` | Toggle interactive **Move & Size** mode on the 1:1 preview stage |
-| `Mouse Wheel` | Zoom character (in Move & Size mode) or source image (in Image Forge) |
+| `Mouse Wheel` | Zoom character (in Move & Size mode), source image (in Image Forge), or canvas (`1×–4×` in Paint Studio) |
 | `Esc` | Close Character Forge, File Picker, or exit Move & Size mode |
 | `Drag & Drop` *(Windows)* | Drop any PNG/JPG/BMP onto the window to import as Backdrop or Image Forge source |
+
+### Pro Paint Studio Shortcuts *(Character Forge → Paint)*
+
+| Input | Action |
+| --- | --- |
+| `B` / `E` / `G` / `I` | Select **Brush**, **Eraser**, **Flood Fill**, or **Eyedropper Picker** |
+| `L` / `O` / `R` / `S` | Select **Line**, **Oval**, **Box**, or **Shade** (*Lighten / Darken / Soften*) |
+| `Right-Click` | Instant Eyedropper color pick anytime without changing tools |
+| `Ctrl+Z` / `Ctrl+Y` | 24-step **Undo** / **Redo** (`Ctrl+Shift+Z` also redoes) |
+| `[` / `]` | Decrease / increase brush size |
+| `X` | Swap Primary & Secondary (*Rim / Outline*) colors |
+| `M` | Cycle mirror symmetry (`Off` → `H` → `V` → `4-Way`) |
+| `Shift` *(while dragging)* | Constrain **Line** to 45° steps, **Oval** to circle, or **Box** to square |
+| `Middle-Drag` / `0` | Pan zoomed canvas / reset zoom to `100%` |
 
 ---
 
@@ -191,7 +205,7 @@ sudo emerge --ask sys-devel/gcc dev-build/make x11-libs/libX11 x11-libs/libXext 
 > **Note:** `python3`, `pillow`, and `dejavu` fonts are only needed if you run `make assets` to regenerate embedded headers. To simply compile the checked-in C sources, only `gcc`, `make`, `libX11`, and `libXext` headers are required!
 > For music reactivity on Linux, ensure `pulseaudio-utils` (`pactl` / `parec`) or `pipewire-pulse` is installed (default on most desktop distros).
 
-### 2. Clone, Compile & Run
+### 2. Clone, Compile & Run (Linux)
 
 ```bash
 git clone https://github.com/Tuxler2/GlimDesk.git
@@ -204,13 +218,23 @@ make asan           # Build with AddressSanitizer + UBSan for development
 make install        # Install native binary to ~/.local/bin/glimdesk + desktop launcher
 ```
 
-### 3. Cross-Compile Windows `.exe` & Linux `.AppImage`
+### 3. Build for Windows (Native or Cross-Compile)
 
-With [`zig`](https://ziglang.org/) (`0.13+`) installed on Linux, build all release artifacts in one command:
+With [`zig`](https://ziglang.org/) (`0.13+`) installed on Linux, macOS, or Windows, compile `dist/GlimDesk.exe` or build all release artifacts in one command:
 
 ```bash
-make windows        # Cross-compile dist/GlimDesk.exe via zig cc
+git clone https://github.com/Tuxler2/GlimDesk.git
+cd GlimDesk
+
+make windows        # Compile standalone dist/GlimDesk.exe via zig cc
 make releases       # Regenerate assets + build Linux binary, dist/GlimDesk.exe & dist/GlimDesk-x86_64.AppImage
+```
+
+On Windows with **MSYS2 (MinGW-w64)** instead of Zig:
+```bash
+windres native/glimdesk_win.rc -O coff -o glimdesk_win.res
+gcc -O3 -ffast-math -Wall -Wextra -std=c11 -mwindows native/glimdesk_engine.c glimdesk_win.res -o GlimDesk.exe \
+  -ld3d11 -ldxgi -lwinhttp -lole32 -luser32 -lgdi32 -lcomdlg32 -lshell32 -ladvapi32 -lm
 ```
 
 ---
@@ -227,7 +251,7 @@ GlimDesk/
 │   ├── glimdesk_collections.h  # Procedural ASCII renderers for Creatures (10), Mecha (15) & Cosmic (15)
 │   ├── glimdesk_studio.h       # Native Studio window (Win32 DIB + X11 double-buffered MIT-SHM), tabs & stage
 │   ├── glimdesk_ui.h           # Zero-dependency immediate-mode 2D UI toolkit (AA rounded cards, sliders, fonts)
-│   ├── glimdesk_forge.h        # 3-mode Character Forge (Live ASCII Build stage, Living Image Creator, Paint)
+│   ├── glimdesk_forge.h        # 3-mode Character Forge (Live ASCII Build, Living Image Creator, Pro Paint Studio)
 │   ├── glimdesk_filepicker.h   # Native in-app image browser with thumbnails (Linux) & Win32 file dialog bridge
 │   ├── glimdesk_platform.h     # Config/character I/O, per-PID daemon signaling, autostart, GitHub self-updater
 │   ├── glimdesk_audio.h        # WASAPI & PulseAudio/PipeWire 3-band audio DSP, BPM tracker & Now Playing

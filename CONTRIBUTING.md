@@ -4,9 +4,9 @@ Thank you for contributing to, forking, or extending GlimDesk! GlimDesk is free 
 
 ## Getting Started
 
-1. **Fork & clone**:
+1. **Clone the repository** (or fork it first if opening a Pull Request):
    ```bash
-   git clone https://github.com/<your-username>/GlimDesk.git
+   git clone https://github.com/Tuxler2/GlimDesk.git
    cd GlimDesk
    ```
 2. **Install build prerequisites**:

@@ -2118,8 +2118,8 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
     for (int i = 0; i < NUM_CAT_STYLES; i++) studio_bake_one_thumb(app, i);
     studio_bake_scene_thumbs(app);
 
-    const char *names[6] = { "iso_emerald_on_violet", "iso_crimson_on_violet", "iso_lime_on_obsidian", "iso_lime_on_crimson", "paint_pro_cat", "paint_pro_large" };
-    for (int k = 0; k < 6; k++) {
+    const char *names[7] = { "iso_emerald_on_violet", "iso_crimson_on_violet", "iso_lime_on_obsidian", "iso_lime_on_crimson", "paint_pro_cat", "paint_pro_large", "behavior_music" };
+    for (int k = 0; k < 7; k++) {
         app->forge.open = false;
         app->move_mode = false;
         app->scroll_y[0] = 0.0f;
@@ -2195,6 +2195,24 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
             app->forge.paint_grid = true;
             app->forge.brush_tool = FTOOL_SHADE;
             u.mx = 650; u.my = 400;
+        } else if (k == 6) {
+            /* Fresh GlimDesk v0.5.0 Behavior -> Music showcase screenshot */
+            app->tab = 1; app->behavior_sub = 0;
+            app->cfg.cat_style = 0; app->cfg.variant = 6; /* Warm Ember cat */
+            app->cfg.bg_preset = 4; /* Starfield */
+            app->cfg.bg_r = 0x06; app->cfg.bg_g = 0x07; app->cfg.bg_b = 0x0B;
+            app->cfg.vibe_style = 1; app->cfg.music_sensitivity = 1.65f;
+            app->cfg.music_reactive = true; app->cfg.music_glow = true;
+            g_audio_vibe.active = 1; g_audio_vibe.level = 0.74f;
+            g_audio_vibe.bass = 0.78f; g_audio_vibe.mid = 0.56f; g_audio_vibe.treble = 0.45f;
+            g_audio_vibe.beat = 0.82f; g_audio_vibe.bpm = 124.0f; g_audio_vibe.mood = 2;
+            snprintf(g_audio_vibe.track, sizeof(g_audio_vibe.track), "Daft Punk - Instant Crush");
+            for (int b = 0; b < 24; b++) {
+                float f = (float)b / 23.0f;
+                float env = (b < 8) ? 0.80f : ((b < 16) ? 0.62f : 0.48f);
+                app->eq_bars[b] = clamp01(env * (0.68f + 0.32f * sinf(f * 13.0f + 1.2f)));
+            }
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
         }
         for (int f = 0; f < 6; f++) {
             ui_begin(&u, fb, w, h);

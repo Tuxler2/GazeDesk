@@ -44,7 +44,7 @@ GlimDesk compiles into a **single standalone C11 binary** (`GlimDesk.exe` on Win
 | `glimdesk_collections.h` | Dedicated procedural SDF + ASCII renderers for **Creatures** (+10 beasts), **Mecha** (15 unique robots/machines), and **Cosmic** (15 celestial/arcane entities), sharing the Engine gaze, music DSP, and palette pipeline. |
 | `glimdesk_studio.h` | Native Studio application (`Gallery`, `Behavior`, `Backdrop`, `Settings`), 1:1 desktop-aspect interactive stage, Move & Size overlay, Win32 DIB / Linux X11 double-buffered window hosts, and `--qa-shots` headless verification harness. |
 | `glimdesk_ui.h` | Self-contained 32-bit ARGB software rasterizer: alpha-blended rounded panels, pills, toggles, sliders, anti-aliased bitmap font rendering, clip stack, and cursor states. |
-| `glimdesk_forge.h` | 3-mode Character Forge modal: procedural SDF **Build** (`Shape`/`Head`/`Face`/`Colors`), non-cat-assuming **From Image** converter with Living Motion FX, and mirror-symmetry **Paint** canvas with live ASCII preview. |
+| `glimdesk_forge.h` | 3-mode Character Forge modal: procedural SDF **Build** (`Shape`/`Head`/`Face`/`Colors`), non-cat-assuming **From Image** converter with Living Motion FX, and **Pro Artist Paint Studio** (8 drawing tools, opacity/hardness, Alpha Lock, Off/H/V/4-Way symmetry, 4× zoom/pan, pixel grid, 24-step Undo/Redo, HSV + 5-step Auto Shade Ramp, built-in companion loader & live ASCII output). |
 | `glimdesk_filepicker.h` | Cross-platform image picker: native `GetOpenFileNameW` on Windows; built-in native C thumbnail directory browser on Linux. |
 | `glimdesk_platform.h` | Config/character directory management, atomic config writes, race-free daemon reload/stop signaling, OS autostart registration, and WinHTTP/`curl` GitHub Releases self-updater. |
 | `glimdesk_audio.h` | Lock-free background audio analyzer (WASAPI loopback on Windows, PulseAudio/PipeWire monitor on Linux) outputting Bass/Mid/Treble energy, beat impulse, locked BPM, mood, and Now Playing metadata. |
@@ -63,10 +63,11 @@ GlimDesk compiles into a **single standalone C11 binary** (`GlimDesk.exe` on Win
    - Custom `.vgch` characters bilinearly sample the stored cell grid and layer optional live mouse-tracking eyes, animated whiskers, beat rim glow, 3D mouse parallax (`flags & 0x04`), energy scan waves (`flags & 0x08`), and orbiting aura sparks (`flags & 0x10`).
 3. **Animation State Machine**:
    - Combines 6 **Default Standing Animations** (`breathing`, `floating`, `bounce`, `sleep`, `scan`, `purr`), 5 **Personalities** (`cozy`, `playful`, `sleepy`, `hunter`, `zen`), 5 **Music Dance Styles** (`headbob`, `groove`, `rave`, `lofi`, `aura`), and interactive click/periodic reactions (`purr`, `wink`, `bounce`, `alert`, `nap`, `blink`, `ripple`, `beam`).
-4. **Backdrop Compositing (`blit_to_screen`)**:
-   - Caches either a custom `VEBG` image (with `cover`/`contain`/`center` framing, optional 2-pass separable box blur `0..12 px`, and dim factor) or one of 6 built-in ambient scenes (`solid`, `vignette`, `aurora`, `grid`, `stars`, `ember`) in `bg_scaled`.
-   - Composites `eye_buf` over `bg_scaled` via per-cell alpha in `overlay` (crisp cutout) or `screen` (additive hologram) mode.
-   - Typical 1080p render time: **~4–6 ms/frame** on CPU.
+4. **Backdrop Compositing & Color Isolation (`blit_to_screen`)**:
+   - Character ASCII tiles (`rebuild_tiles`) and RGB `.vgch` cells are anchored to a fixed neutral dark base `(6, 7, 11)` so **Backdrop Tints** never bleed into the character.
+   - Ambient scenes (`solid`, `vignette`, `aurora`, `grid`, `stars`, `ember`) and full-screen mouse-steered ambient particles derive their accent strictly from `bg_r/g/b` via `engine_backdrop_accent()`, so **Gallery** character color swatches never re-tint the backdrop.
+   - Composites `eye_buf` over solid tints, ambient scenes, or custom `VEBG` photos (with `cover`/`contain`/`center` framing, optional 2-pass separable box blur `0..12 px`, and dim factor) via per-cell alpha in `overlay` (crisp cutout) or `screen` (additive hologram) mode.
+   - Typical 1080p render time: **~5–11 ms/frame** on CPU.
 
 ---
 
@@ -95,10 +96,10 @@ Studio on Windows uses a native Win32 window with dark titlebar (`DWMWA_USE_IMME
 ## 4. Instant Auto-Sync & Daemon IPC
 
 Whenever a setting, character, or backdrop changes in Studio:
-1. Studio atomically writes `config.json` (`.tmp` + rename).
+1. Studio atomically writes `config.json` (unique per-PID `.tmp` + `MoveFileExW` retry backoff with shared-read `_wfsopen(..., _SH_DENYNO)` on Windows; atomic `rename` on Linux).
 2. Studio signals the running daemon directly — no restart required:
-   - **Windows**: Per-PID named Win32 events (`Local\GlimDeskReload_<pid>` and `Local\GlimDeskStop_<pid>`) eliminate race conditions where a stale global stop event could kill a freshly spawned daemon.
-   - **Linux**: Sends `SIGUSR1` to the daemon PID (from `daemon.json`), triggering immediate reload on the next frame; `SIGTERM` stops cleanly.
+   - **Windows**: Per-PID named Win32 events (`Local\GlimDeskReload_<pid>` and `Local\GlimDeskStop_<pid>`) created before daemon registration eliminate race conditions where a stale global stop event could kill a freshly spawned daemon.
+   - **Linux**: Persistent `sigaction(SA_RESTART)` handler receives `SIGUSR1` (using PID from `daemon.json`), triggering immediate hot-reload on the next frame without resetting the handler; `SIGTERM` stops cleanly.
 
 ---
 

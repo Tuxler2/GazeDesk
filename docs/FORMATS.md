@@ -31,7 +31,7 @@ See [`config.default.json`](../config.default.json) for canonical default values
 | `cat_mode` | `bool` | `true` | Enables companion mode |
 | `cat_style` | `string` | **Creatures (15)**: `tabby`, `lynx`, `siamese`, `kawaii`, `panther`, `creature_kitsune`, `creature_owl`, `creature_dragon`, `creature_wolf`, `creature_bunny`, `creature_bat`, `creature_panda`, `creature_moth`, `creature_frog`, `creature_axolotl` · **Mecha (15)**: `mecha_crt`, `mecha_pulse`, `mecha_nova`, `mecha_aegis`, `mecha_kitsune`, `mecha_sentinel`, `mecha_byte`, `mecha_valkyrie`, `mecha_visor`, `mecha_arcade`, `mecha_trioptic`, `mecha_boombox`, `mecha_turret`, `mecha_diver`, `mecha_prism` · **Cosmic (15)**: `cosmic_ghost`, `cosmic_oni`, `cosmic_saturn`, `cosmic_moon`, `cosmic_eclipse`, `cosmic_seraph`, `cosmic_flame`, `cosmic_cloud`, `cosmic_crystal`, `cosmic_void`, `cosmic_mask`, `cosmic_lantern`, `cosmic_wizard`, `cosmic_slime`, `cosmic_skull` · or `custom:<id>` | Active companion silhouette |
 | `custom_char_rev` | `int` | `>= 0` | Monotonic revision counter bumped whenever a `.vgch` file is saved |
-| `eye` | `string` | `cat`, `amber`, `crimson`, `ice`, `gold`, `emerald`, `violet`, `rose`, `ember`, `frost`, `solar` | Active color palette |
+| `eye` | `string` | `cat`, `amber`, `crimson`, `ice`, `gold`, `emerald`, `violet`, `rose`, `ember`, `frost`, `solar` | Active character-only color palette |
 | `custom_palette` | `object` | `{ enabled, lid_light, lid_dark, iris_light, iris_dark, sclera_light, sclera_dark }` | Optional custom hex RGB ink overrides |
 | `zoom` | `float` | `0.25 .. 2.50` | Companion scale on desktop |
 | `offset_x`, `offset_y` | `float` | `-0.85 .. +0.85` | Normalized stage offset |
@@ -61,7 +61,7 @@ See [`config.default.json`](../config.default.json) for canonical default values
 
 | Key | Type | Values / Range | Description |
 | --- | --- | --- | --- |
-| `background` | `string` | Hex `#RRGGBB` | Base background color |
+| `background` | `string` | Hex `#RRGGBB` | Backdrop-only base tint color (never tints character) |
 | `bg_preset` | `string` | `solid`, `vignette`, `aurora`, `grid`, `stars`, `ember` | Built-in ambient backdrop scene |
 | `ambient_particles` | `string` | `auto`, `fireflies`, `stardust`, `matrix`, `embers`, `petals`, `off` | Full-screen living ambient particles around companion (`auto` matches collection) |
 | `particle_density` | `float` | `0.20 .. 1.50` | Ambient particle count multiplier (default `0.90`) |
@@ -92,8 +92,8 @@ All multibyte integers and floats are **little-endian**.
 | Offset | Size | Type | Field | Description |
 | --- | --- | --- | --- | --- |
 | `0x00` | 4 | `char[4]` | `magic` | ASCII `"VGCH"` (`56 47 43 48`) |
-| `0x04` | 2 | `uint16` | `width` | Grid width (default `192`, valid `32..256`) |
-| `0x06` | 2 | `uint16` | `height` | Grid height (default `100`, valid `32..256`) |
+| `0x04` | 2 | `uint16` | `width` | Grid width (default `128`, valid `16..256`) |
+| `0x06` | 2 | `uint16` | `height` | Grid height (default `88`, valid `16..256`) |
 | `0x08` | 1 | `uint8` | `color_mode` | `0` = follow active theme palette, `1` = preserve original cell RGB |
 | `0x09` | 1 | `uint8` | `eye_count` | Number of live tracking eyes (`0`, `1`, or `2`) |
 | `0x0A` | 1 | `uint8` | `eye_shape` | `0` = Round, `1` = Cat Slit, `2` = Fierce, `3` = Cyber Visor, `4` = Starry |

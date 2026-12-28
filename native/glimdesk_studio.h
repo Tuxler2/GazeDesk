@@ -1223,11 +1223,15 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
         /* ==================== SECTION 1: MUSIC REACTIVITY ==================== */
         int mcard_h = lg ? 204 : 182;
         ui_round_rect(u, x, cy, w, mcard_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
-        bool live_audio = g_audio_vibe.active && g_audio_vibe.level > 0.015f;
+        int mstate = g_audio_vibe.active ? g_audio_vibe.music_state : 0;
+        bool live_audio = (mstate == 2 && g_audio_vibe.level > 0.015f);
         int tb_w = ui_text_w_ctx(u, UI_FONT_SB, "Test Beat") + 24;
         if (tb_w < 84) tb_w = 84;
-        ui_circle(u, (float)(ix + 5), (float)(cy + 14 + lh_sb / 2), 4.0f, live_audio ? ui_col_accent(u) : UCOL_TEXT_DIM, 255, 0, 0, 0);
-        ui_text_ellip(u, UI_FONT_SB, ix + 16, cy + 14, iw - tb_w - 22, live_audio ? "Audio locked \xc2\xb7 Vibing live" : "Listening to system audio", UCOL_TEXT, 255);
+        uint32_t dot_col = live_audio ? ui_col_accent(u) : ((mstate == 1) ? UCOL_WARN : UCOL_TEXT_DIM);
+        const char *st_lbl = live_audio ? "Music locked \xc2\xb7 Vibing live"
+                           : ((mstate == 1) ? "Non-music audio ignored" : "Waiting for music \xc2\xb7 Passive");
+        ui_circle(u, (float)(ix + 5), (float)(cy + 14 + lh_sb / 2), 4.0f, dot_col, 255, 0, 0, 0);
+        ui_text_ellip(u, UI_FONT_SB, ix + 16, cy + 14, iw - tb_w - 22, st_lbl, UCOL_TEXT, 255);
 
         if (ui_btn(u, 600, x + w - tb_w - 14, cy + 10, tb_w, lg ? 30 : 26, "Test Beat", UI_BTN_SECONDARY, false)) {
             trigger_action(&app->live_eng, "beat", t);
@@ -1236,12 +1240,16 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
 
         int trk_y = cy + (lg ? 48 : 44), trk_h = lg ? 32 : 28;
         ui_round_rect(u, ix, trk_y, iw, trk_h, 7.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
-        ui_fill_rect(u, ix + 10, trk_y + trk_h / 2 - 2, 2, 7, ui_col_accent(u), 255);
-        ui_fill_rect(u, ix + 14, trk_y + trk_h / 2 - 6, 2, 11, ui_col_accent(u), 255);
-        ui_fill_rect(u, ix + 18, trk_y + trk_h / 2 - 4, 2, 9, ui_col_accent(u), 255);
+        ui_fill_rect(u, ix + 10, trk_y + trk_h / 2 - 2, 2, 7, live_audio ? ui_col_accent(u) : UCOL_TEXT_DIM, 255);
+        ui_fill_rect(u, ix + 14, trk_y + trk_h / 2 - 6, 2, 11, live_audio ? ui_col_accent(u) : UCOL_TEXT_DIM, 255);
+        ui_fill_rect(u, ix + 18, trk_y + trk_h / 2 - 4, 2, 9, live_audio ? ui_col_accent(u) : UCOL_TEXT_DIM, 255);
 
-        const char *trk = g_audio_vibe.track[0] ? g_audio_vibe.track : "Play any music or video...";
-        ui_text_ellip(u, UI_FONT_XS, ix + 28, trk_y + (trk_h - lh_xs) / 2, iw - 140, trk, g_audio_vibe.track[0] ? UCOL_TEXT : UCOL_TEXT_DIM, 255);
+        const char *trk = g_audio_vibe.track[0] ? g_audio_vibe.track
+                        : (live_audio ? "Passive music lock \xc2\xb7 System audio"
+                        : ((mstate == 1) ? "Filtering voice, hum & UI sounds..."
+                                         : "Play music anywhere (ignores voice & alerts)"));
+        ui_text_ellip(u, UI_FONT_XS, ix + 28, trk_y + (trk_h - lh_xs) / 2, iw - 140, trk,
+                      (g_audio_vibe.track[0] || live_audio) ? UCOL_TEXT : UCOL_TEXT_DIM, 255);
 
         char mood_s[24];
         snprintf(mood_s, sizeof(mood_s), "%s", audio_mood_name(g_audio_vibe.mood));
@@ -2203,7 +2211,7 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
             app->cfg.bg_r = 0x06; app->cfg.bg_g = 0x07; app->cfg.bg_b = 0x0B;
             app->cfg.vibe_style = 1; app->cfg.music_sensitivity = 1.65f;
             app->cfg.music_reactive = true; app->cfg.music_glow = true;
-            g_audio_vibe.active = 1; g_audio_vibe.level = 0.74f;
+            g_audio_vibe.active = 1; g_audio_vibe.music_state = 2; g_audio_vibe.level = 0.74f;
             g_audio_vibe.bass = 0.78f; g_audio_vibe.mid = 0.56f; g_audio_vibe.treble = 0.45f;
             g_audio_vibe.beat = 0.82f; g_audio_vibe.bpm = 124.0f; g_audio_vibe.mood = 2;
             snprintf(g_audio_vibe.track, sizeof(g_audio_vibe.track), "Daft Punk - Instant Crush");

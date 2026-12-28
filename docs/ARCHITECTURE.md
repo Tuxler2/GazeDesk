@@ -103,13 +103,17 @@ Whenever a setting, character, or backdrop changes in Studio:
 
 ---
 
-## 5. System Audio Intelligence (`native/glimdesk_audio.h`)
+## 5. Passive System Audio & Smart Music Classifier (`native/glimdesk_audio.h`)
 
-- **Windows**: Dedicated thread using `IMMDeviceEnumerator` + `IAudioClient` (`AUDCLNT_STREAMFLAGS_LOOPBACK`) supporting IEEE float, 16-bit PCM, and 32-bit PCM. Monitors default device ID changes during silence for automatic headphone/speaker hot-switching. Reads active media titles from running player windows.
-- **Linux**: Resolves the active default sink monitor via `pactl get-default-sink` (`<sink>.monitor`) with fallback to scanning `RUNNING` monitor sources and `pw-record` on pure PipeWire systems. Reads track metadata via `playerctl` / `pactl list sink-inputs`.
-- **DSP Pipeline**:
-  - 2-pole crossover splits mono PCM into **Bass** (`<185 Hz`), **Mid** (`185–2200 Hz`), and **Treble** (`>2200 Hz`).
-  - Adaptive Automatic Gain Control (AGC) normalizes quiet lo-fi and loud EDM into `0.0..1.0`.
+GlimDesk's music engine is **100% passive and privacy-respecting**: it reads only the OS speaker playback mix, with **zero window-title scanning**, **zero browser-tab inspection**, **zero microphone access**, and **zero process snooping**.
+
+- **Windows**: Dedicated thread using standard `IMMDeviceEnumerator` + `IAudioClient` (`AUDCLNT_STREAMFLAGS_LOOPBACK`) supporting IEEE float, 16-bit PCM, and 32-bit PCM. Automatically rebinds if the default playback device changes (e.g., plugging in headphones).
+- **Linux**: Resolves the active default sink monitor via `pactl get-default-sink` (`<sink>.monitor`) with fallback to scanning `RUNNING` monitor sources and `pw-record` on pure PipeWire systems, plus optional passive MPRIS (`playerctl`) status hints for opt-in desktop media players.
+- **Smart Passive Music Classifier & DSP Pipeline**:
+  - **28 Hz DC-blocking high-pass filter** eliminates hardware DC offset and sub-audible hum.
+  - **2-pole crossover** splits mono PCM into **Bass** (`28–185 Hz`), **Mid** (`185–2200 Hz`), and **Treble** (`>2200 Hz`).
+  - **Sliding ~2.0-second Music Classifier** evaluates continuity, multi-band harmonic fullness, envelope modulation depth, rhythmic beat coherence, and speech-cadence rejection to filter out silence, static fan/hum noise, short UI notifications, and Discord/Zoom/YouTube talking.
+  - **Smooth Hysteresis Lock (`music_conf` + `vibe_gate`)** prevents random self-vibing while easing naturally into real tracks (Pop, EDM, Hip-Hop, Lo-Fi, Acoustic, Rock, Jazz) and settling cleanly back to idle when paused.
   - Positive spectral-flux onset detector fires `beat` impulses and tracks an 8-beat median inter-beat interval (IBI) to lock **BPM** (`65–185 BPM`) and classify live **Mood** (`quiet`, `chill`, `groove`, `hype`, `drop`).
 
 ---

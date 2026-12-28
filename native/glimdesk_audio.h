@@ -9,11 +9,11 @@
  *
  * Smart Passive Music Classifier:
  *   - 28 Hz DC-blocking high-pass filter eliminates hardware DC offset and sub-audible hum.
- *   - Sliding ~2.0-second multi-feature classifier distinguishes real music (Pop, EDM, Hip-Hop,
- *     Lo-Fi, Rock, Acoustic, Jazz, Classical) from silence, static fan/hum noise, short UI
- *     notifications/clicks, and voice chat / talking (Discord, Zoom, podcasts).
- *   - Smooth hysteresis lock (`music_conf` + `vibe_gate`) prevents random self-vibing while
- *     staying smoothly locked through quiet musical bridges and releasing cleanly on pause.
+ *   - Sliding ~1.6-second multi-feature classifier distinguishes real music (compressed Pop/EDM,
+ *     Hip-Hop, Rock, quiet Lo-Fi, vocal Acoustic/Indie, Jazz, Classical) from silence, DC hum,
+ *     static fan/hiss noise, short UI notifications/clicks, and choppy Discord/Zoom voice chat.
+ *   - Smooth hysteresis lock (`music_conf` + `vibe_gate`) eliminates random self-vibing while
+ *     locking reliably within ~1.0 s of pressing Play and releasing cleanly when paused.
  *
  * Licensed under the GNU General Public License v3.0 (GPL-3.0).
  */
@@ -28,10 +28,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define AUDIO_WIN_LEN 96 /* ~1.92 s sliding analysis window at ~20 ms blocks */
+#define AUDIO_WIN_LEN 80 /* ~1.60 s sliding analysis window at ~20 ms blocks */
 
 typedef struct {
-    volatile float level;    /* 0..1 gated musical energy (strictly 0 when non-music) */
+    /* Gated musical vibe outputs (strictly 0 when non-music so companion never randomly vibes) */
+    volatile float level;    /* 0..1 gated musical energy */
     volatile float bass;     /* 0..1 sub/kick bass energy (28-185 Hz) */
     volatile float mid;      /* 0..1 melody/vocals energy (185-2200 Hz) */
     volatile float treble;   /* 0..1 hi-hat/sparkle energy (2200+ Hz) */
@@ -39,6 +40,13 @@ typedef struct {
     volatile float phase;    /* tempo-locked continuous groove phase (radians) */
     volatile float bpm;      /* estimated tempo in BPM (0 when quiet/non-music) */
     volatile int mood;       /* 0=quiet, 1=chill, 2=groove, 3=hype, 4=drop */
+
+    /* Live passive meter telemetry (for Studio EQ display even while filtering non-music) */
+    volatile float raw_level;
+    volatile float raw_bass;
+    volatile float raw_mid;
+    volatile float raw_treble;
+
     volatile int music_state;/* 0=idle/silent, 1=filtering non-music audio, 2=music locked */
     volatile int active;     /* 1 if passive loopback capture stream is connected */
     volatile int running;
@@ -55,6 +63,7 @@ typedef struct {
     float mid_avg;
     float flux_avg;
     float prev_bass_e;
+    float prev_sb, prev_sm, prev_st;
     float cur_level;
     float cur_bass;
     float cur_mid;
@@ -70,11 +79,12 @@ typedef struct {
     int ibi_count;
     int ibi_idx;
 
-    /* Smart Passive Music Classifier state (sliding ~2s window) */
+    /* Smart Passive Music Classifier state (sliding ~1.6s window) */
     float win_rms[AUDIO_WIN_LEN];
     float win_bass[AUDIO_WIN_LEN];
     float win_mid[AUDIO_WIN_LEN];
     float win_treb[AUDIO_WIN_LEN];
+    float win_bflux[AUDIO_WIN_LEN];
     uint8_t win_act[AUDIO_WIN_LEN];
     int win_idx;
     int win_count;
@@ -110,17 +120,19 @@ static void audio_vibe_reset_dsp(AudioVibe *a) {
     a->lp2_state = 0.0f;
     a->mid_lp1 = 0.0f;
     a->mid_lp2 = 0.0f;
-    a->peak_env = 0.055f;
+    a->peak_env = 0.024f;
     a->bass_avg = 0.05f;
     a->mid_avg = 0.05f;
     a->flux_avg = 0.02f;
     a->prev_bass_e = 0.0f;
+    a->prev_sb = a->prev_sm = a->prev_st = 0.33f;
     a->cur_level = 0.0f;
     a->cur_bass = 0.0f;
     a->cur_mid = 0.0f;
     a->cur_treble = 0.0f;
     a->cur_beat = 0.0f;
     a->cur_bpm = 0.0f;
+    a->raw_level = a->raw_bass = a->raw_mid = a->raw_treble = 0.0f;
     a->last_beat_sec = -10.0;
     a->silent_sec = 0.0;
     a->active_sec = 0.0;
@@ -130,6 +142,7 @@ static void audio_vibe_reset_dsp(AudioVibe *a) {
     memset(a->win_bass, 0, sizeof(a->win_bass));
     memset(a->win_mid, 0, sizeof(a->win_mid));
     memset(a->win_treb, 0, sizeof(a->win_treb));
+    memset(a->win_bflux, 0, sizeof(a->win_bflux));
     memset(a->win_act, 0, sizeof(a->win_act));
     a->win_idx = 0;
     a->win_count = 0;
@@ -140,12 +153,13 @@ static void audio_vibe_reset_dsp(AudioVibe *a) {
     a->music_state = 0;
 }
 
-static void audio_vibe_push_window(AudioVibe *a, float rms, float b, float m, float t, bool active) {
+static void audio_vibe_push_window(AudioVibe *a, float rms, float b, float m, float t, float bflux, bool active) {
     int i = a->win_idx;
     a->win_rms[i] = rms;
     a->win_bass[i] = b;
     a->win_mid[i] = m;
     a->win_treb[i] = t;
+    a->win_bflux[i] = bflux;
     a->win_act[i] = active ? 1u : 0u;
     a->win_idx = (i + 1) % AUDIO_WIN_LEN;
     if (a->win_count < AUDIO_WIN_LEN) a->win_count++;
@@ -153,7 +167,7 @@ static void audio_vibe_push_window(AudioVibe *a, float rms, float b, float m, fl
 
 static void audio_vibe_decay_silent(AudioVibe *a, float dt_sec) {
     if (dt_sec <= 0.0f) return;
-    audio_vibe_push_window(a, 0.0f, 0.0f, 0.0f, 0.0f, false);
+    audio_vibe_push_window(a, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, false);
 
     float k = powf(0.14f, dt_sec * 4.5f);
     a->cur_level *= k;
@@ -168,22 +182,21 @@ static void audio_vibe_decay_silent(AudioVibe *a, float dt_sec) {
     if (a->cur_beat < 0.004f) a->cur_beat = 0.0f;
 
     a->silent_sec += (double)dt_sec;
-    a->active_sec -= (double)dt_sec * 2.2;
+    a->active_sec -= (double)dt_sec * 1.8;
     if (a->active_sec < 0.0) a->active_sec = 0.0;
 
-    /* Decay music confidence gracefully during silence (holds brief <1.5s pauses in a track) */
-    float conf_decay = a->music_locked ? (dt_sec * 0.42f) : (dt_sec * 0.90f);
+    float conf_decay = a->music_locked ? (dt_sec * 0.45f) : (dt_sec * 0.95f);
     a->music_conf -= conf_decay;
     if (a->music_conf < 0.0f) a->music_conf = 0.0f;
 
-    if (a->silent_sec > 2.2 || a->music_conf < 0.25f) {
+    if (a->silent_sec > 2.2 || a->music_conf < 0.24f) {
         a->music_locked = false;
     }
     if (a->music_locked) {
         a->vibe_gate -= dt_sec * 0.35f;
         if (a->vibe_gate < 0.0f) a->vibe_gate = 0.0f;
     } else {
-        a->vibe_gate -= dt_sec * 2.4f;
+        a->vibe_gate -= dt_sec * 2.5f;
         if (a->vibe_gate < 0.0f) a->vibe_gate = 0.0f;
     }
 
@@ -191,15 +204,21 @@ static void audio_vibe_decay_silent(AudioVibe *a, float dt_sec) {
         a->cur_bpm = 0.0f;
         a->ibi_count = 0;
         a->mood = 0;
-        a->music_state = 0;
+        if (a->silent_sec > 0.35) a->music_state = 0;
     }
+
+    a->raw_level  = a->cur_level;
+    a->raw_bass   = a->cur_bass;
+    a->raw_mid    = a->cur_mid;
+    a->raw_treble = a->cur_treble;
+
     float g = a->vibe_gate;
-    a->level = a->cur_level * g;
-    a->bass = a->cur_bass * g;
-    a->mid = a->cur_mid * g;
+    a->level  = a->cur_level * g;
+    a->bass   = a->cur_bass * g;
+    a->mid    = a->cur_mid * g;
     a->treble = a->cur_treble * g;
-    a->beat = a->cur_beat * g;
-    a->bpm = a->music_locked ? a->cur_bpm : 0.0f;
+    a->beat   = a->cur_beat * g;
+    a->bpm    = a->music_locked ? a->cur_bpm : 0.0f;
 }
 
 static float audio_median_f(const float *arr, int n) {
@@ -216,17 +235,20 @@ static float audio_median_f(const float *arr, int n) {
     return tmp[n / 2];
 }
 
-/* Evaluate passive 2-second acoustic features to separate real music from silence, hum,
- * short notification dings, and voice chat / talking. Returns 0..1 musical likelihood. */
+/* Passive ~1.6s acoustic classifier separating real music (including brickwall-compressed
+ * Spotify/YouTube tracks & vocal acoustic songs) from silence, DC hum, static fan/white noise,
+ * short notification dings, and choppy Discord/Zoom voice chat. Returns 0..1 likelihood. */
 static float audio_classify_music_window(const AudioVibe *a, float rhythm_coherence) {
     int n = a->win_count;
-    if (n < 28) return 0.0f; /* wait ~0.55s minimum before forming any music hypothesis */
+    if (n < 24) return 0.0f; /* wait ~0.48s minimum to ignore short UI clicks/dings */
 
     int act_cnt = 0;
     int pause_runs = 0;
     uint8_t prev_act = 1u;
-    float sum_rms = 0.0f, sum_rms2 = 0.0f;
-    float sum_b = 0.0f, sum_m = 0.0f, sum_t = 0.0f;
+    float sum_r = 0.0f, sum_r2 = 0.0f;
+    float sum_b = 0.0f, sum_b2 = 0.0f;
+    float sum_m = 0.0f, sum_m2 = 0.0f;
+    float sum_t = 0.0f, sum_bf = 0.0f;
 
     for (int k = 0; k < n; k++) {
         int idx = (a->win_idx - n + k + AUDIO_WIN_LEN) % AUDIO_WIN_LEN;
@@ -234,11 +256,14 @@ static float audio_classify_music_window(const AudioVibe *a, float rhythm_cohere
         if (act) {
             act_cnt++;
             float r = a->win_rms[idx];
-            sum_rms += r;
-            sum_rms2 += r * r;
-            sum_b += a->win_bass[idx];
-            sum_m += a->win_mid[idx];
-            sum_t += a->win_treb[idx];
+            float b = a->win_bass[idx];
+            float m = a->win_mid[idx];
+            float t = a->win_treb[idx];
+            sum_r += r; sum_r2 += r * r;
+            sum_b += b; sum_b2 += b * b;
+            sum_m += m; sum_m2 += m * m;
+            sum_t += t;
+            sum_bf += a->win_bflux[idx];
         } else if (prev_act) {
             pause_runs++;
         }
@@ -246,64 +271,104 @@ static float audio_classify_music_window(const AudioVibe *a, float rhythm_cohere
     }
 
     float active_ratio = (float)act_cnt / (float)n;
-    if (act_cnt < 18 || active_ratio < 0.48f) return 0.0f; /* sporadic clicks / sparse voice */
+    if (act_cnt < 18 || active_ratio < 0.50f) return 0.0f; /* short pings / sparse talking */
 
-    float mean_r = sum_rms / (float)act_cnt;
-    float var_r = (sum_rms2 / (float)act_cnt) - mean_r * mean_r;
-    if (var_r < 0.0f) var_r = 0.0f;
-    float cv_r = sqrtf(var_r) / (mean_r + 1e-5f); /* coefficient of variation (modulation depth) */
+    float inv_a = 1.0f / (float)act_cnt;
+    float mean_r = sum_r * inv_a;
+    float mean_b = sum_b * inv_a;
+    float mean_m = sum_m * inv_a;
+    float mean_t = sum_t * inv_a;
+    float mean_bf = sum_bf * inv_a;
 
-    float mean_b = sum_b / (float)act_cnt;
-    float mean_m = sum_m / (float)act_cnt;
-    float mean_t = sum_t / (float)act_cnt;
+    float var_r = sum_r2 * inv_a - mean_r * mean_r; if (var_r < 0.0f) var_r = 0.0f;
+    float var_b = sum_b2 * inv_a - mean_b * mean_b; if (var_b < 0.0f) var_b = 0.0f;
+    float var_m = sum_m2 * inv_a - mean_m * mean_m; if (var_m < 0.0f) var_m = 0.0f;
+
+    float cv_r = sqrtf(var_r) / (mean_r + 1e-5f);
+    float cv_b = sqrtf(var_b) / (mean_b + 1e-5f);
+    float cv_m = sqrtf(var_m) / (mean_m + 1e-5f);
+    /* Peak per-band liveliness: catches brickwall-compressed Spotify/YouTube music where total RMS
+     * looks steady (low cv_r) while bass kicks & melody still move dynamically! */
+    float dyn = fmaxf(cv_r, fmaxf(cv_b * 0.85f, cv_m * 0.80f));
+
     float tot_band = mean_b + mean_m + mean_t + 1e-6f;
     float sb = mean_b / tot_band;
     float sm = mean_m / tot_band;
     float st = mean_t / tot_band;
 
-    /* 1. Reject dead-flat static hum / fan / white-noise drones (near-zero musical modulation) */
-    if (cv_r < 0.058f && rhythm_coherence < 0.25f) return 0.0f;
+    /* Compute 100ms-smoothed (5-block) musical-timescale modulation to reject steady 50/60/120Hz hum & fan drones
+     * without being fooled by 20ms block phase-beating or brickwall-compressed loudness! */
+    int chunks = n / 5;
+    float slow_dyn = dyn;
+    if (chunks >= 4) {
+        float cr1 = 0, cr2 = 0, cb1 = 0, cb2 = 0, cm1 = 0, cm2 = 0;
+        for (int ch = 0; ch < chunks; ch++) {
+            float sr_c = 0, sb_c = 0, sm_c = 0;
+            for (int j = 0; j < 5; j++) {
+                int idx = (a->win_idx - n + ch * 5 + j + AUDIO_WIN_LEN) % AUDIO_WIN_LEN;
+                sr_c += a->win_rms[idx];
+                sb_c += a->win_bass[idx];
+                sm_c += a->win_mid[idx];
+            }
+            sr_c *= 0.2f; sb_c *= 0.2f; sm_c *= 0.2f;
+            cr1 += sr_c; cr2 += sr_c * sr_c;
+            cb1 += sb_c; cb2 += sb_c * sb_c;
+            cm1 += sm_c; cm2 += sm_c * sm_c;
+        }
+        float inv_c = 1.0f / (float)chunks;
+        float mr_c = cr1 * inv_c, mb_c = cb1 * inv_c, mm_c = cm1 * inv_c;
+        float vr_c = cr2 * inv_c - mr_c * mr_c; if (vr_c < 0.0f) vr_c = 0.0f;
+        float vb_c = cb2 * inv_c - mb_c * mb_c; if (vb_c < 0.0f) vb_c = 0.0f;
+        float vm_c = cm2 * inv_c - mm_c * mm_c; if (vm_c < 0.0f) vm_c = 0.0f;
+        float scv_r = sqrtf(vr_c) / (mr_c + 1e-5f);
+        float scv_b = sqrtf(vb_c) / (mb_c + 1e-5f);
+        float scv_m = sqrtf(vm_c) / (mm_c + 1e-5f);
+        slow_dyn = fmaxf(scv_r, fmaxf(scv_b * 0.90f, scv_m * 0.85f));
+    }
 
-    /* 2. Reject pure 50/60Hz sub-hum or narrowband single-tone beeps */
-    if (sb > 0.86f && (sm + st) < 0.14f) return 0.0f;
+    /* 1. Reject pure 50/60/120Hz electrical mains hum or dead-steady drones (zero 100ms musical variation) */
+    if (sb > 0.88f && (sm + st) < 0.12f) return 0.0f;
+    if (slow_dyn < 0.042f && rhythm_coherence < 0.25f) return 0.0f;
+    if (st > 0.38f && slow_dyn < 0.085f && cv_b < 0.16f) return 0.0f; /* flat broadband hiss / fan */
 
-    /* 3. Continuity score: real music flows continuously across the 2s window */
-    float cont_score = (active_ratio - 0.50f) / 0.34f;
+    /* 3. Continuity score: real music sustains continuous harmonic energy */
+    float cont_score = (active_ratio - 0.50f) / 0.30f;
     if (cont_score < 0.0f) cont_score = 0.0f;
     if (cont_score > 1.0f) cont_score = 1.0f;
 
-    /* 4. Spectral richness score: music spans bass+mid or mid+treble, not narrow mid-only voice */
+    /* 4. Spectral fullness: catches both bass-heavy EDM/Rap AND vocal Acoustic/Indie/Pop */
     float non_mid = sb + st;
-    float spec_score = (non_mid - 0.18f) / 0.28f;
+    float spec_score = (non_mid - 0.10f) / 0.22f;
     if (spec_score < 0.0f) spec_score = 0.0f;
     if (spec_score > 1.0f) spec_score = 1.0f;
-    /* Bonus when both bass foundation and upper harmonic sparkle/melody are present */
-    if (sb >= 0.15f && sm >= 0.18f) spec_score = fminf(1.0f, spec_score + 0.22f);
-    if (st >= 0.12f && sm >= 0.20f) spec_score = fminf(1.0f, spec_score + 0.14f);
+    if (sb >= 0.11f && sm >= 0.15f) spec_score = fminf(1.0f, spec_score + 0.25f);
+    if (st >= 0.08f && sm >= 0.18f) spec_score = fminf(1.0f, spec_score + 0.18f);
 
-    /* 5. Dynamic liveliness: musical phrasing has healthy envelope modulation (0.07..0.95) */
+    /* 5. Musical dynamics (uses per-band liveliness so loud mastered choruses score high!) */
     float mod_score = 0.0f;
-    if (cv_r >= 0.065f && cv_r <= 0.95f) {
-        mod_score = (cv_r < 0.16f) ? ((cv_r - 0.065f) / 0.095f) : 1.0f;
+    if (dyn >= 0.055f || mean_bf >= 0.038f) {
+        float d1 = (dyn - 0.050f) / 0.12f;
+        float d2 = (mean_bf - 0.025f) / 0.06f;
+        mod_score = fmaxf(d1, d2);
+        if (mod_score < 0.0f) mod_score = 0.0f;
+        if (mod_score > 1.0f) mod_score = 1.0f;
     }
 
-    float score = cont_score * (0.42f * spec_score + 0.28f * mod_score + 0.30f * rhythm_coherence);
-    /* Boost if steady musical rhythm is strongly locked alongside continuity */
-    if (rhythm_coherence >= 0.55f && active_ratio >= 0.62f && non_mid >= 0.18f) {
-        score = fmaxf(score, 0.78f * cont_score + 0.22f * rhythm_coherence);
+    float score = cont_score * (0.40f * spec_score + 0.32f * mod_score + 0.28f * rhythm_coherence);
+    if (rhythm_coherence >= 0.45f && active_ratio >= 0.60f && non_mid >= 0.12f) {
+        score = fmaxf(score, 0.80f * cont_score + 0.20f * rhythm_coherence);
     }
-    /* Gentle acoustic / ambient / piano music without heavy kicks still locks smoothly */
-    if (active_ratio >= 0.84f && spec_score >= 0.62f && mod_score >= 0.45f) {
-        score = fmaxf(score, 0.72f);
+    if (active_ratio >= 0.82f && spec_score >= 0.55f && mod_score >= 0.42f) {
+        score = fmaxf(score, 0.78f);
     }
 
-    /* 6. Strong speech / Discord / YouTube commentary damper: mid-dominant without bass pulse */
-    bool looks_like_speech = (sm > 0.66f && sb < 0.18f && rhythm_coherence < 0.30f) ||
-                             (sm > 0.62f && sb < 0.16f && (pause_runs >= 2 || active_ratio < 0.80f));
-    if (looks_like_speech) score *= 0.15f;
+    /* 6. Speech / Discord damper: narrow mid-only voice (no bass bed AND no treble air) with pauses */
+    bool narrow_voice = (sm > 0.78f && sb < 0.13f && st < 0.11f && rhythm_coherence < 0.25f);
+    bool choppy_talk  = (sm > 0.68f && sb < 0.15f && rhythm_coherence < 0.25f && (pause_runs >= 2 || active_ratio < 0.74f));
+    if (narrow_voice || choppy_talk) score *= 0.18f;
 
-    /* 7. Linux optional passive MPRIS hint (if an opt-in music player explicitly reports Playing) */
-    if (a->mpris_playing == 1 && active_ratio >= 0.45f) {
+    /* 7. Linux optional passive MPRIS hint when real audio is genuinely flowing */
+    if (a->mpris_playing == 1 && active_ratio >= 0.55f && mod_score >= 0.25f) {
         score = fmaxf(score, 0.88f);
     }
 
@@ -358,9 +423,9 @@ static void audio_vibe_process_block(AudioVibe *a, const float *mono, int n, int
     float mid_rms  = sqrtf(sum_mid * inv_n);
     float treb_rms = sqrtf(sum_treb * inv_n);
 
-    /* Proper -45 dBFS noise-floor gate: ignores hardware hiss/dither while catching quiet lo-fi */
-    if (rms < 0.0055f) {
-        a->peak_env = a->peak_env * 0.994f + 0.045f * 0.006f;
+    /* -56 dBFS post-DC-blocker noise gate: ignores silent digital/analog floor while catching quiet 20% volume music */
+    if (rms < 0.0016f) {
+        a->peak_env = a->peak_env * 0.994f + 0.030f * 0.006f;
         audio_vibe_decay_silent(a, dt_sec);
         return;
     }
@@ -368,16 +433,23 @@ static void audio_vibe_process_block(AudioVibe *a, const float *mono, int n, int
     a->silent_sec = 0.0;
     a->active_sec += (double)dt_sec;
     if (a->active_sec > 10.0) a->active_sec = 10.0;
-    audio_vibe_push_window(a, rms, bass_rms, mid_rms, treb_rms, true);
 
-    /* Smooth Automatic Gain Control (AGC) with safe 0.032 floor so faint noise NEVER blasts to 1.0 */
+    float btot = bass_rms + mid_rms + treb_rms + 1e-6f;
+    float cur_sb = bass_rms / btot, cur_sm = mid_rms / btot, cur_st = treb_rms / btot;
+    float bflux = fabsf(cur_sb - a->prev_sb) + fabsf(cur_sm - a->prev_sm) + fabsf(cur_st - a->prev_st);
+    a->prev_sb = cur_sb; a->prev_sm = cur_sm; a->prev_st = cur_st;
+
+    audio_vibe_push_window(a, rms, bass_rms, mid_rms, treb_rms, bflux, true);
+
+    /* Smooth Automatic Gain Control (AGC) with safe 0.014 floor */
     float dt_scale = dt_sec / 0.020f;
     if (dt_scale < 0.25f) dt_scale = 0.25f;
     if (dt_scale > 3.5f) dt_scale = 3.5f;
 
-    a->peak_env *= powf(0.993f, dt_scale);
+    a->peak_env *= powf(0.985f, dt_scale);
     if (rms > a->peak_env) a->peak_env = a->peak_env * 0.35f + rms * 0.65f;
-    float denom = a->peak_env > 0.032f ? a->peak_env : 0.032f;
+    float min_denom = a->music_locked ? 0.0045f : 0.014f;
+    float denom = a->peak_env > min_denom ? a->peak_env : min_denom;
 
     float norm_lvl  = (rms / denom) * 0.92f;
     float norm_bass = (bass_rms / (denom * 0.62f)) * 0.95f;
@@ -399,8 +471,8 @@ static void audio_vibe_process_block(AudioVibe *a, const float *mono, int n, int
     a->flux_avg = a->flux_avg * 0.88f + flux * 0.12f;
 
     double since_beat = a->elapsed_sec - a->last_beat_sec;
-    float punch = (norm_bass - prev_bavg * 1.16f) + flux * 0.85f;
-    bool is_beat = (punch > 0.095f && norm_bass > 0.20f && since_beat > 0.24);
+    float punch = (norm_bass - prev_bavg * 1.18f) + flux * 0.85f;
+    bool is_beat = (punch > 0.095f && norm_bass > 0.18f && flux > 0.022f && since_beat > 0.24);
     if (is_beat) {
         float hit = 0.42f + punch * 2.4f;
         if (hit > 1.0f) hit = 1.0f;
@@ -436,7 +508,7 @@ static void audio_vibe_process_block(AudioVibe *a, const float *mono, int n, int
             int consistent = 0;
             for (int k = 0; k < a->ibi_count; k++) {
                 float rel = fabsf(a->ibi_hist[k] - med) / med;
-                if (rel < 0.22f) consistent++;
+                if (rel < 0.24f) consistent++;
             }
             float frac = (float)consistent / (float)a->ibi_count;
             if (frac >= 0.55f) {
@@ -446,27 +518,25 @@ static void audio_vibe_process_block(AudioVibe *a, const float *mono, int n, int
         }
     }
 
-    /* Evaluate Smart Passive Music Classifier + Hysteresis Lock */
+    /* Evaluate Smart Passive Music Classifier + Responsive Hysteresis Lock (~1.0s lock-in) */
     float inst_music = audio_classify_music_window(a, rhythm_coh);
-    float conf_rate = (inst_music > a->music_conf) ? (dt_sec * 1.15f) : (dt_sec * 0.65f);
-    if (conf_rate > 0.25f) conf_rate = 0.25f;
+    float conf_rate = (inst_music > a->music_conf) ? (dt_sec * 2.6f) : (dt_sec * 0.70f);
+    if (conf_rate > 0.35f) conf_rate = 0.35f;
     a->music_conf += (inst_music - a->music_conf) * conf_rate;
 
     if (!a->music_locked) {
-        /* Require >= 1.1s of continuous audio & strong musical confidence before starting to vibe! */
-        if (a->active_sec >= 1.1 && a->music_conf >= 0.56f) {
+        if (a->active_sec >= 0.85 && a->music_conf >= 0.52f) {
             a->music_locked = true;
         }
     } else {
-        /* Hysteresis keeps music smoothly locked through gentle breakdowns/bridges */
-        if (a->music_conf < 0.26f) {
+        if (a->music_conf < 0.24f) {
             a->music_locked = false;
         }
     }
 
     /* Smooth fade gate so companion eases into & out of vibing naturally */
     float gate_target = a->music_locked ? 1.0f : 0.0f;
-    float gate_step = a->music_locked ? (dt_sec * 1.8f) : (dt_sec * 2.2f);
+    float gate_step = a->music_locked ? (dt_sec * 2.4f) : (dt_sec * 2.4f);
     if (a->vibe_gate < gate_target) {
         a->vibe_gate += gate_step;
         if (a->vibe_gate > 1.0f) a->vibe_gate = 1.0f;
@@ -480,6 +550,11 @@ static void audio_vibe_process_block(AudioVibe *a, const float *mono, int n, int
     a->cur_bass   += (norm_bass - a->cur_bass)   * (norm_bass > a->cur_bass   ? 0.58f : 0.19f);
     a->cur_mid    += (norm_mid  - a->cur_mid)    * (norm_mid  > a->cur_mid    ? 0.46f : 0.16f);
     a->cur_treble += (norm_treb - a->cur_treble) * (norm_treb > a->cur_treble ? 0.52f : 0.20f);
+
+    a->raw_level  = a->cur_level;
+    a->raw_bass   = a->cur_bass;
+    a->raw_mid    = a->cur_mid;
+    a->raw_treble = a->cur_treble;
 
     float g = a->vibe_gate;
     if (g > 0.01f) {
@@ -692,6 +767,7 @@ static void audio_vibe_stop(void) {
 }
 
 #else /* LINUX (PulseAudio / PipeWire default monitor via pactl + parec, or pw-record fallback) */
+#include <poll.h>
 
 static void audio_resolve_linux_monitor(char *out, size_t cap) {
     out[0] = '\0';
@@ -733,43 +809,52 @@ static void audio_resolve_linux_monitor(char *out, size_t cap) {
     if (!out[0]) snprintf(out, cap, "@DEFAULT_MONITOR@");
 }
 
-/* Optional passive MPRIS query (standard desktop media-player opt-in bus; zero window spying) */
+/* Optional passive MPRIS query (standard desktop media-player opt-in bus; works via playerctl OR dbus-send) */
 static void audio_poll_mpris_linux(AudioVibe *a) {
     FILE *ps = popen("playerctl status 2>/dev/null", "r");
-    if (!ps) {
-        a->mpris_playing = -1;
-        a->track[0] = '\0';
-        return;
-    }
-    char st[32] = {0};
-    bool got = (fgets(st, sizeof(st), ps) != NULL);
-    pclose(ps);
-    if (!got) {
-        a->mpris_playing = -1;
-        a->track[0] = '\0';
-        return;
-    }
-    if (strncmp(st, "Playing", 7) == 0) {
-        a->mpris_playing = 1;
-        FILE *pm = popen("playerctl metadata --format '{{artist}} - {{title}}' 2>/dev/null", "r");
-        if (pm) {
-            char buf[192] = {0};
-            if (fgets(buf, sizeof(buf), pm)) {
-                size_t len = strlen(buf);
-                while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r' || buf[len - 1] == ' '))
-                    buf[--len] = '\0';
-                if (len > 3 && strcmp(buf, " - ") != 0) {
-                    snprintf(a->track, sizeof(a->track), "%.155s", buf);
-                } else {
-                    a->track[0] = '\0';
+    if (ps) {
+        char st[32] = {0};
+        bool got = (fgets(st, sizeof(st), ps) != NULL);
+        pclose(ps);
+        if (got) {
+            if (strncmp(st, "Playing", 7) == 0) {
+                a->mpris_playing = 1;
+                FILE *pm = popen("playerctl metadata --format '{{artist}} - {{title}}' 2>/dev/null", "r");
+                if (pm) {
+                    char buf[192] = {0};
+                    if (fgets(buf, sizeof(buf), pm)) {
+                        size_t len = strlen(buf);
+                        while (len > 0 && (buf[len - 1] == '\n' || buf[len - 1] == '\r' || buf[len - 1] == ' '))
+                            buf[--len] = '\0';
+                        if (len > 3 && strcmp(buf, " - ") != 0) snprintf(a->track, sizeof(a->track), "%.155s", buf);
+                        else a->track[0] = '\0';
+                    }
+                    pclose(pm);
                 }
+            } else {
+                a->mpris_playing = 0;
+                a->track[0] = '\0';
             }
-            pclose(pm);
+            return;
         }
-    } else {
-        a->mpris_playing = 0;
-        a->track[0] = '\0';
     }
+
+    /* Fallback without playerctl: standard passive D-Bus MPRIS PlaybackStatus check */
+    FILE *db = popen(
+        "for s in $(dbus-send --session --dest=org.freedesktop.DBus --type=method_call --print-reply "
+        "/org/freedesktop/DBus org.freedesktop.DBus.ListNames 2>/dev/null | grep -o 'org\\.mpris\\.MediaPlayer2\\.[^\"]*'); do "
+        "dbus-send --session --dest=\"$s\" --type=method_call --print-reply /org/mpris/MediaPlayer2 "
+        "org.freedesktop.DBus.Properties.Get string:org.mpris.MediaPlayer2.Player string:PlaybackStatus 2>/dev/null | grep -q '\"Playing\"' && echo Playing && break; "
+        "done", "r");
+    if (db) {
+        char buf[32] = {0};
+        bool playing = (fgets(buf, sizeof(buf), db) != NULL && strncmp(buf, "Playing", 7) == 0);
+        pclose(db);
+        a->mpris_playing = playing ? 1 : -1;
+    } else {
+        a->mpris_playing = -1;
+    }
+    a->track[0] = '\0';
 }
 
 static void *audio_vibe_thread_linux(void *arg) {
@@ -816,28 +901,47 @@ static void *audio_vibe_thread_linux(void *arg) {
         a->child_pid = pid;
         a->active = 1;
         int blocks_since_check = 0;
+        int timeout_polls = 0;
 
         while (a->running) {
             size_t need = sizeof(raw), got = 0;
             uint8_t *dst = (uint8_t *)raw;
+            bool need_rebind = false;
+            bool eof = false;
             while (got < need && a->running) {
+                struct pollfd pfd;
+                pfd.fd = fds[0];
+                pfd.events = POLLIN;
+                pfd.revents = 0;
+                int pr = poll(&pfd, 1, 200);
+                if (pr == 0) {
+                    /* Sink suspended or silent: decay cleanly & check for default audio device switch! */
+                    audio_vibe_decay_silent(a, 0.20f);
+                    if (++timeout_polls >= 10) {
+                        timeout_polls = 0;
+                        char check_dev[300];
+                        audio_resolve_linux_monitor(check_dev, sizeof(check_dev));
+                        if (strcmp(check_dev, mon_dev) != 0) { need_rebind = true; break; }
+                    }
+                    continue;
+                }
+                if (pr < 0) { eof = true; break; }
+                timeout_polls = 0;
                 ssize_t n = read(fds[0], dst + got, need - got);
-                if (n <= 0) { got = 0; break; }
+                if (n <= 0) { eof = true; break; }
                 got += (size_t)n;
             }
-            if (got < need) break;
+            if (eof || need_rebind || got < need) break;
             for (int i = 0; i < 441; i++) mono[i] = (float)raw[i] * (1.0f / 32768.0f);
             audio_vibe_process_block(a, mono, 441, 22050);
 
-            if (++blocks_since_check >= 120) {
+            if (++blocks_since_check >= 100) {
                 blocks_since_check = 0;
                 audio_poll_mpris_linux(a);
-                /* If default sink changed while silent (e.g. Bluetooth headphones connected), reconnect! */
-                if (a->silent_sec > 2.5) {
-                    char check_dev[300];
-                    audio_resolve_linux_monitor(check_dev, sizeof(check_dev));
-                    if (strcmp(check_dev, mon_dev) != 0) break;
-                }
+                /* Check if default playback sink changed (e.g. Bluetooth headphones connected/disconnected) */
+                char check_dev[300];
+                audio_resolve_linux_monitor(check_dev, sizeof(check_dev));
+                if (strcmp(check_dev, mon_dev) != 0) break;
             }
         }
 

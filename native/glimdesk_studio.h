@@ -1265,10 +1265,11 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
 
         int eq_y = trk_y + trk_h + 8, eq_h = 44;
         ui_round_rect(u, ix, eq_y, iw, eq_h, 8.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
-        float b_val = clamp01(g_audio_vibe.bass * app->cfg.music_sensitivity);
-        float m_val = clamp01(g_audio_vibe.mid * app->cfg.music_sensitivity);
-        float t_val = clamp01(g_audio_vibe.treble * app->cfg.music_sensitivity);
-        float bt_val = clamp01(g_audio_vibe.beat);
+        /* Show live passive audio bars: vibrant accent/cyan when Music Locked, muted slate while filtering non-music */
+        float b_val = clamp01((live_audio ? g_audio_vibe.bass   : g_audio_vibe.raw_bass   * 0.55f) * app->cfg.music_sensitivity);
+        float m_val = clamp01((live_audio ? g_audio_vibe.mid    : g_audio_vibe.raw_mid    * 0.55f) * app->cfg.music_sensitivity);
+        float t_val = clamp01((live_audio ? g_audio_vibe.treble : g_audio_vibe.raw_treble * 0.55f) * app->cfg.music_sensitivity);
+        float bt_val = live_audio ? clamp01(g_audio_vibe.beat) : 0.0f;
 
         for (int i = 0; i < 24; i++) {
             float u_pos = (float)i / 23.0f;
@@ -1279,13 +1280,19 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
             int bh = 4 + (int)(app->eq_bars[i] * (float)(eq_h - 12));
             int bx = ix + 10 + i * ((iw - 20) / 24);
             int by = eq_y + (eq_h - bh) / 2;
-            uint32_t col = (i < 8) ? ui_col_accent(u) : (i < 17 ? 0x5CE676u : UCOL_CYAN);
+            uint32_t col = live_audio ? ((i < 8) ? ui_col_accent(u) : (i < 17 ? 0x5CE676u : UCOL_CYAN))
+                                      : UCOL_TEXT_DIM;
             if (app->eq_bars[i] < 0.06f) col = UCOL_BG_SURF_ACT;
             ui_round_rect(u, bx, by, 5, bh, 2.5f, col, 255, 0, 0);
         }
 
         const char *tl[4] = { "BASS", "MID", "TREBLE", "BEAT" };
-        float tv[4] = { g_audio_vibe.bass, g_audio_vibe.mid, g_audio_vibe.treble, g_audio_vibe.beat };
+        float tv[4] = {
+            live_audio ? g_audio_vibe.bass   : g_audio_vibe.raw_bass,
+            live_audio ? g_audio_vibe.mid    : g_audio_vibe.raw_mid,
+            live_audio ? g_audio_vibe.treble : g_audio_vibe.raw_treble,
+            live_audio ? g_audio_vibe.beat   : 0.0f
+        };
         int tw = (iw - 18) / 4;
         int tile_y = eq_y + eq_h + 8, tile_h = lg ? 44 : 38;
         for (int i = 0; i < 4; i++) {

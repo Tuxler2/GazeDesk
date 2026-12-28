@@ -50,8 +50,19 @@ fi
 chmod 0755 "${APPDIR}/usr/bin/glimdesk"
 
 cp -f "${REPO_DIR}/assets/glimdesk.png" "${APPDIR}/glimdesk.png"
-cp -f "${REPO_DIR}/assets/glimdesk.png" "${APPDIR}/.DirIcon"
+ln -sf "glimdesk.png" "${APPDIR}/.DirIcon"
 cp -f "${REPO_DIR}/assets/glimdesk.png" "${APPDIR}/usr/share/icons/hicolor/256x256/apps/glimdesk.png"
+python3 - "${REPO_DIR}/assets/glimdesk.png" "${APPDIR}/usr/share/icons/hicolor" <<'PY'
+import sys
+from pathlib import Path
+from PIL import Image
+im = Image.open(sys.argv[1]).convert("RGBA")
+root = Path(sys.argv[2])
+for sz in (32, 48, 64, 128):
+    d = root / f"{sz}x{sz}" / "apps"
+    d.mkdir(parents=True, exist_ok=True)
+    im.resize((sz, sz), Image.Resampling.LANCZOS).save(d / "glimdesk.png", format="PNG")
+PY
 
 cat > "${APPDIR}/glimdesk.desktop" <<'EOF'
 [Desktop Entry]

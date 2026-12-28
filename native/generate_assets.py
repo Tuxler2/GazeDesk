@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Generate embedded C11 asset headers (ASCII glyphs, UI font atlas, icon, default config) and Windows .ico/.rc."""
 
+import io
 import re
+import struct
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -259,10 +261,68 @@ def generate_ui_fonts() -> None:
     print(f"Generated {OUT_FONT_H} ({OUT_FONT_H.stat().st_size} bytes, atlas={len(atlas_bytes)} bytes)")
 
 
+def _encode_ico_dib(im_rgba: Image.Image) -> bytes:
+    """Encode an RGBA image as a standard 32-bit BGRA Windows ICO DIB (BITMAPINFOHEADER + XOR + AND mask)."""
+    w, h = im_rgba.size
+    px = im_rgba.tobytes()
+    # Bottom-up BGRA XOR bitmap
+    xor_rows = bytearray()
+    for y in range(h - 1, -1, -1):
+        row_off = y * w * 4
+        for x in range(w):
+            i = row_off + x * 4
+            r, g, b, a = px[i], px[i + 1], px[i + 2], px[i + 3]
+            xor_rows += bytes((b, g, r, a))
+    # Bottom-up 1-bit AND mask, padded to 4-byte row stride
+    and_stride = ((w + 31) // 32) * 4
+    and_rows = bytearray()
+    for y in range(h - 1, -1, -1):
+        row = bytearray(and_stride)
+        row_off = y * w * 4
+        for x in range(w):
+            if px[row_off + x * 4 + 3] == 0:
+                row[x >> 3] |= 0x80 >> (x & 7)
+        and_rows += row
+    # BITMAPINFOHEADER: biHeight is 2*h for ICO (XOR + AND)
+    hdr = struct.pack(
+        "<IIIHHIIIIII",
+        40, w, h * 2, 1, 32, 0,
+        len(xor_rows) + len(and_rows),
+        0, 0, 0, 0,
+    )
+    return hdr + bytes(xor_rows) + bytes(and_rows)
+
+
+def _write_windows_ico(src_png: Path, out_ico: Path) -> None:
+    """Write a spec-compliant multi-size Windows .ico (32-bit DIB for 16..128, PNG for 256)."""
+    base = Image.open(src_png).convert("RGBA")
+    sizes = [16, 24, 32, 48, 64, 128, 256]
+    entries = []
+    for sz in sizes:
+        im = base.resize((sz, sz), Image.Resampling.LANCZOS)
+        if sz >= 256:
+            buf = io.BytesIO()
+            im.save(buf, format="PNG")
+            blob = buf.getvalue()
+        else:
+            blob = _encode_ico_dib(im)
+        entries.append((sz, blob))
+
+    header = struct.pack("<HHH", 0, 1, len(entries))
+    offset = 6 + 16 * len(entries)
+    directory = bytearray()
+    payload = bytearray()
+    for sz, blob in entries:
+        dim = 0 if sz >= 256 else sz
+        directory += struct.pack("<BBBBHHII", dim, dim, 0, 0, 1, 32, len(blob), offset)
+        payload += blob
+        offset += len(blob)
+    out_ico.write_bytes(header + bytes(directory) + bytes(payload))
+
+
 def generate_windows_icon_and_rc() -> None:
     if PNG_ICON.is_file():
-        im = Image.open(PNG_ICON).convert("RGBA")
-        im.save(ICO_ICON, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+        _write_windows_ico(PNG_ICON, ICO_ICON)
         print(f"Generated {ICO_ICON} ({ICO_ICON.stat().st_size} bytes)")
 
     rc = """1 ICON "../assets/glimdesk.ico"

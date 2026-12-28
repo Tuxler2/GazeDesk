@@ -2473,8 +2473,10 @@ static int run_studio_gui_native(void) {
     wc.style = 0; /* zero flicker on resize */
     wc.lpfnWndProc = win_studio_wndproc;
     wc.hInstance = hInst;
-    wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
-    wc.hIconSm = LoadIconW(hInst, MAKEINTRESOURCEW(1));
+    wc.hIcon = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                 GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), LR_DEFAULTCOLOR);
+    wc.hIconSm = (HICON)LoadImageW(hInst, MAKEINTRESOURCEW(1), IMAGE_ICON,
+                                   GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR);
     wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
     wc.lpszClassName = L"GlimDeskNativeStudio";
     RegisterClassExW(&wc);

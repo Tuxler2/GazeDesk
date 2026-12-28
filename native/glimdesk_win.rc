@@ -1,4 +1,4 @@
-1 ICON "../assets/gazedesk.ico"
+1 ICON "../assets/glimdesk.ico"
 
 1 VERSIONINFO
 FILEVERSION 0,5,0,0
@@ -10,12 +10,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "GazeDesk"
-      VALUE "FileDescription", "GazeDesk Native Interactive Desktop Wallpaper"
+      VALUE "CompanyName", "GlimDesk"
+      VALUE "FileDescription", "GlimDesk Native Interactive Desktop Wallpaper"
       VALUE "FileVersion", "0.5.0.0"
-      VALUE "InternalName", "GazeDesk"
-      VALUE "OriginalFilename", "GazeDesk.exe"
-      VALUE "ProductName", "GazeDesk"
+      VALUE "InternalName", "GlimDesk"
+      VALUE "OriginalFilename", "GlimDesk.exe"
+      VALUE "ProductName", "GlimDesk"
       VALUE "ProductVersion", "0.5.0"
     END
   END

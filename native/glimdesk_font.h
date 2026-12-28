@@ -1,5 +1,5 @@
-#ifndef GAZEDESK_FONT_H
-#define GAZEDESK_FONT_H
+#ifndef GLIMDESK_FONT_H
+#define GLIMDESK_FONT_H
 #include <stdint.h>
 
 enum { UI_FONT_XS = 0, UI_FONT_SM = 1, UI_FONT_SB = 2, UI_FONT_MD = 3, UI_FONT_LG = 4, UI_FONT_MONO = 5, UI_FONT_COUNT = 6 };
@@ -19527,4 +19527,4 @@ static const UiFont UI_FONTS_ALL[UI_FAM_COUNT][2][UI_FONT_COUNT] = {
 };
 #define UI_FONTS UI_FONTS_ALL[0][0]
 
-#endif /* GAZEDESK_FONT_H */
+#endif /* GLIMDESK_FONT_H */

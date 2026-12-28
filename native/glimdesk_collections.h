@@ -1,14 +1,14 @@
 /*
- * GazeDesk Built-in Character Collections (45 Total Unique Companions)
- *   - Creatures (0..14):  5 Felines (in gazedesk_engine.c) + 10 Diverse Wild/Mythic Beasts (5..14)
+ * GlimDesk Built-in Character Collections (45 Total Unique Companions)
+ *   - Creatures (0..14):  5 Felines (in glimdesk_engine.c) + 10 Diverse Wild/Mythic Beasts (5..14)
  *   - Mecha     (15..29): 15 Genuinely Unique Robots, Sci-Fi Helmets, Drones & Retro Machines
  *   - Cosmic    (30..44): 15 Celestial, Elemental & Supernatural Entities (Zero Animals, Zero Robots)
  * Pure C11 procedural SDF + ASCII tile-atlas renderers sharing Engine gaze, standing animations,
  * 3-band music reactivity, and all 11 color palettes.
  */
 
-#ifndef GAZEDESK_COLLECTIONS_H
-#define GAZEDESK_COLLECTIONS_H
+#ifndef GLIMDESK_COLLECTIONS_H
+#define GLIMDESK_COLLECTIONS_H
 
 static inline float gd_sd_rbox(float px, float py, float bx, float by, float r) {
     float qx = fabsf(px) - bx + r;
@@ -164,20 +164,20 @@ static void render_creatures_frame(Engine *e, double t, int style) {
 
     for (int j = 0; j < ROWS; j++) {
         float v = ((float)j + 0.5f) / (float)ROWS;
-        float raw_py = v - 0.50f;
+        float raw_py = (v - 0.50f) * 1.26f; /* extra headroom prevents invisible ceiling/floor clip */
         int row_off = j * COLS;
         uint32_t *row_dst_base = e->eye_buf + (size_t)(j * VE_GH) * EYE_W;
 
         for (int i = 0; i < COLS; i++) {
             float u = ((float)i + 0.5f) / (float)COLS;
-            float raw_px = (u - 0.50f) * 1.646f;
+            float raw_px = (u - 0.50f) * 1.646f * 1.26f;
             float grain = e->grid[row_off + i].grain;
 
             float bx = raw_px - hx_off * 0.28f;
             float by = raw_py - 0.34f - breath * 0.8f - e->bob_y * 0.25f;
             float bust_w = (style == 1 || style == 6) ? 0.42f : ((style == 3 || style == 7) ? 0.40f : 0.32f);
             float d_bust = (hypotf(bx / bust_w, (by - 0.14f) / 0.28f) - 1.0f) * 0.26f;
-            float bust_fade = 1.0f - smoothf((raw_py - 0.30f) / 0.20f);
+            float bust_fade = 1.0f - smoothf((by + 0.03f) / 0.16f);
 
             float rx0 = raw_px, ry0 = raw_py - 0.02f;
             float px = rx0 * rcos + ry0 * rsin;
@@ -465,19 +465,19 @@ static void render_mecha_frame(Engine *e, double t, int style) {
 
     for (int j = 0; j < ROWS; j++) {
         float v = ((float)j + 0.5f) / (float)ROWS;
-        float raw_py = v - 0.50f;
+        float raw_py = (v - 0.50f) * 1.26f; /* extra headroom prevents invisible ceiling/floor clip */
         int row_off = j * COLS;
         uint32_t *row_dst_base = e->eye_buf + (size_t)(j * VE_GH) * EYE_W;
 
         for (int i = 0; i < COLS; i++) {
             float u = ((float)i + 0.5f) / (float)COLS;
-            float raw_px = (u - 0.50f) * 1.646f;
+            float raw_px = (u - 0.50f) * 1.646f * 1.26f;
             float grain = e->grid[row_off + i].grain;
 
             float bx = raw_px - hx_off * 0.26f;
             float by = raw_py - 0.36f - breath * 0.7f - e->bob_y * 0.22f;
             float d_bust = floating_unit ? 1.0f : gd_sd_rbox(bx, by - 0.11f, (style == 11) ? 0.42f : ((style == 3 || style == 5) ? 0.36f : 0.28f), 0.18f, 0.07f);
-            float bust_fade = 1.0f - smoothf((raw_py - 0.31f) / 0.19f);
+            float bust_fade = 1.0f - smoothf((by + 0.03f) / 0.16f);
 
             float rx0 = raw_px, ry0 = raw_py - 0.01f;
             float px = rx0 * rcos + ry0 * rsin;
@@ -868,13 +868,13 @@ static void render_cosmic_frame(Engine *e, double t, int style) {
 
     for (int j = 0; j < ROWS; j++) {
         float v = ((float)j + 0.5f) / (float)ROWS;
-        float raw_py = v - 0.50f;
+        float raw_py = (v - 0.50f) * 1.26f; /* extra headroom prevents invisible ceiling/floor clip */
         int row_off = j * COLS;
         uint32_t *row_dst_base = e->eye_buf + (size_t)(j * VE_GH) * EYE_W;
 
         for (int i = 0; i < COLS; i++) {
             float u = ((float)i + 0.5f) / (float)COLS;
-            float raw_px = (u - 0.50f) * 1.646f;
+            float raw_px = (u - 0.50f) * 1.646f * 1.26f;
             float grain = e->grid[row_off + i].grain;
 
             float rx0 = raw_px, ry0 = raw_py - 0.01f;
@@ -1144,4 +1144,4 @@ static void render_cosmic_frame(Engine *e, double t, int style) {
     }
 }
 
-#endif /* GAZEDESK_COLLECTIONS_H */
+#endif /* GLIMDESK_COLLECTIONS_H */

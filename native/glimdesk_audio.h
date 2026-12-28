@@ -1,5 +1,5 @@
 /*
- * GazeDesk Cross-Platform System Audio Loopback & Music Intelligence Engine
+ * GlimDesk Cross-Platform System Audio Loopback & Music Intelligence Engine
  * Captures live desktop audio (Spotify, YouTube, browsers, players, games) at ~0.2% CPU
  * and extracts 3-band spectrum (bass / mid / treble), spectral-flux beat onsets,
  * real-time BPM tempo locking, musical mood, and active media track title.
@@ -10,8 +10,8 @@
  * Licensed under the GNU General Public License v3.0 (GPL-3.0).
  */
 
-#ifndef GAZEDESK_AUDIO_H
-#define GAZEDESK_AUDIO_H
+#ifndef GLIMDESK_AUDIO_H
+#define GLIMDESK_AUDIO_H
 
 #include <math.h>
 #include <stdbool.h>
@@ -683,4 +683,4 @@ static void audio_vibe_stop(void) {
 }
 #endif
 
-#endif /* GAZEDESK_AUDIO_H */
+#endif /* GLIMDESK_AUDIO_H */

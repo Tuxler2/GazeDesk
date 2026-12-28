@@ -29,11 +29,11 @@ jobs:
 
       - name: Smoke test & 1080p render benchmark
         run: |
-          ./native/gazedesk-engine --status
-          ./native/gazedesk-engine --benchmark
+          ./native/glimdesk-engine --status
+          ./native/glimdesk-engine --benchmark
 
       - name: Verify AddressSanitizer & UBSan build
         run: |
           make asan
-          ./native/gazedesk-engine-asan --status
-          ./native/gazedesk-engine-asan --benchmark
+          ./native/glimdesk-engine-asan --status
+          ./native/glimdesk-engine-asan --benchmark

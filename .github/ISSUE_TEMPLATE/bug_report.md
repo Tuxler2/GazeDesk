@@ -13,5 +13,5 @@ labels: bug
 
 **Environment**
 - OS / version:
-- GazeDesk version (`GazeDesk --status`):
+- GlimDesk version (`GlimDesk --status`):
 - Display setup (monitors, scaling):

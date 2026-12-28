@@ -1,7 +1,7 @@
 /*
- * GazeDesk All-in-One Windows 11 (24H2 / 25H2) Wallpaper Diagnostic Suite
+ * GlimDesk All-in-One Windows 11 (24H2 / 25H2) Wallpaper Diagnostic Suite
  * Runs 10 automated Direct3D 11 / DirectComposition / WorkerW / GDI tests in ONE pass (~16s)
- * with 4-point screen pixel verification and saves GazeDesk_Full_Report.txt.
+ * with 4-point screen pixel verification and saves GlimDesk_Full_Report.txt.
  */
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
@@ -98,13 +98,13 @@ static void open_report_file(void) {
     if (n > 0 && n < MAX_PATH) {
         char *slash = strrchr(dir, '\\');
         if (slash) *slash = '\0';
-        snprintf(g_report_path, sizeof(g_report_path), "%s\\GazeDesk_Full_Report.txt", dir);
+        snprintf(g_report_path, sizeof(g_report_path), "%s\\GlimDesk_Full_Report.txt", dir);
         g_log = fopen(g_report_path, "wb");
     }
     if (!g_log) {
         char prof[MAX_PATH] = {0};
         if (GetEnvironmentVariableA("USERPROFILE", prof, MAX_PATH) > 0) {
-            snprintf(g_report_path, sizeof(g_report_path), "%s\\Desktop\\GazeDesk_Full_Report.txt", prof);
+            snprintf(g_report_path, sizeof(g_report_path), "%s\\Desktop\\GlimDesk_Full_Report.txt", prof);
             g_log = fopen(g_report_path, "wb");
         }
     }
@@ -272,7 +272,7 @@ static void run_case(TestCase *tc, HWND progman, HWND defview, HWND child_worker
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = diag_wndproc;
     wc.hInstance = GetModuleHandleW(NULL);
-    wc.lpszClassName = L"GazeDeskFullDiagWnd";
+    wc.lpszClassName = L"GlimDeskFullDiagWnd";
     RegisterClassW(&wc);
 
     DWORD init_ex = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
@@ -280,7 +280,7 @@ static void run_case(TestCase *tc, HWND progman, HWND defview, HWND child_worker
     else if (!tc->render_before_attach) init_ex |= tc->extra_ex;
 
     HWND hwnd = CreateWindowExW(
-        init_ex, wc.lpszClassName, L"GazeDesk Test",
+        init_ex, wc.lpszClassName, L"GlimDesk Test",
         WS_POPUP | WS_VISIBLE | WS_CLIPSIBLINGS,
         0, 0, w, h, NULL, NULL, wc.hInstance, NULL
     );
@@ -442,13 +442,13 @@ int main(void) {
     g_w = GetSystemMetrics(SM_CXSCREEN);
     g_h = GetSystemMetrics(SM_CYSCREEN);
 
-    /* Stop any running GazeDesk daemon first */
-    HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GazeDeskStopEvent");
+    /* Stop any running GlimDesk daemon first */
+    HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GlimDeskStopEvent");
     if (hStop) { SetEvent(hStop); CloseHandle(hStop); Sleep(300); }
 
     open_report_file();
     logf_both("==============================================================\n");
-    logf_both("  GazeDesk All-in-One Windows 11 Diagnostic (10 Tests, ~16s)\n");
+    logf_both("  GlimDesk All-in-One Windows 11 Diagnostic (10 Tests, ~16s)\n");
     logf_both("==============================================================\n");
     logf_both("Report: %s\nScreen: %dx%d\n", g_report_path, g_w, g_h);
 

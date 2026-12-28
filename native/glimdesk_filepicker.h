@@ -1,14 +1,14 @@
 /*
- * GazeDesk Built-In Native File Picker Modal (Pure C11, Zero Dependencies)
+ * GlimDesk Built-In Native File Picker Modal (Pure C11, Zero Dependencies)
  * Used seamlessly on Linux when zenity/kdialog are absent (e.g., minimal Arch/dwm/i3 setups)
  * so picking photos or character images ALWAYS works smoothly without freezing the window!
  */
 
-#ifndef GAZEDESK_FILEPICKER_H
-#define GAZEDESK_FILEPICKER_H
+#ifndef GLIMDESK_FILEPICKER_H
+#define GLIMDESK_FILEPICKER_H
 
-#include "gazedesk_ui.h"
-#include "gazedesk_platform.h"
+#include "glimdesk_ui.h"
+#include "glimdesk_platform.h"
 
 #define FP_MAX_ENTRIES 256
 
@@ -249,4 +249,4 @@ static bool fp_draw_modal(UiCtx *u, FilePicker *fp, char *out_path, size_t cap) 
     return chosen;
 }
 
-#endif /* GAZEDESK_FILEPICKER_H */
+#endif /* GLIMDESK_FILEPICKER_H */

@@ -1,6 +1,6 @@
 # Keep GitHub Linguist language statistics focused on hand-written C11 code
-native/gazedesk_assets.h linguist-generated=true
-native/gazedesk_font.h linguist-generated=true
-native/gazedesk_embedded.h linguist-generated=true
+native/glimdesk_assets.h linguist-generated=true
+native/glimdesk_font.h linguist-generated=true
+native/glimdesk_embedded.h linguist-generated=true
 native/stb_image.h linguist-vendored
 tools/win_diag.c linguist-detectable=true

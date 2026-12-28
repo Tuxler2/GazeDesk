@@ -1,6 +1,6 @@
-# GazeDesk File Formats & Configuration Schema
+# GlimDesk File Formats & Configuration Schema
 
-This reference documents GazeDesk's on-disk JSON and binary formats so developers and modders can build external character generators, theme tools, or automation scripts.
+This reference documents GlimDesk's on-disk JSON and binary formats so developers and modders can build external character generators, theme tools, or automation scripts.
 
 ---
 
@@ -8,8 +8,8 @@ This reference documents GazeDesk's on-disk JSON and binary formats so developer
 
 | OS | Config Directory | Runtime / Cache Directory |
 | --- | --- | --- |
-| **Linux** | `$XDG_CONFIG_HOME/gazedesk` (default `~/.config/gazedesk`) | `$XDG_CACHE_HOME/gazedesk` (default `~/.cache/gazedesk`) |
-| **Windows** | `%APPDATA%\GazeDesk` | `%LOCALAPPDATA%\GazeDesk` |
+| **Linux** | `$XDG_CONFIG_HOME/glimdesk` (default `~/.config/glimdesk`) | `$XDG_CACHE_HOME/glimdesk` (default `~/.cache/glimdesk`) |
+| **Windows** | `%APPDATA%\GlimDesk` | `%LOCALAPPDATA%\GlimDesk` |
 
 Files inside the config directory:
 - `config.json` — active Studio & wallpaper settings
@@ -65,6 +65,7 @@ See [`config.default.json`](../config.default.json) for canonical default values
 | `bg_preset` | `string` | `solid`, `vignette`, `aurora`, `grid`, `stars`, `ember` | Built-in ambient backdrop scene |
 | `ambient_particles` | `string` | `auto`, `fireflies`, `stardust`, `matrix`, `embers`, `petals`, `off` | Full-screen living ambient particles around companion (`auto` matches collection) |
 | `particle_density` | `float` | `0.20 .. 1.50` | Ambient particle count multiplier (default `0.90`) |
+| `particle_speed` | `float` | `0.15 .. 2.50` | Ambient particle drift & mouse-flow speed multiplier (default `0.75`) |
 | `bg_image_enabled` | `bool` | `true` / `false` | Use custom `bg_image.raw` backdrop |
 | `bg_image_fit` | `string` | `cover`, `contain`, `center` | Photo framing mode |
 | `bg_image_blend` | `string` | `overlay`, `screen` | Cutout vs. additive hologram compositing |

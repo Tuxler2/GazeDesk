@@ -1,5 +1,5 @@
 /*
- * GazeDesk — Native C11 Rendering Engine (Linux X11 + Windows WorkerW)
+ * GlimDesk — Native C11 Rendering Engine (Linux X11 + Windows WorkerW)
  * Zero browser overhead: ~1-4% CPU, ~12 MB RAM, buttery 60 FPS cursor tracking.
  */
 
@@ -47,7 +47,7 @@
 #include <X11/extensions/shape.h>
 #endif
 
-#include "gazedesk_assets.h"
+#include "glimdesk_assets.h"
 
 #define STB_IMAGE_IMPLEMENTATION
 #define STBI_NO_STDIO
@@ -75,8 +75,8 @@
 
 #define NUM_EYES 11
 #define NUM_CAT_STYLES 45
-#define GAZEDESK_VERSION "0.5.0"
-#define GAZEDESK_GITHUB_REPO "Tuxler2/GazeDesk"
+#define GLIMDESK_VERSION "0.5.0"
+#define GLIMDESK_GITHUB_REPO "Tuxler2/GlimDesk"
 
 static const char *EYE_NAMES[NUM_EYES] = {
     "carmine", "tawny", "prism", "hazel", "verdigris",
@@ -98,7 +98,7 @@ static const char *CAT_STYLE_NAMES[NUM_CAT_STYLES] = {
     "cosmic_mask", "cosmic_lantern", "cosmic_wizard", "cosmic_slime", "cosmic_skull"
 };
 
-/* Official GazeDesk RGB inks: [variant][region][pale/deep][r/g/b] */
+/* Official GlimDesk RGB inks: [variant][region][pale/deep][r/g/b] */
 static const float INKS[NUM_EYES][3][2][3] = {
     {{{0}}}, /* 0: carmine uses procedural red/ivory ink */
     {{{242,208,156},{168,90,35}},   {{255,237,146},{194,112,22}},  {{222,196,131},{139,76,45}}},
@@ -129,6 +129,7 @@ typedef struct {
     int bg_preset;        /* 0=solid, 1=vignette, 2=aurora, 3=grid, 4=stars, 5=ember */
     int ambient_particles;/* 0=auto, 1=fireflies, 2=stardust, 3=matrix, 4=embers, 5=petals, 6=off */
     float particle_density;/* 0.2..1.5 (default 0.90) */
+    float particle_speed;  /* 0.15..2.50 (default 0.75) */
     bool bg_image_enabled;
     bool bg_image_screen; /* false=overlay ("Float on Top"), true=screen ("Hologram Glow") */
     int bg_image_fit;     /* 0=cover, 1=contain, 2=center */
@@ -351,7 +352,7 @@ static void sleep_ms(double ms) {
 #endif
 }
 
-#include "gazedesk_audio.h"
+#include "glimdesk_audio.h"
 
 static float curve_at(float X, int side) {
     int i = 0;
@@ -848,13 +849,13 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
 
     for (int j = 0; j < ROWS; j++) {
         float v = ((float)j + 0.5f) / (float)ROWS;
-        float py = v - 0.50f;
+        float py = (v - 0.50f) * 1.26f; /* extra headroom prevents clipping on float/bounce */
         int row_off = j * COLS;
         uint32_t *row_dst_base = e->eye_buf + (size_t)(j * VE_GH) * EYE_W;
 
         for (int i = 0; i < COLS; i++) {
             float u = ((float)i + 0.5f) / (float)COLS;
-            float raw_px = (u - 0.50f) * 1.646f;
+            float raw_px = (u - 0.50f) * 1.646f * 1.26f;
             float px = raw_px * rcos + py * rsin;
             float rpy = -raw_px * rsin + py * rcos;
             float grain = e->grid[row_off + i].grain;
@@ -1186,7 +1187,7 @@ static void render_cat_face_classic(Engine *e, double t, int style) {
     }
 }
 
-#include "gazedesk_collections.h"
+#include "glimdesk_collections.h"
 
 static void render_cat_face_frame(Engine *e, double t) {
     const Config *cfg = &e->cfg;
@@ -1277,13 +1278,13 @@ static void render_cat_face_frame(Engine *e, double t) {
 
     for (int j = 0; j < ROWS; j++) {
         float v = ((float)j + 0.5f) / (float)ROWS;
-        float raw_py = v - 0.50f;
+        float raw_py = (v - 0.50f) * 1.26f; /* extra headroom prevents invisible ceiling/floor clip */
         int row_off = j * COLS;
         uint32_t *row_dst_base = e->eye_buf + (size_t)(j * VE_GH) * EYE_W;
 
         for (int i = 0; i < COLS; i++) {
             float u = ((float)i + 0.5f) / (float)COLS;
-            float raw_px = (u - 0.50f) * 1.646f;
+            float raw_px = (u - 0.50f) * 1.646f * 1.26f;
             float grain = e->grid[row_off + i].grain;
 
             /* Soft chest/neck bust (stays anchored below the bobbing head so the groove reads super clearly!) */
@@ -1291,7 +1292,7 @@ static void render_cat_face_frame(Engine *e, double t) {
             float by = raw_py - 0.34f - breath * 0.9f - e->bob_y * 0.25f;
             float bust_w = (style == 1) ? 0.44f : ((style == 2) ? 0.31f : ((style == 3) ? 0.38f : 0.36f));
             float d_bust = (hypotf(bx / bust_w, (by - 0.14f) / 0.30f) - 1.0f) * 0.28f;
-            float bust_fade = 1.0f - smoothf((raw_py - 0.30f) / 0.20f);
+            float bust_fade = 1.0f - smoothf((by + 0.03f) / 0.16f);
 
             /* Apply gentle curious head-tilt rotation around head center (0, 0.02) */
             float rx0 = raw_px, ry0 = raw_py - 0.02f;
@@ -1838,12 +1839,12 @@ static void render_custom_char_frame(Engine *e, double t) {
     float rim_energy = (cc->flags & 2) ? fmaxf(beat_glow, 0.22f + 0.10f * sinf((float)(t * 0.0032))) : 0.0f;
 
     for (int j = 0; j < ROWS; j++) {
-        float raw_py = ((float)j + 0.5f) / (float)ROWS - 0.50f;
+        float raw_py = (((float)j + 0.5f) / (float)ROWS - 0.50f) * 1.22f;
         int row_off = j * COLS;
         uint32_t *row_dst_base = e->eye_buf + (size_t)j * VE_GH * EYE_W;
 
         for (int i = 0; i < COLS; i++) {
-            float raw_px = (((float)i + 0.5f) / (float)COLS - 0.50f) * 1.646f;
+            float raw_px = (((float)i + 0.5f) / (float)COLS - 0.50f) * 1.646f * 1.22f;
             float grain = e->grid[row_off + i].grain;
 
             float rx0 = (raw_px - hx_off) * inv_sc;
@@ -2086,11 +2087,12 @@ static void engine_step_particles(Engine *e, float dt) {
     if (mode == 0) return;
 
     float d = clampf(dt, 0.0f, 0.05f);
-    e->particle_clock += d;
-    float beat_spd = 1.0f + clampf((e->vibe_beat * 1.10f + e->vibe_bass * 0.50f) * e->cfg.music_sensitivity, 0.0f, 1.8f);
+    float spd = clampf(e->cfg.particle_speed, 0.15f, 2.50f);
+    e->particle_clock += d * spd;
+    float beat_spd = 1.0f + clampf((e->vibe_beat * 0.85f + e->vibe_bass * 0.38f) * e->cfg.music_sensitivity, 0.0f, 1.4f);
 
     /* Smoothly follow exact mouse direction (-1..+1 left/right, up/down from center) */
-    float w_blend = 1.0f - expf(-d * 7.5f);
+    float w_blend = 1.0f - expf(-d * 6.5f);
     float goal_wx = e->cfg.track_mouse ? e->cursor_dx : 0.0f;
     float goal_wy = e->cfg.track_mouse ? e->cursor_dy : 0.0f;
     e->part_wind_x += (goal_wx - e->part_wind_x) * w_blend;
@@ -2101,40 +2103,40 @@ static void engine_step_particles(Engine *e, float dt) {
     for (int i = 0; i < MAX_AMBIENT_PARTICLES; i++) {
         AmbientParticle *p = &e->particles[i];
         float dep = 0.42f + 0.58f * p->depth;
-        p->phase += d * p->freq * (0.90f + 0.25f * beat_spd);
+        p->phase += d * p->freq * (0.65f + 0.35f * spd) * (0.90f + 0.22f * beat_spd);
         if (p->phase > 628.3f) p->phase -= 628.3f;
 
         float bx = 0.0f, by = 0.0f;
         if (mode == 1) {
-            /* Fireflies: organic meandering flight with gentle buoyant drift */
-            float wx = sinf(p->phase * 0.55f + p->y * 5.0f) * 0.015f;
-            float wy = cosf(p->phase * 0.42f + p->x * 4.0f) * 0.010f - 0.008f;
-            bx = (p->vx * 0.55f + wx) * d * dep * beat_spd;
-            by = wy * d * dep * beat_spd;
+            /* Fireflies: calm organic meandering flight with gentle buoyant drift */
+            float wx = sinf(p->phase * 0.55f + p->y * 5.0f) * 0.012f;
+            float wy = cosf(p->phase * 0.42f + p->x * 4.0f) * 0.008f - 0.006f;
+            bx = (p->vx * 0.45f + wx) * d * dep * beat_spd * spd;
+            by = wy * d * dep * beat_spd * spd;
         } else if (mode == 2) {
             /* Stardust: serene multi-layer cosmic drift */
-            bx = (0.005f + p->vx * 0.30f) * d * dep;
-            by = (-0.004f + p->vy * 0.25f) * d * dep;
+            bx = (0.004f + p->vx * 0.25f) * d * dep * spd;
+            by = (-0.003f + p->vy * 0.20f) * d * dep * spd;
         } else if (mode == 3) {
             /* Matrix: crisp vertical cyber streams */
             float dir = (i % 3 == 0) ? -1.0f : 1.0f;
-            bx = sinf(p->phase * 0.3f) * 0.002f * d;
-            by = dir * (0.032f + 0.048f * p->depth) * d * beat_spd;
+            bx = sinf(p->phase * 0.3f) * 0.002f * d * spd;
+            by = dir * (0.022f + 0.034f * p->depth) * d * beat_spd * spd;
         } else if (mode == 4) {
             /* Embers: rising buoyant sparks with turbulent horizontal curl */
-            float curl = sinf(p->y * 10.5f + p->phase * 0.85f) * 0.024f;
-            bx = (p->vx * 0.4f + curl) * d * dep * beat_spd;
-            by = -(0.034f + 0.052f * p->depth) * d * beat_spd;
+            float curl = sinf(p->y * 10.5f + p->phase * 0.85f) * 0.018f;
+            bx = (p->vx * 0.35f + curl) * d * dep * beat_spd * spd;
+            by = -(0.024f + 0.036f * p->depth) * d * beat_spd * spd;
         } else if (mode == 5) {
             /* Petals: graceful diagonal floating breeze */
-            float flutter = sinf(p->phase * 0.90f) * 0.022f;
-            bx = (0.022f + flutter) * d * dep;
-            by = (0.026f + 0.024f * p->depth) * d * dep;
+            float flutter = sinf(p->phase * 0.90f) * 0.016f;
+            bx = (0.016f + flutter) * d * dep * spd;
+            by = (0.018f + 0.018f * p->depth) * d * dep * spd;
         }
 
-        /* Mouse-steered directional wind: left -> left, right -> right, up -> up, down -> down! */
-        float flow_x = e->part_wind_x * 0.165f * d * dep * (0.85f + 0.30f * beat_spd);
-        float flow_y = e->part_wind_y * 0.145f * d * dep * (0.85f + 0.30f * beat_spd);
+        /* Mouse-steered directional wind: gentle, silky-smooth, scaled by user particle_speed! */
+        float flow_x = e->part_wind_x * 0.072f * d * dep * spd * (0.88f + 0.24f * beat_spd);
+        float flow_y = e->part_wind_y * 0.064f * d * dep * spd * (0.88f + 0.24f * beat_spd);
         p->x += bx * base_keep + flow_x;
         p->y += by * base_keep + flow_y;
 
@@ -2146,13 +2148,13 @@ static void engine_step_particles(Engine *e, float dt) {
 
     /* Update occasional graceful shooting stars (Stardust mode) */
     if (mode == 2) {
-        e->next_streak_sec -= d * (0.85f + 0.65f * e->vibe_beat);
+        e->next_streak_sec -= d * (0.75f + 0.45f * spd) * (0.85f + 0.55f * e->vibe_beat);
         for (int k = 0; k < MAX_AMBIENT_STREAKS; k++) {
             AmbientStreak *st = &e->streaks[k];
             if (st->active) {
-                st->life += d;
-                st->x += st->vx * d;
-                st->y += st->vy * d;
+                st->life += d * (0.65f + 0.35f * spd);
+                st->x += st->vx * d * (0.65f + 0.35f * spd);
+                st->y += st->vy * d * (0.65f + 0.35f * spd);
                 if (st->life >= st->max_life || st->x > 1.15f || st->x < -0.15f || st->y > 1.15f) {
                     st->active = false;
                 }
@@ -2685,6 +2687,7 @@ static void set_default_config(Config *c) {
     c->bg_preset = 0;
     c->ambient_particles = 0; /* Auto: matches Creatures/Mecha/Cosmic collection */
     c->particle_density = 0.90f;
+    c->particle_speed = 0.75f;
     c->bg_image_enabled = false;
     c->bg_image_screen = false;
     c->bg_image_fit = 0;
@@ -2896,6 +2899,7 @@ static bool load_config_file(const char *path, Config *c) {
         else if (strcmp(ap_str, "off") == 0) n.ambient_particles = 6;
         else n.ambient_particles = 0;
         n.particle_density = clampf(json_float(buf, "particle_density", 0.90f), 0.2f, 1.5f);
+        n.particle_speed = clampf(json_float(buf, "particle_speed", 0.75f), 0.15f, 2.50f);
 
         json_str(buf, "bg_image_fit", fit_str, sizeof(fit_str));
         if (strcmp(fit_str, "contain") == 0) n.bg_image_fit = 1;
@@ -3035,6 +3039,7 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
         "  \"bg_preset\": \"%s\",\n"
         "  \"ambient_particles\": \"%s\",\n"
         "  \"particle_density\": %.2f,\n"
+        "  \"particle_speed\": %.2f,\n"
         "  \"bg_image_enabled\": %s,\n"
         "  \"bg_image_blend\": \"%s\",\n"
         "  \"bg_image_fit\": \"%s\",\n"
@@ -3085,7 +3090,7 @@ static int serialize_config_json(const Config *c, char *out, size_t cap) {
         "}\n",
         style_val, c->custom_char_rev, EYE_NAMES[vi],
         (unsigned)c->bg_r, (unsigned)c->bg_g, (unsigned)c->bg_b, BG_PRESETS[bp],
-        PARTICLE_MODES[ap], (double)c->particle_density,
+        PARTICLE_MODES[ap], (double)c->particle_density, (double)c->particle_speed,
         c->bg_image_enabled ? "true" : "false",
         c->bg_image_screen ? "screen" : "overlay",
         BG_FITS[bf], c->bg_image_blur, (double)c->bg_image_dim, c->bg_image_rev,
@@ -3742,7 +3747,8 @@ static void blit_to_screen(Engine *e, uint32_t *dst, int sw, int sh, int *x_map)
 
     float sx = (float)sw / (float)EYE_W;
     float sy = (float)sh / (float)EYE_H;
-    float base_scale = (sx > sy ? sx : sy) * 1.04f * e->cfg.zoom;
+    /* Fit the padded 1.26x coordinate canvas inside the monitor so animations NEVER hit an invisible edge! */
+    float base_scale = (sx < sy ? sx : sy) * 1.05f * e->cfg.zoom;
     int dw = (int)lrintf((float)EYE_W * base_scale);
     int dh = (int)lrintf((float)EYE_H * base_scale);
     if (dw < 1) dw = 1;
@@ -3954,7 +3960,7 @@ static int run_linux_x11(Engine *e, const char *cfg_path, const char *trig_path,
 
     Display *dpy = XOpenDisplay(NULL);
     if (!dpy) {
-        fprintf(stderr, "gazedesk-engine: cannot open X11 display\n");
+        fprintf(stderr, "glimdesk-engine: cannot open X11 display\n");
         return 1;
     }
 
@@ -4294,8 +4300,8 @@ static void win_ensure_ipc_events(void) {
     if (g_win_stop_ev && g_win_reload_ev) return;
     wchar_t stop_name[64], reload_name[64];
     DWORD my_pid = GetCurrentProcessId();
-    swprintf(stop_name, 64, L"Local\\GazeDeskStop_%lu", (unsigned long)my_pid);
-    swprintf(reload_name, 64, L"Local\\GazeDeskReload_%lu", (unsigned long)my_pid);
+    swprintf(stop_name, 64, L"Local\\GlimDeskStop_%lu", (unsigned long)my_pid);
+    swprintf(reload_name, 64, L"Local\\GlimDeskReload_%lu", (unsigned long)my_pid);
     if (!g_win_stop_ev) {
         g_win_stop_ev = CreateEventW(NULL, TRUE, FALSE, stop_name);
         if (g_win_stop_ev) ResetEvent(g_win_stop_ev);
@@ -4309,7 +4315,7 @@ static void win_log_diag(const char *msg) {
     wchar_t base[MAX_PATH] = {0};
     if (GetEnvironmentVariableW(L"LOCALAPPDATA", base, MAX_PATH) == 0) return;
     wchar_t path[MAX_PATH + 64];
-    swprintf(path, MAX_PATH + 64, L"%ls\\gazedesk\\gazedesk.log", base);
+    swprintf(path, MAX_PATH + 64, L"%ls\\glimdesk\\glimdesk.log", base);
     FILE *f = _wfsopen(path, L"ab", _SH_DENYNO);
     if (f) { fprintf(f, "%s\n", msg); fclose(f); }
 }
@@ -4567,7 +4573,7 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = wp_wndproc;
     wc.hInstance = GetModuleHandleW(NULL);
-    wc.lpszClassName = L"GazeDeskWallpaperEngine";
+    wc.lpszClassName = L"GlimDeskWallpaperEngine";
     wc.style = CS_HREDRAW | CS_VREDRAW;
     RegisterClassW(&wc);
 
@@ -4581,7 +4587,7 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
     }
     HWND hwnd = CreateWindowExW(
         init_ex,
-        wc.lpszClassName, L"GazeDesk Wallpaper",
+        wc.lpszClassName, L"GlimDesk Wallpaper",
         WS_POPUP | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS,
         gx, gy, gw, gh, NULL, NULL, wc.hInstance, NULL
     );
@@ -4606,7 +4612,7 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
             ScreenToClient(target.parent, &origin);
             hwnd = CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                wc.lpszClassName, L"GazeDesk Wallpaper",
+                wc.lpszClassName, L"GlimDesk Wallpaper",
                 WS_POPUP | WS_VISIBLE | WS_DISABLED | WS_CLIPSIBLINGS,
                 gx, gy, gw, gh, NULL, NULL, wc.hInstance, NULL
             );
@@ -4855,7 +4861,7 @@ static int run_windows_workerw(Engine *e, const char *cfg_path, const char *trig
 }
 #endif
 
-#include "gazedesk_studio.h"
+#include "glimdesk_studio.h"
 
 int main(int argc, char **argv) {
     const char *cfg_path = NULL;
@@ -4912,7 +4918,7 @@ int main(int argc, char **argv) {
         return 0;
     }
 
-    /* Default (double-click / no args): open GazeDesk Studio GUI */
+    /* Default (double-click / no args): open GlimDesk Studio GUI */
     if (!run_wallpaper && !benchmark && !dump_path) {
         (void)force_studio;
         audio_vibe_start();

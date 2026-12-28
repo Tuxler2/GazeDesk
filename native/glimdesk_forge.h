@@ -1,5 +1,5 @@
 /*
- * GazeDesk Native 3-Mode Character Forge (Pure C11)
+ * GlimDesk Native 3-Mode Character Forge (Pure C11)
  *   Mode 0: Build      — 12 presets (Cats, Mecha & Mythic), 10 head silhouettes, 10 headgear, 10 accessories,
  *                        8 markings, 8 expressions, proportions & 3 color rails
  *   Mode 1: From Image — Non-cat-assuming Living Image Engine: 4 extraction modes, 4 ASCII styles, zoom/pan, Flip H
@@ -8,11 +8,11 @@
  * with interactive draggable Living Eyes (0, 1, or 2) and 5 Living Motion FX.
  */
 
-#ifndef GAZEDESK_FORGE_H
-#define GAZEDESK_FORGE_H
+#ifndef GLIMDESK_FORGE_H
+#define GLIMDESK_FORGE_H
 
-#include "gazedesk_ui.h"
-#include "gazedesk_platform.h"
+#include "glimdesk_ui.h"
+#include "glimdesk_platform.h"
 
 #define FORGE_W 128
 #define FORGE_H 88
@@ -1690,4 +1690,4 @@ static bool forge_draw_modal(UiCtx *u, ForgeState *f, Engine *prev_eng, int vari
     return saved;
 }
 
-#endif /* GAZEDESK_FORGE_H */
+#endif /* GLIMDESK_FORGE_H */

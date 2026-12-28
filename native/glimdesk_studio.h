@@ -1,5 +1,5 @@
 /*
- * GazeDesk Native C11 Desktop Studio (Windows Win32 + Linux X11)
+ * GlimDesk Native C11 Desktop Studio (Windows Win32 + Linux X11)
  * 100% Native GUI — zero browser, zero HTML, zero HTTP server, true double-buffered 60 FPS.
  *
  * Features:
@@ -18,13 +18,13 @@
  *   - Character Forge: 3-mode (Build / Living Image / Paint) creator with live 60 FPS ASCII preview.
  */
 
-#ifndef GAZEDESK_STUDIO_H
-#define GAZEDESK_STUDIO_H
+#ifndef GLIMDESK_STUDIO_H
+#define GLIMDESK_STUDIO_H
 
-#include "gazedesk_platform.h"
-#include "gazedesk_ui.h"
-#include "gazedesk_filepicker.h"
-#include "gazedesk_forge.h"
+#include "glimdesk_platform.h"
+#include "glimdesk_ui.h"
+#include "glimdesk_filepicker.h"
+#include "glimdesk_forge.h"
 
 #define THUMB_W 168
 #define THUMB_H 106
@@ -465,17 +465,20 @@ static void studio_bake_one_thumb(StudioApp *app, int slot) {
     apply_config_to_engine(&app->thumb_eng, &tc, t);
     render_eye_frame(&app->thumb_eng, t);
 
+    /* Crop central 82% of padded eye_buf so Gallery thumbnails stay bold & centered */
     uint32_t *dst = app->thumbs[slot];
-    float sx_step = (float)EYE_W / (float)THUMB_W;
-    float sy_step = (float)EYE_H / (float)THUMB_H;
+    float crop_x0 = (float)EYE_W * 0.09f, crop_w = (float)EYE_W * 0.82f;
+    float crop_y0 = (float)EYE_H * 0.09f, crop_h = (float)EYE_H * 0.82f;
+    float sx_step = crop_w / (float)THUMB_W;
+    float sy_step = crop_h / (float)THUMB_H;
     for (int y = 0; y < THUMB_H; y++) {
-        int y0 = (int)((float)y * sy_step);
-        int y1 = (int)((float)(y + 1) * sy_step);
+        int y0 = (int)(crop_y0 + (float)y * sy_step);
+        int y1 = (int)(crop_y0 + (float)(y + 1) * sy_step);
         if (y1 <= y0) y1 = y0 + 1;
         if (y1 > EYE_H) y1 = EYE_H;
         for (int x = 0; x < THUMB_W; x++) {
-            int x0 = (int)((float)x * sx_step);
-            int x1 = (int)((float)(x + 1) * sx_step);
+            int x0 = (int)(crop_x0 + (float)x * sx_step);
+            int x1 = (int)(crop_x0 + (float)(x + 1) * sx_step);
             if (x1 <= x0) x1 = x0 + 1;
             if (x1 > EYE_W) x1 = EYE_W;
             uint32_t sr = 0, sg = 0, sb = 0, mr = 0, mg = 0, mb = 0, cnt = 0;
@@ -578,23 +581,24 @@ static void studio_draw_top_bar(UiCtx *u, StudioApp *app) {
     ui_fill_rect(u, 0, 0, u->w, bar_h, UCOL_BG_CHROME, 255);
     ui_fill_rect(u, 0, bar_h, u->w, 1, ui_col_line(u), 255);
 
-    /* Minimal crisp flat brand mark matching the new GazeDesk icon */
+    /* Minimal crisp flat brand mark matching the new GlimDesk icon */
     ui_round_rect(u, 16, 14, 32, 32, 8.0f, 0x13161Du, 255, ui_col_line_strong(u), 255);
     ui_round_rect(u, 22, 21, 7, 11, 3.5f, UCOL_TEXT, 255, 0, 0);
     ui_round_rect(u, 34, 21, 7, 11, 3.5f, UCOL_TEXT, 255, 0, 0);
     ui_round_rect(u, 27, 36, 10, 3, 1.5f, ui_col_accent(u), 255, 0, 0);
-    ui_text(u, UI_FONT_MD, 58, 20, "GazeDesk", UCOL_TEXT, 255);
+    ui_text(u, UI_FONT_MD, 58, 20, "GlimDesk", UCOL_TEXT, 255);
 
     char ver[32];
-    snprintf(ver, sizeof(ver), "v%s", GAZEDESK_VERSION);
-    int gw_t = ui_text_w_ctx(u, UI_FONT_MD, "GazeDesk");
+    snprintf(ver, sizeof(ver), "v%s", GLIMDESK_VERSION);
+    int gw_t = ui_text_w_ctx(u, UI_FONT_MD, "GlimDesk");
     ui_text(u, UI_FONT_MONO, 66 + gw_t, 24, ver, UCOL_TEXT_DIM, 255);
 
     const char *tabs[4] = { "Gallery", "Behavior", "Backdrop", "Settings" };
-    int tw = (u->ui_size == 2) ? 490 : 450;
-    if (u->w < 1160) tw = 380;
+    int tw = (u->ui_size == 2 || u->font_large) ? 496 : 450;
+    if (u->w < 1180) tw = 396;
     int tx = (u->w - tw) / 2;
-    if (tx < 216) tx = 216;
+    int min_tx = 72 + gw_t + ui_text_w_ctx(u, UI_FONT_MONO, ver) + 12;
+    if (tx < min_tx) tx = min_tx;
     int old_tab = app->tab;
     ui_segmented(u, 100, tx, 10, tw, 40, tabs, 4, &app->tab);
     if (app->tab != old_tab && app->tab == 2 && !app->scene_thumbs_ready) {
@@ -603,8 +607,10 @@ static void studio_draw_top_bar(UiCtx *u, StudioApp *app) {
 
     int right_x = u->w - 16;
 
-    /* Single Clean Wallpaper ON/OFF Toggle Pill */
-    int pill_w = app->wp_running ? 160 : 166;
+    /* Single Clean Wallpaper ON/OFF Toggle Pill (dynamically sized for Large / Mono text!) */
+    const char *pill_lbl = app->wp_running ? "Wallpaper ON" : "Wallpaper OFF";
+    int pill_w = ui_text_w_ctx(u, UI_FONT_SB, pill_lbl) + 46;
+    if (pill_w < 160) pill_w = 160;
     int px = right_x - pill_w;
     bool hov = ui_in_rect(u, px, 12, pill_w, 36);
     if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 120; }
@@ -658,28 +664,29 @@ static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, 
     ui_fill_rect(u, sx, sy, sw, sh, UCOL_BG_APP, 255);
 
     int top_y = sy + 14;
+    int pill_h = u->font_large ? 28 : 26;
     char res_lbl[48];
     snprintf(res_lbl, sizeof(res_lbl), "%d \xc3\x97 %d", app->screen_w, app->screen_h);
-    int rw = ui_text_w(UI_FONT_MONO, res_lbl) + 22;
-    ui_round_rect(u, sx + 22, top_y, rw, 26, 7.0f, UCOL_BG_CHROME, 255, UCOL_LINE, 255);
-    ui_text_center(u, UI_FONT_MONO, sx + 22, top_y, rw, 26, res_lbl, UCOL_TEXT_SUB, 255);
+    int rw = ui_text_w_ctx(u, UI_FONT_MONO, res_lbl) + 22;
+    ui_round_rect(u, sx + 22, top_y, rw, pill_h, 7.0f, UCOL_BG_CHROME, 255, UCOL_LINE, 255);
+    ui_text_center(u, UI_FONT_MONO, sx + 22, top_y, rw, pill_h, res_lbl, UCOL_TEXT_SUB, 255);
 
     int ax = sx + 22 + rw + 8;
     const char *auto_lbl = app->auto_apply ? (app->wp_running ? "Auto-Sync Live" : "Auto-Sync Ready") : "Manual Sync";
-    int aw = ui_text_w(UI_FONT_XS, auto_lbl) + 28;
-    ui_round_rect(u, ax, top_y, aw, 26, 7.0f, UCOL_BG_CHROME, 255, UCOL_LINE_SOFT, 255);
-    ui_circle(u, (float)(ax + 12), (float)(top_y + 13), 3.2f,
+    int aw = ui_text_w_ctx(u, UI_FONT_XS, auto_lbl) + 30;
+    ui_round_rect(u, ax, top_y, aw, pill_h, 7.0f, UCOL_BG_CHROME, 255, UCOL_LINE_SOFT, 255);
+    ui_circle(u, (float)(ax + 12), (float)(top_y + pill_h / 2), 3.2f,
               (app->auto_apply && app->wp_running) ? ui_col_accent(u) : UCOL_TEXT_DIM, 255, 0, 0, 0);
-    ui_text(u, UI_FONT_XS, ax + 21, top_y + 6, auto_lbl, app->wp_running ? UCOL_TEXT_SUB : UCOL_TEXT_DIM, 255);
+    ui_text(u, UI_FONT_XS, ax + 21, top_y + (pill_h - ui_get_font(u, UI_FONT_XS)->line_h) / 2, auto_lbl, app->wp_running ? UCOL_TEXT_SUB : UCOL_TEXT_DIM, 255);
 
     if (app->cfg.music_reactive && g_audio_vibe.bpm > 35.0f) {
         char bpm_s[32];
         snprintf(bpm_s, sizeof(bpm_s), "%d BPM", (int)lrintf(g_audio_vibe.bpm));
-        int bw = ui_text_w(UI_FONT_MONO, bpm_s) + 32;
+        int bw = ui_text_w_ctx(u, UI_FONT_MONO, bpm_s) + 32;
         int bx = sx + sw - bw - 22;
-        ui_round_rect(u, bx, top_y, bw, 26, 7.0f, UCOL_ACCENT_BG, 255, UCOL_ACCENT_LINE, 255);
-        ui_circle(u, (float)(bx + 12), (float)(top_y + 13), 3.3f, UCOL_ACCENT, 255, 0, 0, 0);
-        ui_text(u, UI_FONT_MONO, bx + 22, top_y + 7, bpm_s, UCOL_ACCENT, 255);
+        ui_round_rect(u, bx, top_y, bw, pill_h, 7.0f, ui_col_accent_bg(u), 255, ui_col_accent_line(u), 255);
+        ui_circle(u, (float)(bx + 12), (float)(top_y + pill_h / 2), 3.3f, ui_col_accent(u), 255, 0, 0, 0);
+        ui_text(u, UI_FONT_MONO, bx + 22, top_y + (pill_h - ui_get_font(u, UI_FONT_MONO)->line_h) / 2, bpm_s, ui_col_accent(u), 255);
     }
 
     /* Compute EXACT 1:1 monitor aspect ratio frame */
@@ -729,9 +736,9 @@ static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, 
     if (app->move_mode && !app->picker.open) {
         float bs_x = (float)fw / (float)EYE_W;
         float bs_y = (float)fh / (float)EYE_H;
-        float base_sc = (bs_x > bs_y ? bs_x : bs_y) * 1.04f * app->cfg.zoom;
-        float box_w = (float)EYE_W * base_sc * 0.62f;
-        float box_h = (float)EYE_H * base_sc * 0.72f;
+        float base_sc = (bs_x < bs_y ? bs_x : bs_y) * 1.05f * app->cfg.zoom;
+        float box_w = (float)EYE_W * base_sc * 0.56f;
+        float box_h = (float)EYE_H * base_sc * 0.68f;
         float cx = (float)fx + (float)fw * (0.5f + app->cfg.offset_x / 100.0f);
         float cy = (float)fy + (float)fh * (0.5f + app->cfg.offset_y / 100.0f);
         int bx = (int)lrintf(cx - box_w * 0.5f);
@@ -767,12 +774,13 @@ static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, 
             snprintf(pos_txt, sizeof(pos_txt), "Center \xc2\xb7 %d%%", (int)lrintf(app->cfg.zoom * 100.0f));
         else snprintf(pos_txt, sizeof(pos_txt), "%+d%%, %+d%% \xc2\xb7 %d%%",
                       (int)lrintf(app->cfg.offset_x), (int)lrintf(app->cfg.offset_y), (int)lrintf(app->cfg.zoom * 100.0f));
-        int plw = ui_text_w(UI_FONT_MONO, pos_txt) + 24;
+        int plw = ui_text_w_ctx(u, UI_FONT_MONO, pos_txt) + 28;
+        int plh = u->font_large ? 28 : 26;
         int plx = fx + (fw - plw) / 2, ply = fy + 12;
-        ui_round_rect(u, plx, ply, plw, 26, 13.0f,
+        ui_round_rect(u, plx, ply, plw, plh, 13.0f,
                       out_of_bounds ? UCOL_WARN_BG : UCOL_BG_CHROME, 238,
-                      out_of_bounds ? UCOL_WARN : UCOL_ACCENT_LINE, 255);
-        ui_text_center(u, UI_FONT_MONO, plx, ply, plw, 26, pos_txt, out_of_bounds ? UCOL_WARN : UCOL_TEXT, 255);
+                      out_of_bounds ? UCOL_WARN : ui_col_accent_line(u), 255);
+        ui_text_center(u, UI_FONT_MONO, plx, ply, plw, plh, pos_txt, out_of_bounds ? UCOL_WARN : UCOL_TEXT, 255);
 
         if (over_stage) {
             u->cursor = over_corner ? UI_CURSOR_NWSE : UI_CURSOR_MOVE;
@@ -826,7 +834,7 @@ static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, 
 
         char badge[80];
         snprintf(badge, sizeof(badge), "NEW v%s", app->upd_res.latest_version);
-        int bw = ui_text_w(UI_FONT_MONO, badge) + 26;
+        int bw = ui_text_w_ctx(u, UI_FONT_MONO, badge) + 28;
         ui_round_rect(u, ux + 14, uy + 14, bw, 22, 11.0f, UCOL_ACCENT_BG, 255, UCOL_ACCENT_LINE, 255);
         ui_circle(u, (float)(ux + 23), (float)(uy + 25), 3.2f, UCOL_ACCENT, 255, 0, 0, 0);
         ui_text(u, UI_FONT_MONO, ux + 31, uy + 19, badge, UCOL_ACCENT, 255);
@@ -855,42 +863,55 @@ static void studio_draw_stage(UiCtx *u, StudioApp *app, int sx, int sy, int sw, 
         if (ui_btn(u, 197, ux + 206, uy + uh - 46, 106, 32, "Later", UI_BTN_SECONDARY, false)) app->upd_popup_dismissed = true;
     }
 
-    /* Bottom Floating Dock (strictly tailored to active character's supported actions!) */
+    /* Bottom Floating Dock (strictly tailored to active character's supported actions & Large font!) */
     CharAnimCaps dock_caps = studio_get_char_caps(app);
     const char *d1_lbl = dock_caps.can_happy ? dock_caps.happy_trig : "Bounce";
     const char *d1_cmd = dock_caps.can_happy ? "purr" : "bounce";
     const char *d3_lbl = dock_caps.can_wink ? "Wink" : (dock_caps.can_blink ? "Blink" : "Ripple");
     const char *d3_cmd = dock_caps.can_wink ? "wink" : (dock_caps.can_blink ? "blink" : "ripple");
+    const char *mv_lbl = app->move_mode ? "Done Moving (M)" : "Move & Size (M)";
 
-    int dock_w = 416, dock_h = 44;
+    int w1 = ui_text_w_ctx(u, UI_FONT_SM, d1_lbl) + 28; if (w1 < 78) w1 = 78;
+    int w2 = ui_text_w_ctx(u, UI_FONT_SM, "Beat") + 28; if (w2 < 72) w2 = 72;
+    int w3 = ui_text_w_ctx(u, UI_FONT_SM, d3_lbl) + 28; if (w3 < 76) w3 = 76;
+    int w4 = ui_text_w_ctx(u, UI_FONT_SB, mv_lbl) + 28; if (w4 < 152) w4 = 152;
+    int dock_w = 6 + w1 + 4 + w2 + 4 + w3 + 16 + w4 + 6;
+    int dock_h = u->font_large ? 46 : 44;
     int dx = sx + (sw - dock_w) / 2;
     int dy = sy + sh - dock_h - 14;
-    ui_round_rect(u, dx, dy, dock_w, dock_h, 12.0f, UCOL_BG_CHROME, 255, UCOL_LINE, 255);
+    ui_round_rect(u, dx, dy, dock_w, dock_h, 12.0f, UCOL_BG_CHROME, 255, ui_col_line(u), 255);
 
-    if (ui_btn(u, 200, dx + 6, dy + 6, 80, 32, d1_lbl, UI_BTN_GHOST, false)) {
+    int bx_d = dx + 6, bh_d = dock_h - 12;
+    if (ui_btn(u, 200, bx_d, dy + 6, w1, bh_d, d1_lbl, UI_BTN_GHOST, false)) {
         trigger_action(&app->live_eng, d1_cmd, t);
         if (app->wp_running) studio_send_trigger(d1_cmd);
     }
-    if (ui_btn(u, 201, dx + 90, dy + 6, 72, 32, "Beat", UI_BTN_GHOST, false)) {
+    bx_d += w1 + 4;
+    if (ui_btn(u, 201, bx_d, dy + 6, w2, bh_d, "Beat", UI_BTN_GHOST, false)) {
         trigger_action(&app->live_eng, "beat", t);
         if (app->wp_running) studio_send_trigger("beat");
     }
-    if (ui_btn(u, 202, dx + 166, dy + 6, 76, 32, d3_lbl, UI_BTN_GHOST, false)) {
+    bx_d += w2 + 4;
+    if (ui_btn(u, 202, bx_d, dy + 6, w3, bh_d, d3_lbl, UI_BTN_GHOST, false)) {
         trigger_action(&app->live_eng, d3_cmd, t);
         if (app->wp_running) studio_send_trigger(d3_cmd);
     }
-    ui_fill_rect(u, dx + 248, dy + 12, 1, 20, UCOL_LINE, 255);
-    if (ui_btn(u, 203, dx + 258, dy + 6, 152, 32, app->move_mode ? "Done Moving (M)" : "Move & Size (M)",
+    bx_d += w3 + 7;
+    ui_fill_rect(u, bx_d, dy + 12, 1, dock_h - 24, UCOL_LINE, 255);
+    bx_d += 9;
+    if (ui_btn(u, 203, bx_d, dy + 6, w4, bh_d, mv_lbl,
                UI_BTN_ACCENT_OUTLINE, app->move_mode)) {
         app->move_mode = !app->move_mode;
     }
 
     if (app->toast_msg[0] && t < app->toast_until_ms) {
-        int tsw = ui_text_w(UI_FONT_SB, app->toast_msg) + 28;
+        int tsw = ui_text_w_ctx(u, UI_FONT_SB, app->toast_msg) + 32;
+        if (tsw > sw - 32) tsw = sw - 32;
+        int tsh = u->font_large ? 34 : 30;
         int tsx = sx + (sw - tsw) / 2;
-        int tsy = dy - 38;
-        ui_round_rect(u, tsx, tsy, tsw, 30, 15.0f, UCOL_BG_SURF_HI, 245, UCOL_ACCENT_LINE, 255);
-        ui_text_center(u, UI_FONT_SB, tsx, tsy, tsw, 30, app->toast_msg, UCOL_TEXT, 255);
+        int tsy = dy - tsh - 10;
+        ui_round_rect(u, tsx, tsy, tsw, tsh, (float)tsh * 0.5f, UCOL_BG_SURF_HI, 245, ui_col_accent_line(u), 255);
+        ui_text_center(u, UI_FONT_SB, tsx, tsy, tsw, tsh, app->toast_msg, UCOL_TEXT, 255);
     }
 }
 
@@ -902,9 +923,9 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
     int bar_h_seg = (u->ui_size == 0) ? 34 : ((u->ui_size == 2) ? 44 : 40);
 
     ui_text(u, UI_FONT_LG, x, cy, "Gallery", UCOL_TEXT, 255);
-    cy += 30;
-    ui_text(u, UI_FONT_SM, x, cy, "45 companions across 3 collections — auto-sync live.", UCOL_TEXT_SUB, 255);
-    cy += 26;
+    cy += ui_get_font(u, UI_FONT_LG)->line_h + 4;
+    ui_text_ellip(u, UI_FONT_SM, x, cy, w, "45 companions across 3 collections \xe2\x80\x94 auto-sync live.", UCOL_TEXT_SUB, 255);
+    cy += ui_get_font(u, UI_FONT_SM)->line_h + 10;
 
     /* Big, spacious full-width action row */
     int abw = (w - 10) / 2;
@@ -1115,52 +1136,53 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
     cy += 46;
 
     if (app->look_open) {
-        ui_round_rect(u, x, cy, w, 252, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        int lg_g = u->font_large ? 1 : 0;
+        int lrow_h = lg_g ? 54 : 46;
+        int lbtn_h = lg_g ? 34 : 28;
+        int look_h = 14 + lrow_h * 4 + 8 + lbtn_h + 14;
+        ui_round_rect(u, x, cy, w, look_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
         int ix = x + 14, iw = w - 28, iy = cy + 14;
+        int sl_off = lg_g ? 22 : 18;
         char vb[24];
 
-        ui_text(u, UI_FONT_XS, ix, iy, "Brightness", UCOL_TEXT_SUB, 255);
+        ui_text_ellip(u, UI_FONT_XS, ix, iy, iw - 60, "Brightness", UCOL_TEXT_SUB, 255);
         snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(app->cfg.brightness * 100.0f));
-        ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
-        iy += 18;
-        if (ui_slider(u, 570, ix, iy, iw, &app->cfg.brightness, 0.4f, 1.8f)) studio_mark_dirty(app, false);
-        iy += 28;
+        ui_text(u, UI_FONT_MONO, ix + iw - ui_text_w_ctx(u, UI_FONT_MONO, vb), iy, vb, UCOL_TEXT, 255);
+        if (ui_slider(u, 570, ix, iy + sl_off, iw, &app->cfg.brightness, 0.4f, 1.8f)) studio_mark_dirty(app, false);
+        iy += lrow_h;
 
-        ui_text(u, UI_FONT_XS, ix, iy, "Contrast", UCOL_TEXT_SUB, 255);
+        ui_text_ellip(u, UI_FONT_XS, ix, iy, iw - 60, "Contrast", UCOL_TEXT_SUB, 255);
         snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(app->cfg.contrast * 100.0f));
-        ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
-        iy += 18;
-        if (ui_slider(u, 571, ix, iy, iw, &app->cfg.contrast, 0.5f, 2.0f)) studio_mark_dirty(app, false);
-        iy += 28;
+        ui_text(u, UI_FONT_MONO, ix + iw - ui_text_w_ctx(u, UI_FONT_MONO, vb), iy, vb, UCOL_TEXT, 255);
+        if (ui_slider(u, 571, ix, iy + sl_off, iw, &app->cfg.contrast, 0.5f, 2.0f)) studio_mark_dirty(app, false);
+        iy += lrow_h;
 
-        ui_text(u, UI_FONT_XS, ix, iy, "Opacity", UCOL_TEXT_SUB, 255);
+        ui_text_ellip(u, UI_FONT_XS, ix, iy, iw - 60, "Opacity", UCOL_TEXT_SUB, 255);
         snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(app->cfg.opacity * 100.0f));
-        ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
-        iy += 18;
-        if (ui_slider(u, 572, ix, iy, iw, &app->cfg.opacity, 0.2f, 1.0f)) studio_mark_dirty(app, false);
-        iy += 28;
+        ui_text(u, UI_FONT_MONO, ix + iw - ui_text_w_ctx(u, UI_FONT_MONO, vb), iy, vb, UCOL_TEXT, 255);
+        if (ui_slider(u, 572, ix, iy + sl_off, iw, &app->cfg.opacity, 0.2f, 1.0f)) studio_mark_dirty(app, false);
+        iy += lrow_h;
 
-        ui_text(u, UI_FONT_XS, ix, iy, "Hue Shift", UCOL_TEXT_SUB, 255);
+        ui_text_ellip(u, UI_FONT_XS, ix, iy, iw - 60, "Hue Shift", UCOL_TEXT_SUB, 255);
         snprintf(vb, sizeof(vb), "%+d\xc2\xb0", (int)lrintf(app->cfg.hue_rotate));
-        ui_text(u, UI_FONT_MONO, ix + iw - 42, iy, vb, UCOL_TEXT, 255);
-        iy += 18;
-        if (ui_slider(u, 573, ix, iy, iw, &app->cfg.hue_rotate, -180.0f, 180.0f)) studio_mark_dirty(app, false);
-        iy += 32;
+        ui_text(u, UI_FONT_MONO, ix + iw - ui_text_w_ctx(u, UI_FONT_MONO, vb), iy, vb, UCOL_TEXT, 255);
+        if (ui_slider(u, 573, ix, iy + sl_off, iw, &app->cfg.hue_rotate, -180.0f, 180.0f)) studio_mark_dirty(app, false);
+        iy += lrow_h + 6;
 
         CharAnimCaps lcaps = studio_get_char_caps(app);
         int chip_n = 1 + (lcaps.has_halo ? 1 : 0) + (lcaps.has_night_glow ? 1 : 0);
         int bw = (iw - (chip_n - 1) * 6) / chip_n;
         int cx_c = ix;
-        if (ui_btn(u, 580, cx_c, iy, bw, 28, "Sparkles", UI_BTN_ACCENT_OUTLINE, app->cfg.sparkles)) { app->cfg.sparkles = !app->cfg.sparkles; studio_mark_dirty(app, true); }
+        if (ui_btn(u, 580, cx_c, iy, bw, lbtn_h, "Sparkles", UI_BTN_ACCENT_OUTLINE, app->cfg.sparkles)) { app->cfg.sparkles = !app->cfg.sparkles; studio_mark_dirty(app, true); }
         cx_c += bw + 6;
         if (lcaps.has_halo) {
-            if (ui_btn(u, 581, cx_c, iy, bw, 28, "Halo", UI_BTN_ACCENT_OUTLINE, app->cfg.halo)) { app->cfg.halo = !app->cfg.halo; studio_mark_dirty(app, true); }
+            if (ui_btn(u, 581, cx_c, iy, bw, lbtn_h, "Halo", UI_BTN_ACCENT_OUTLINE, app->cfg.halo)) { app->cfg.halo = !app->cfg.halo; studio_mark_dirty(app, true); }
             cx_c += bw + 6;
         }
         if (lcaps.has_night_glow) {
-            if (ui_btn(u, 582, cx_c, iy, bw, 28, "Night", UI_BTN_ACCENT_OUTLINE, app->cfg.night)) { app->cfg.night = !app->cfg.night; studio_mark_dirty(app, true); }
+            if (ui_btn(u, 582, cx_c, iy, bw, lbtn_h, "Night", UI_BTN_ACCENT_OUTLINE, app->cfg.night)) { app->cfg.night = !app->cfg.night; studio_mark_dirty(app, true); }
         }
-        cy += 264;
+        cy += look_h + 12;
     }
 
     (void)t;
@@ -1171,54 +1193,65 @@ static int studio_draw_tab_characters(UiCtx *u, StudioApp *app, int x, int y, in
 
 static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, double t) {
     int cy = y;
+    int lg = u->font_large ? 1 : 0;
+    int lh_lg = ui_get_font(u, UI_FONT_LG)->line_h;
+    int lh_sb = ui_get_font(u, UI_FONT_SB)->line_h;
+    int lh_sm = ui_get_font(u, UI_FONT_SM)->line_h;
+    int lh_xs = ui_get_font(u, UI_FONT_XS)->line_h;
+
     ui_text(u, UI_FONT_LG, x, cy, "Behavior", UCOL_TEXT, 255);
-    cy += 25;
-    ui_text(u, UI_FONT_XS, x, cy, "Music reactivity, standing animations & living habits.", UCOL_TEXT_SUB, 255);
-    cy += 22;
+    cy += lh_lg + 4;
+    ui_text_ellip(u, UI_FONT_XS, x, cy, w, "Music reactivity, standing animations & living habits.", UCOL_TEXT_SUB, 255);
+    cy += lh_xs + 12;
 
     /* Clean 2-Section Switcher: Music | Animations */
+    int sub_h = lg ? 40 : 34;
     const char *bsecs[2] = { "Music", "Animations" };
-    if (ui_segmented(u, 595, x, cy, w, 34, bsecs, 2, &app->behavior_sub)) {
+    if (ui_segmented(u, 595, x, cy, w, sub_h, bsecs, 2, &app->behavior_sub)) {
         app->scroll_y[1] = 0.0f;
     }
-    cy += 46;
+    cy += sub_h + 12;
 
     int ix = x + 14, iw = w - 28;
     char ib[24];
 
     if (app->behavior_sub == 0) {
         /* ==================== SECTION 1: MUSIC REACTIVITY ==================== */
-        ui_round_rect(u, x, cy, w, 178, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+        int mcard_h = lg ? 204 : 182;
+        ui_round_rect(u, x, cy, w, mcard_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
         bool live_audio = g_audio_vibe.active && g_audio_vibe.level > 0.015f;
-        ui_circle(u, (float)(ix + 5), (float)(cy + 22), 4.0f, live_audio ? UCOL_ACCENT : UCOL_TEXT_DIM, 255, 0, 0, 0);
-        ui_text(u, UI_FONT_SB, ix + 16, cy + 14, live_audio ? "Audio locked \xc2\xb7 Vibing live" : "Listening to system audio", UCOL_TEXT, 255);
+        int tb_w = ui_text_w_ctx(u, UI_FONT_SB, "Test Beat") + 24;
+        if (tb_w < 84) tb_w = 84;
+        ui_circle(u, (float)(ix + 5), (float)(cy + 14 + lh_sb / 2), 4.0f, live_audio ? ui_col_accent(u) : UCOL_TEXT_DIM, 255, 0, 0, 0);
+        ui_text_ellip(u, UI_FONT_SB, ix + 16, cy + 14, iw - tb_w - 22, live_audio ? "Audio locked \xc2\xb7 Vibing live" : "Listening to system audio", UCOL_TEXT, 255);
 
-        if (ui_btn(u, 600, x + w - 98, cy + 10, 84, 26, "Test Beat", UI_BTN_SECONDARY, false)) {
+        if (ui_btn(u, 600, x + w - tb_w - 14, cy + 10, tb_w, lg ? 30 : 26, "Test Beat", UI_BTN_SECONDARY, false)) {
             trigger_action(&app->live_eng, "beat", t);
             if (app->wp_running) studio_send_trigger("beat");
         }
 
-        ui_round_rect(u, ix, cy + 44, iw, 28, 7.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
-        ui_fill_rect(u, ix + 10, cy + 56, 2, 7, UCOL_ACCENT, 255);
-        ui_fill_rect(u, ix + 14, cy + 52, 2, 11, UCOL_ACCENT, 255);
-        ui_fill_rect(u, ix + 18, cy + 54, 2, 9, UCOL_ACCENT, 255);
+        int trk_y = cy + (lg ? 48 : 44), trk_h = lg ? 32 : 28;
+        ui_round_rect(u, ix, trk_y, iw, trk_h, 7.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
+        ui_fill_rect(u, ix + 10, trk_y + trk_h / 2 - 2, 2, 7, ui_col_accent(u), 255);
+        ui_fill_rect(u, ix + 14, trk_y + trk_h / 2 - 6, 2, 11, ui_col_accent(u), 255);
+        ui_fill_rect(u, ix + 18, trk_y + trk_h / 2 - 4, 2, 9, ui_col_accent(u), 255);
 
         const char *trk = g_audio_vibe.track[0] ? g_audio_vibe.track : "Play any music or video...";
-        ui_text_ellip(u, UI_FONT_XS, ix + 28, cy + 51, iw - 134, trk, g_audio_vibe.track[0] ? UCOL_TEXT : UCOL_TEXT_DIM, 255);
+        ui_text_ellip(u, UI_FONT_XS, ix + 28, trk_y + (trk_h - lh_xs) / 2, iw - 140, trk, g_audio_vibe.track[0] ? UCOL_TEXT : UCOL_TEXT_DIM, 255);
 
         char mood_s[24];
         snprintf(mood_s, sizeof(mood_s), "%s", audio_mood_name(g_audio_vibe.mood));
         for (int k = 0; mood_s[k]; k++) mood_s[k] = (char)toupper((unsigned char)mood_s[k]);
-        ui_round_rect(u, ix + iw - 100, cy + 48, 52, 20, 5.0f, UCOL_ACCENT_BG, 255, 0, 0);
-        ui_text_center(u, UI_FONT_MONO, ix + iw - 100, cy + 48, 52, 20, mood_s, UCOL_ACCENT, 255);
+        ui_round_rect(u, ix + iw - 104, trk_y + 4, 56, trk_h - 8, 5.0f, ui_col_accent_bg(u), 255, 0, 0);
+        ui_text_center(u, UI_FONT_MONO, ix + iw - 104, trk_y + 4, 56, trk_h - 8, mood_s, ui_col_accent(u), 255);
 
         char bpm_s[20];
         if (g_audio_vibe.bpm > 35.0f) snprintf(bpm_s, sizeof(bpm_s), "%d", (int)lrintf(g_audio_vibe.bpm));
         else snprintf(bpm_s, sizeof(bpm_s), "--");
-        ui_round_rect(u, ix + iw - 44, cy + 48, 40, 20, 5.0f, UCOL_BG_SURF_HI, 255, 0, 0);
-        ui_text_center(u, UI_FONT_MONO, ix + iw - 44, cy + 48, 40, 20, bpm_s, UCOL_TEXT_SUB, 255);
+        ui_round_rect(u, ix + iw - 44, trk_y + 4, 40, trk_h - 8, 5.0f, UCOL_BG_SURF_HI, 255, 0, 0);
+        ui_text_center(u, UI_FONT_MONO, ix + iw - 44, trk_y + 4, 40, trk_h - 8, bpm_s, UCOL_TEXT_SUB, 255);
 
-        int eq_y = cy + 80, eq_h = 44;
+        int eq_y = trk_y + trk_h + 8, eq_h = 44;
         ui_round_rect(u, ix, eq_y, iw, eq_h, 8.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
         float b_val = clamp01(g_audio_vibe.bass * app->cfg.music_sensitivity);
         float m_val = clamp01(g_audio_vibe.mid * app->cfg.music_sensitivity);
@@ -1234,7 +1267,7 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
             int bh = 4 + (int)(app->eq_bars[i] * (float)(eq_h - 12));
             int bx = ix + 10 + i * ((iw - 20) / 24);
             int by = eq_y + (eq_h - bh) / 2;
-            uint32_t col = (i < 8) ? UCOL_ACCENT : (i < 17 ? 0x5CE676u : UCOL_CYAN);
+            uint32_t col = (i < 8) ? ui_col_accent(u) : (i < 17 ? 0x5CE676u : UCOL_CYAN);
             if (app->eq_bars[i] < 0.06f) col = UCOL_BG_SURF_ACT;
             ui_round_rect(u, bx, by, 5, bh, 2.5f, col, 255, 0, 0);
         }
@@ -1242,58 +1275,68 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
         const char *tl[4] = { "BASS", "MID", "TREBLE", "BEAT" };
         float tv[4] = { g_audio_vibe.bass, g_audio_vibe.mid, g_audio_vibe.treble, g_audio_vibe.beat };
         int tw = (iw - 18) / 4;
+        int tile_y = eq_y + eq_h + 8, tile_h = lg ? 44 : 38;
         for (int i = 0; i < 4; i++) {
-            int tx = ix + i * (tw + 6), ty = cy + 132;
-            ui_round_rect(u, tx, ty, tw, 36, 7.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
-            ui_text(u, UI_FONT_XS, tx + 8, ty + 4, tl[i], UCOL_TEXT_DIM, 255);
+            int tx = ix + i * (tw + 6);
+            ui_round_rect(u, tx, tile_y, tw, tile_h, 7.0f, UCOL_BG_WELL, 255, UCOL_LINE_SOFT, 255);
+            ui_text_ellip(u, UI_FONT_XS, tx + 8, tile_y + 4, tw - 12, tl[i], UCOL_TEXT_DIM, 255);
             char pv[16]; snprintf(pv, sizeof(pv), "%d%%", (int)lrintf(clamp01(tv[i]) * 100.0f));
-            ui_text(u, UI_FONT_MONO, tx + 8, ty + 18, pv, (i == 3 && tv[3] > 0.35f) ? UCOL_ACCENT : UCOL_TEXT, 255);
+            ui_text_ellip(u, UI_FONT_MONO, tx + 8, tile_y + lh_xs + 6, tw - 12, pv, (i == 3 && tv[3] > 0.35f) ? ui_col_accent(u) : UCOL_TEXT, 255);
         }
-        cy += 192;
+        cy += mcard_h + 14;
 
         /* Audio Controls Card */
-        ui_round_rect(u, x, cy, w, 192, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
-        ui_text(u, UI_FONT_SB, ix, cy + 14, "React to System Audio", UCOL_TEXT, 255);
-        ui_text(u, UI_FONT_XS, ix, cy + 32, "3-band bass, melody & BPM sync", UCOL_TEXT_DIM, 255);
-        if (ui_toggle(u, 610, x + w - 52, cy + 18, &app->cfg.music_reactive)) studio_mark_dirty(app, true);
+        int arow_h = lg ? 36 : 30;
+        int acard_h = 14 + lh_sb + 4 + lh_xs + 14 + lh_xs + 34 + 12 + arow_h * 3 + 8;
+        ui_round_rect(u, x, cy, w, acard_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        int ay = cy + 14;
+        ui_text_ellip(u, UI_FONT_SB, ix, ay, iw - 56, "React to System Audio", UCOL_TEXT, 255);
+        ui_text_ellip(u, UI_FONT_XS, ix, ay + lh_sb + 3, iw - 56, "3-band bass, melody & BPM sync", UCOL_TEXT_DIM, 255);
+        if (ui_toggle(u, 610, x + w - 58, ay + 4, &app->cfg.music_reactive)) studio_mark_dirty(app, true);
+        ay += lh_sb + lh_xs + 16;
 
-        ui_text(u, UI_FONT_XS, ix, cy + 58, "Beat Intensity", UCOL_TEXT_SUB, 255);
+        ui_text_ellip(u, UI_FONT_XS, ix, ay, iw - 64, "Beat Intensity", UCOL_TEXT_SUB, 255);
         snprintf(ib, sizeof(ib), "%.2fx", (double)app->cfg.music_sensitivity);
-        ui_text(u, UI_FONT_MONO, x + w - 54, cy + 58, ib, UCOL_TEXT, 255);
-        if (ui_slider(u, 611, ix, cy + 74, iw, &app->cfg.music_sensitivity, 0.2f, 2.5f)) studio_mark_dirty(app, false);
+        ui_text(u, UI_FONT_MONO, ix + iw - ui_text_w_ctx(u, UI_FONT_MONO, ib), ay, ib, UCOL_TEXT, 255);
+        if (ui_slider(u, 611, ix, ay + lh_xs + 4, iw, &app->cfg.music_sensitivity, 0.2f, 2.5f)) studio_mark_dirty(app, false);
+        ay += lh_xs + 34;
 
-        ui_fill_rect(u, ix, cy + 100, iw, 1, UCOL_LINE_SOFT, 255);
-        ui_text(u, UI_FONT_SM, ix, cy + 110, "Beat Rim Glow", UCOL_TEXT, 255);
-        if (ui_toggle(u, 612, x + w - 52, cy + 107, &app->cfg.music_glow)) studio_mark_dirty(app, true);
+        ui_fill_rect(u, ix, ay, iw, 1, UCOL_LINE_SOFT, 255);
+        ay += 10;
+        ui_text_ellip(u, UI_FONT_SM, ix, ay + (24 - lh_sm) / 2, iw - 56, "Beat Rim Glow", UCOL_TEXT, 255);
+        if (ui_toggle(u, 612, x + w - 58, ay, &app->cfg.music_glow)) studio_mark_dirty(app, true);
+        ay += arow_h;
 
-        ui_text(u, UI_FONT_SM, ix, cy + 138, "Music Sparkle Burst", UCOL_TEXT, 255);
-        if (ui_toggle(u, 613, x + w - 52, cy + 135, &app->cfg.sparkles)) studio_mark_dirty(app, true);
+        ui_text_ellip(u, UI_FONT_SM, ix, ay + (24 - lh_sm) / 2, iw - 56, "Music Sparkle Burst", UCOL_TEXT, 255);
+        if (ui_toggle(u, 613, x + w - 58, ay, &app->cfg.sparkles)) studio_mark_dirty(app, true);
+        ay += arow_h;
 
-        ui_text(u, UI_FONT_SM, ix, cy + 166, "Heartbeat Pulse", UCOL_TEXT, 255);
-        if (ui_toggle(u, 614, x + w - 52, cy + 163, &app->cfg.heartbeat)) studio_mark_dirty(app, true);
-        cy += 206;
+        ui_text_ellip(u, UI_FONT_SM, ix, ay + (24 - lh_sm) / 2, iw - 56, "Heartbeat Pulse", UCOL_TEXT, 255);
+        if (ui_toggle(u, 614, x + w - 58, ay, &app->cfg.heartbeat)) studio_mark_dirty(app, true);
+        cy += acard_h + 14;
 
         /* Dance Style Cards */
         ui_text(u, UI_FONT_XS, x, cy, "DANCE STYLE", UCOL_TEXT_DIM, 255);
-        cy += 18;
+        cy += lh_xs + 6;
         const char *dnames[5] = { "Headbob", "Sway & Groove", "Hyper Rave", "Chill Lo-Fi", "Soundwave Aura" };
         const char *ddesc[5]  = { "Bass bounce & ears", "BPM sway & smile", "Max punch & sparks", "Soft float & drift", "Radiating beat rings around silhouette" };
+        int dch = lg ? 58 : 50;
         for (int i = 0; i < 5; i++) {
             bool full = (i == 4);
             int bw = full ? w : (w - 8) / 2;
             int bx = full ? x : (x + (i % 2) * (bw + 8));
-            int by = cy + (i / 2) * 56;
+            int by = cy + (i / 2) * (dch + 8);
             bool act = (app->cfg.vibe_style == i);
-            bool hov = ui_in_rect(u, bx, by, bw, 48);
+            bool hov = ui_in_rect(u, bx, by, bw, dch);
             if (hov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 620 + i; }
             if (u->active_id == 620 + i && u->released && hov) { app->cfg.vibe_style = i; studio_mark_dirty(app, true); }
-            ui_round_rect(u, bx, by, bw, 48, 10.0f,
-                          act ? UCOL_ACCENT_BG : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
-                          act ? UCOL_ACCENT : (hov ? UCOL_LINE_STRONG : UCOL_LINE), 255);
-            ui_text(u, UI_FONT_SB, bx + 12, by + 9, dnames[i], act ? UCOL_ACCENT : UCOL_TEXT, 255);
-            ui_text_ellip(u, UI_FONT_XS, bx + 12, by + 27, bw - 22, ddesc[i], UCOL_TEXT_DIM, 255);
+            ui_round_rect(u, bx, by, bw, dch, 10.0f,
+                          act ? ui_col_accent_bg(u) : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
+                          act ? ui_col_accent(u) : (hov ? ui_col_line_strong(u) : ui_col_line(u)), 255);
+            ui_text_ellip(u, UI_FONT_SB, bx + 12, by + 9, bw - 22, dnames[i], act ? ui_col_accent(u) : UCOL_TEXT, 255);
+            ui_text_ellip(u, UI_FONT_XS, bx + 12, by + 11 + lh_sb, bw - 22, ddesc[i], UCOL_TEXT_DIM, 255);
         }
-        cy += 176;
+        cy += 3 * (dch + 8) + 8;
     } else {
         /* ==================== SECTION 2: CHARACTER-FILTERED STANDING ANIMATIONS ==================== */
         CharAnimCaps caps = studio_get_char_caps(app);
@@ -1303,12 +1346,14 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
         }
 
         /* Context badge showing which character's capabilities are active */
-        ui_round_rect(u, x, cy, w, 34, 9.0f, UCOL_BG_SURF, 255, ui_col_accent_line(u), 255);
-        ui_circle(u, (float)(x + 14), (float)(cy + 17), 4.0f, ui_col_accent(u), 255, 0, 0, 0);
-        ui_text(u, UI_FONT_XS, x + 25, cy + 10, "Showing options for:", UCOL_TEXT_SUB, 255);
-        int pre_w = ui_text_w_ctx(u, UI_FONT_XS, "Showing options for:");
-        ui_text_ellip(u, UI_FONT_SB, x + 31 + pre_w, cy + 9, w - pre_w - 40, caps.badge, ui_col_accent(u), 255);
-        cy += 44;
+        int ctx_h = lg ? 40 : 34;
+        ui_round_rect(u, x, cy, w, ctx_h, 9.0f, UCOL_BG_SURF, 255, ui_col_accent_line(u), 255);
+        ui_circle(u, (float)(x + 14), (float)(cy + ctx_h / 2), 4.0f, ui_col_accent(u), 255, 0, 0, 0);
+        const char *pre_s = "Options for:";
+        ui_text(u, UI_FONT_XS, x + 25, cy + (ctx_h - lh_xs) / 2, pre_s, UCOL_TEXT_SUB, 255);
+        int pre_w = ui_text_w_ctx(u, UI_FONT_XS, pre_s);
+        ui_text_ellip(u, UI_FONT_SB, x + 31 + pre_w, cy + (ctx_h - lh_sb) / 2, w - pre_w - 40, caps.badge, ui_col_accent(u), 255);
+        cy += ctx_h + 12;
 
         /* Build filtered standing animation cards strictly for this character */
         typedef struct { int id; const char *name; const char *desc; } AnimCard;
@@ -1322,8 +1367,8 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
         if (caps.can_happy) acards[acnt++] = (AnimCard){ 5, caps.happy_label, caps.happy_desc };
 
         ui_text(u, UI_FONT_XS, x, cy, "DEFAULT STANDING ANIMATION", UCOL_TEXT_DIM, 255);
-        cy += 18;
-        int card_h = (u->ui_size == 2) ? 56 : 50;
+        cy += lh_xs + 6;
+        int card_h = lg ? 60 : ((u->ui_size == 2) ? 56 : 50);
         for (int k = 0; k < acnt; k++) {
             bool span_full = (k == acnt - 1 && (acnt % 2 == 1));
             int bw = span_full ? w : (w - 8) / 2;
@@ -1339,8 +1384,8 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
             ui_round_rect(u, bx, by, bw, card_h, 10.0f,
                           act ? ui_col_accent_bg(u) : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
                           act ? ui_col_accent(u) : (hov ? ui_col_line_strong(u) : ui_col_line(u)), 255);
-            ui_text(u, UI_FONT_SB, bx + 12, by + 9, acards[k].name, act ? ui_col_accent(u) : UCOL_TEXT, 255);
-            ui_text_ellip(u, UI_FONT_XS, bx + 12, by + 28, bw - 22, acards[k].desc, UCOL_TEXT_DIM, 255);
+            ui_text_ellip(u, UI_FONT_SB, bx + 12, by + 9, bw - 22, acards[k].name, act ? ui_col_accent(u) : UCOL_TEXT, 255);
+            ui_text_ellip(u, UI_FONT_XS, bx + 12, by + 11 + lh_sb, bw - 22, acards[k].desc, UCOL_TEXT_DIM, 255);
         }
         int arows = (acnt + 1) / 2;
         cy += arows * (card_h + 8) + 10;
@@ -1348,69 +1393,77 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
         /* Personality & Mood (only for characters with eyes/temperament) */
         if (caps.has_personality) {
             ui_text(u, UI_FONT_XS, x, cy, "PERSONALITY & TEMPERAMENT", UCOL_TEXT_DIM, 255);
-            cy += 18;
+            cy += lh_xs + 6;
             const char *pers[5] = { "Cozy", "Playful", "Sleepy", "Hunter", "Zen" };
-            if (ui_segmented(u, 640, x, cy, w, 34, pers, 5, &app->cfg.personality)) studio_mark_dirty(app, true);
-            cy += 48;
+            int pseg_h = lg ? 38 : 34;
+            if (ui_segmented(u, 640, x, cy, w, pseg_h, pers, 5, &app->cfg.personality)) studio_mark_dirty(app, true);
+            cy += pseg_h + 14;
         }
 
         /* Living Habits & Character-Supported Auras (dynamically sized, zero unsupported toggles!) */
         ui_text(u, UI_FONT_XS, x, cy, "LIVING HABITS & AURAS", UCOL_TEXT_DIM, 255);
-        cy += 18;
+        cy += lh_xs + 6;
+        int hrow_h = lg ? 38 : 32;
         int row_count = 1 + (caps.has_halo ? 1 : 0) + (caps.has_orbit ? 1 : 0) + (caps.has_night_glow ? 1 : 0);
-        int hab_h = 18 + row_count * 32 + (caps.has_gaze_speed ? 62 : 4);
+        int hab_h = 16 + row_count * hrow_h + (caps.has_gaze_speed ? (lh_xs + 48) : 6);
         ui_round_rect(u, x, cy, w, hab_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
         int hy = cy + 12;
 
-        ui_text(u, UI_FONT_SM, ix, hy + 3, "Spontaneous Idle Quirks", UCOL_TEXT, 255);
-        if (ui_toggle(u, 651, x + w - 54, hy, &app->cfg.idle_life)) studio_mark_dirty(app, true);
-        hy += 32;
+        ui_text_ellip(u, UI_FONT_SM, ix, hy + (24 - lh_sm) / 2, iw - 56, "Spontaneous Idle Quirks", UCOL_TEXT, 255);
+        if (ui_toggle(u, 651, x + w - 58, hy, &app->cfg.idle_life)) studio_mark_dirty(app, true);
+        hy += hrow_h;
 
         if (caps.has_halo) {
-            ui_text(u, UI_FONT_SM, ix, hy + 3, "Ambient Halo Ring", UCOL_TEXT, 255);
-            if (ui_toggle(u, 653, x + w - 54, hy, &app->cfg.halo)) studio_mark_dirty(app, true);
-            hy += 32;
+            ui_text_ellip(u, UI_FONT_SM, ix, hy + (24 - lh_sm) / 2, iw - 56, "Ambient Halo Ring", UCOL_TEXT, 255);
+            if (ui_toggle(u, 653, x + w - 58, hy, &app->cfg.halo)) studio_mark_dirty(app, true);
+            hy += hrow_h;
         }
         if (caps.has_orbit) {
-            ui_text(u, UI_FONT_SM, ix, hy + 3, "Orbiting Firefly Orb", UCOL_TEXT, 255);
-            if (ui_toggle(u, 654, x + w - 54, hy, &app->cfg.orbit)) studio_mark_dirty(app, true);
-            hy += 32;
+            ui_text_ellip(u, UI_FONT_SM, ix, hy + (24 - lh_sm) / 2, iw - 56, "Orbiting Firefly Orb", UCOL_TEXT, 255);
+            if (ui_toggle(u, 654, x + w - 58, hy, &app->cfg.orbit)) studio_mark_dirty(app, true);
+            hy += hrow_h;
         }
         if (caps.has_night_glow) {
-            ui_text(u, UI_FONT_SM, ix, hy + 3, "Night Glow Eyes", UCOL_TEXT, 255);
-            if (ui_toggle(u, 655, x + w - 54, hy, &app->cfg.night)) studio_mark_dirty(app, true);
-            hy += 32;
+            ui_text_ellip(u, UI_FONT_SM, ix, hy + (24 - lh_sm) / 2, iw - 56, "Night Glow Eyes", UCOL_TEXT, 255);
+            if (ui_toggle(u, 655, x + w - 58, hy, &app->cfg.night)) studio_mark_dirty(app, true);
+            hy += hrow_h;
         }
         if (caps.has_gaze_speed) {
             ui_fill_rect(u, ix, hy + 2, iw, 1, UCOL_LINE_SOFT, 255);
-            hy += 14;
-            ui_text(u, UI_FONT_XS, ix, hy, "Gaze Follow Speed", UCOL_TEXT_SUB, 255);
+            hy += 12;
+            ui_text_ellip(u, UI_FONT_XS, ix, hy, iw - 64, "Gaze Follow Speed", UCOL_TEXT_SUB, 255);
             snprintf(ib, sizeof(ib), "%.2fx", (double)app->cfg.gaze_sensitivity);
-            ui_text(u, UI_FONT_MONO, x + w - 54, hy, ib, UCOL_TEXT, 255);
-            if (ui_slider(u, 652, ix, hy + 18, iw, &app->cfg.gaze_sensitivity, 0.2f, 2.2f)) studio_mark_dirty(app, false);
+            ui_text(u, UI_FONT_MONO, ix + iw - ui_text_w_ctx(u, UI_FONT_MONO, ib), hy, ib, UCOL_TEXT, 255);
+            if (ui_slider(u, 652, ix, hy + lh_xs + 4, iw, &app->cfg.gaze_sensitivity, 0.2f, 2.2f)) studio_mark_dirty(app, false);
         }
         cy += hab_h + 14;
 
         /* Periodic Autonomous Animations (supported by all companions) */
         ui_text(u, UI_FONT_XS, x, cy, "PERIODIC AUTO-ANIMATIONS", UCOL_TEXT_DIM, 255);
-        cy += 18;
-        ui_round_rect(u, x, cy, w, 120, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        cy += lh_xs + 6;
+        int pseg = lg ? 34 : 28;
+        int per_h = 12 + (lh_xs + 6 + pseg + 10) * 2 + 4;
+        ui_round_rect(u, x, cy, w, per_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+        int py_p = cy + 12;
         const char *rlbl[4] = { "Off", "10s", "25s", "60s" };
         const int rvals[4]  = { 0, 10, 25, 60 };
         int ri = 0; for (int i = 0; i < 4; i++) if (app->cfg.ripple_sec == rvals[i]) ri = i;
-        ui_text(u, UI_FONT_XS, ix, cy + 12, "Auto Ripple Pulse", UCOL_TEXT_SUB, 255);
-        if (ui_segmented(u, 680, ix, cy + 28, iw, 28, rlbl, 4, &ri)) { app->cfg.ripple_sec = rvals[ri]; studio_mark_dirty(app, true); }
+        ui_text_ellip(u, UI_FONT_XS, ix, py_p, iw, "Auto Ripple Pulse", UCOL_TEXT_SUB, 255);
+        py_p += lh_xs + 6;
+        if (ui_segmented(u, 680, ix, py_p, iw, pseg, rlbl, 4, &ri)) { app->cfg.ripple_sec = rvals[ri]; studio_mark_dirty(app, true); }
+        py_p += pseg + 10;
 
         const char *blbl[4] = { "Off", "15s", "30s", "60s" };
         const int bvals[4]  = { 0, 15, 30, 60 };
         int bi = 0; for (int i = 0; i < 4; i++) if (app->cfg.beam_sec == bvals[i]) bi = i;
-        ui_text(u, UI_FONT_XS, ix, cy + 64, "Auto Light Sweep", UCOL_TEXT_SUB, 255);
-        if (ui_segmented(u, 685, ix, cy + 80, iw, 28, blbl, 4, &bi)) { app->cfg.beam_sec = bvals[bi]; studio_mark_dirty(app, true); }
-        cy += 134;
+        ui_text_ellip(u, UI_FONT_XS, ix, py_p, iw, "Auto Light Sweep", UCOL_TEXT_SUB, 255);
+        py_p += lh_xs + 6;
+        if (ui_segmented(u, 685, ix, py_p, iw, pseg, blbl, 4, &bi)) { app->cfg.beam_sec = bvals[bi]; studio_mark_dirty(app, true); }
+        cy += per_h + 14;
 
         /* Character-Filtered Instant Animation Triggers */
         ui_text(u, UI_FONT_XS, x, cy, "TRIGGER ANIMATION NOW", UCOL_TEXT_DIM, 255);
-        cy += 18;
+        cy += lh_xs + 6;
         typedef struct { const char *lbl; const char *cmd; int uid; } TrigItem;
         TrigItem trigs[6];
         int tcnt = 0;
@@ -1422,7 +1475,7 @@ static int studio_draw_tab_music(UiCtx *u, StudioApp *app, int x, int y, int w, 
         if (caps.can_blink) trigs[tcnt++] = (TrigItem){ "Blink", "blink", 5 };
 
         int tcols = (tcnt <= 4) ? 2 : 3;
-        int tbtn_h = (u->ui_size == 2) ? 38 : 34;
+        int tbtn_h = lg ? 38 : ((u->ui_size == 2) ? 38 : 34);
         int tbw = (w - (tcols - 1) * 6) / tcols;
         for (int k = 0; k < tcnt; k++) {
             int gx = x + (k % tcols) * (tbw + 6);
@@ -1444,15 +1497,16 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
     if (!app->scene_thumbs_ready) studio_bake_scene_thumbs(app);
 
     int cy = y;
+    int lg = u->font_large ? 1 : 0;
     ui_text(u, UI_FONT_LG, x, cy, "Backdrop", UCOL_TEXT, 255);
-    cy += 26;
-    ui_text(u, UI_FONT_XS, x, cy, "Ambient scenes, custom wallpaper photos & screen bounds.", UCOL_TEXT_SUB, 255);
-    cy += 24;
+    cy += ui_get_font(u, UI_FONT_LG)->line_h + 4;
+    ui_text_ellip(u, UI_FONT_XS, x, cy, w, "Ambient scenes, custom wallpaper photos & screen bounds.", UCOL_TEXT_SUB, 255);
+    cy += ui_get_font(u, UI_FONT_XS)->line_h + 12;
 
     ui_text(u, UI_FONT_XS, x, cy, "AMBIENT SCENES", UCOL_TEXT_DIM, 255);
-    cy += 18;
+    cy += ui_get_font(u, UI_FONT_XS)->line_h + 6;
     const char *snames[6] = { "Solid", "Spotlight", "Aurora", "Grid", "Starfield", "Ember" };
-    int gap = 8, cw = (w - gap * 2) / 3, ch = 76;
+    int gap = 8, cw = (w - gap * 2) / 3, ch = lg ? 82 : 76;
     for (int i = 0; i < 6; i++) {
         int bx = x + (i % 3) * (cw + gap), by = cy + (i / 3) * (ch + gap);
         bool act = (!app->cfg.bg_image_enabled && app->cfg.bg_preset == i);
@@ -1466,7 +1520,7 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
                       act ? ui_col_accent_bg(u) : (hov ? UCOL_BG_SURF_HI : UCOL_BG_SURF), 255,
                       act ? ui_col_accent(u) : (hov ? ui_col_line_strong(u) : ui_col_line(u)), 255);
         ui_blit_rounded(u, bx + 5, by + 5, cw - 10, 44, 6.0f, app->scene_thumbs[i], 96, 52);
-        ui_text_center(u, act ? UI_FONT_SB : UI_FONT_XS, bx, by + 51, cw, 20, snames[i], act ? ui_col_accent(u) : UCOL_TEXT_SUB, 255);
+        ui_text_center(u, act ? UI_FONT_SB : UI_FONT_XS, bx, by + 51, cw, ch - 53, snames[i], act ? ui_col_accent(u) : UCOL_TEXT_SUB, 255);
     }
     cy += ch * 2 + gap + 14;
 
@@ -1507,9 +1561,14 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
     cy += tint_h + 16;
 
     /* Living Full-Screen Ambient Particles */
+    /* Living Full-Screen Ambient Particles (with Density & Speed sliders!) */
+    int lg_b = u->font_large ? 1 : 0;
+    int pbtn_h = lg_b ? 36 : 32;
     ui_text(u, UI_FONT_XS, x, cy, "LIVING AMBIENT PARTICLES", UCOL_TEXT_DIM, 255);
-    cy += 18;
-    int pcard_h = (app->cfg.ambient_particles != 6) ? 168 : 106;
+    cy += lg_b ? 22 : 18;
+    int pcard_h = (app->cfg.ambient_particles != 6)
+                ? (12 + (pbtn_h + 6) * 2 + 6 + (lg_b ? 54 : 48) * 2 + (lg_b ? 28 : 24))
+                : (12 + (pbtn_h + 6) * 2 + 10);
     ui_round_rect(u, x, cy, w, pcard_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
     int pix = x + 12, piw = w - 24, piy = cy + 12;
     const char *pnames_r1[4] = { "Auto", "Fireflies", "Stardust", "Matrix" };
@@ -1517,96 +1576,113 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
     int pbw1 = (piw - 18) / 4;
     for (int i = 0; i < 4; i++) {
         bool act = (app->cfg.ambient_particles == i);
-        if (ui_btn(u, 760 + i, pix + i * (pbw1 + 6), piy, pbw1, 32, pnames_r1[i],
+        if (ui_btn(u, 760 + i, pix + i * (pbw1 + 6), piy, pbw1, pbtn_h, pnames_r1[i],
                    UI_BTN_ACCENT_OUTLINE, act)) {
             app->cfg.ambient_particles = i;
             studio_mark_dirty(app, true);
         }
     }
-    piy += 38;
+    piy += pbtn_h + 6;
     int pbw2 = (piw - 12) / 3;
     for (int i = 0; i < 3; i++) {
         int m = 4 + i;
         bool act = (app->cfg.ambient_particles == m);
-        if (ui_btn(u, 764 + i, pix + i * (pbw2 + 6), piy, pbw2, 32, pnames_r2[i],
+        if (ui_btn(u, 764 + i, pix + i * (pbw2 + 6), piy, pbw2, pbtn_h, pnames_r2[i],
                    UI_BTN_ACCENT_OUTLINE, act)) {
             app->cfg.ambient_particles = m;
             studio_mark_dirty(app, true);
         }
     }
-    piy += 40;
+    piy += pbtn_h + 12;
     if (app->cfg.ambient_particles != 6) {
         char pvb[24];
-        ui_text(u, UI_FONT_XS, pix, piy, "Particle Density", UCOL_TEXT_SUB, 255);
+        ui_text_ellip(u, UI_FONT_XS, pix, piy, piw - 64, "Particle Density", UCOL_TEXT_SUB, 255);
         snprintf(pvb, sizeof(pvb), "%d%%", (int)lrintf(app->cfg.particle_density * 100.0f));
-        ui_text(u, UI_FONT_MONO, pix + piw - 42, piy, pvb, UCOL_TEXT, 255);
-        if (ui_slider(u, 770, pix, piy + 18, piw, &app->cfg.particle_density, 0.2f, 1.5f)) {
+        ui_text(u, UI_FONT_MONO, pix + piw - ui_text_w_ctx(u, UI_FONT_MONO, pvb), piy, pvb, UCOL_TEXT, 255);
+        if (ui_slider(u, 770, pix, piy + (lg_b ? 22 : 18), piw, &app->cfg.particle_density, 0.2f, 1.5f)) {
             studio_mark_dirty(app, false);
         }
+        piy += lg_b ? 52 : 46;
+
+        ui_text_ellip(u, UI_FONT_XS, pix, piy, piw - 64, "Particle Speed", UCOL_TEXT_SUB, 255);
+        snprintf(pvb, sizeof(pvb), "%.2fx", (double)app->cfg.particle_speed);
+        ui_text(u, UI_FONT_MONO, pix + piw - ui_text_w_ctx(u, UI_FONT_MONO, pvb), piy, pvb, UCOL_TEXT, 255);
+        if (ui_slider(u, 771, pix, piy + (lg_b ? 22 : 18), piw, &app->cfg.particle_speed, 0.15f, 2.50f)) {
+            studio_mark_dirty(app, false);
+        }
+        piy += lg_b ? 48 : 44;
+
         const char *auto_hint = (app->cfg.ambient_particles == 0)
-            ? "Auto: Fireflies (Creatures) \xc2\xb7 Matrix (Mecha) \xc2\xb7 Stardust (Cosmic)"
+            ? "Auto: Fireflies \xc2\xb7 Matrix \xc2\xb7 Stardust (follows mouse)"
             : "Steered live by mouse direction & music beats";
-        ui_text_ellip(u, UI_FONT_XS, pix, piy + 42, piw, auto_hint, UCOL_TEXT_DIM, 255);
+        ui_text_ellip(u, UI_FONT_XS, pix, piy, piw, auto_hint, UCOL_TEXT_DIM, 255);
     }
     cy += pcard_h + 16;
 
     ui_text(u, UI_FONT_XS, x, cy, "CUSTOM WALLPAPER PHOTO", UCOL_TEXT_DIM, 255);
-    cy += 18;
-    bool phov = ui_in_rect(u, x, cy, w, 92);
+    cy += lg_b ? 22 : 18;
+    int pdrop_h = lg_b ? 104 : 92;
+    bool phov = ui_in_rect(u, x, cy, w, pdrop_h);
     if (phov) { u->cursor = UI_CURSOR_HAND; if (u->pressed) u->active_id = 720; }
     if (u->active_id == 720 && u->released && phov) {
         studio_request_image_pick(app, 1);
     }
-    ui_round_rect(u, x, cy, w, 92, 12.0f, phov ? UCOL_BG_SURF_HI : UCOL_BG_SURF, 255,
+    ui_round_rect(u, x, cy, w, pdrop_h, 12.0f, phov ? UCOL_BG_SURF_HI : UCOL_BG_SURF, 255,
                   app->cfg.bg_image_enabled ? ui_col_accent_line(u) : (phov ? ui_col_line_strong(u) : ui_col_line(u)), 255);
     ui_circle(u, (float)(x + w / 2), (float)(cy + 28), 15.0f, UCOL_BG_SURF_ACT, 255, ui_col_line_strong(u), 255, 1.0f);
     ui_draw_icon(u, UI_ICON_UPLOAD, (float)(x + w / 2), (float)(cy + 28), 14.0f,
                  app->cfg.bg_image_enabled ? ui_col_accent(u) : UCOL_TEXT, 255);
-    ui_text_center(u, UI_FONT_SB, x, cy + 48, w, 18,
+    ui_text_center(u, UI_FONT_SB, x + 8, cy + 48, w - 16, lg_b ? 24 : 20,
                    app->cfg.bg_image_enabled ? "Photo active \xc2\xb7 Click to replace" : "Click to choose or drop a photo",
                    UCOL_TEXT, 255);
-    ui_text_center(u, UI_FONT_XS, x, cy + 68, w, 16, "PNG, JPG, BMP \xc2\xb7 Auto-palette & Bokeh Blur", UCOL_TEXT_DIM, 255);
-    cy += 104;
+    ui_text_center(u, UI_FONT_XS, x + 8, cy + (lg_b ? 74 : 68), w - 16, lg_b ? 22 : 18, "PNG, JPG, BMP \xc2\xb7 Auto-palette & Bokeh Blur", UCOL_TEXT_DIM, 255);
+    cy += pdrop_h + 12;
 
-    ui_round_rect(u, x, cy, w, 198, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+    int seg_bh = lg_b ? 34 : 28;
+    int pset_h = lg_b ? 236 : 202;
+    ui_round_rect(u, x, cy, w, pset_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
     int ix = x + 14, iw = w - 28, iy = cy + 14;
 
-    ui_text(u, UI_FONT_SB, ix, iy + 2, "Match Colors to Photo", UCOL_TEXT, 255);
-    if (ui_toggle(u, 730, x + w - 52, iy, &app->adapt_photo_colors)) {
+    ui_text_ellip(u, UI_FONT_SB, ix, iy + 2, iw - 56, "Match Colors to Photo", UCOL_TEXT, 255);
+    if (ui_toggle(u, 730, x + w - 58, iy, &app->adapt_photo_colors)) {
         if (!app->adapt_photo_colors && app->cfg.custom_palette) {
             app->cfg.custom_palette = false; studio_mark_dirty(app, true);
         }
     }
-    iy += 36;
+    iy += lg_b ? 42 : 36;
 
-    ui_text(u, UI_FONT_XS, ix, iy + 6, "Fit", UCOL_TEXT_SUB, 255);
+    int lbl_col = lg_b ? 72 : 58;
+    ui_text(u, UI_FONT_XS, ix, iy + (seg_bh - ui_get_font(u, UI_FONT_XS)->line_h) / 2, "Fit", UCOL_TEXT_SUB, 255);
     const char *fits[3] = { "Fill", "Fit", "Center" };
-    if (ui_segmented(u, 735, ix + 56, iy, iw - 56, 28, fits, 3, &app->cfg.bg_image_fit)) studio_mark_dirty(app, true);
-    iy += 38;
+    if (ui_segmented(u, 735, ix + lbl_col, iy, iw - lbl_col, seg_bh, fits, 3, &app->cfg.bg_image_fit)) studio_mark_dirty(app, true);
+    iy += seg_bh + 12;
 
-    ui_text(u, UI_FONT_XS, ix, iy + 6, "Blend", UCOL_TEXT_SUB, 255);
+    ui_text(u, UI_FONT_XS, ix, iy + (seg_bh - ui_get_font(u, UI_FONT_XS)->line_h) / 2, "Blend", UCOL_TEXT_SUB, 255);
     const char *blends[2] = { "Float", "Hologram" };
     int bmode = app->cfg.bg_image_screen ? 1 : 0;
-    if (ui_segmented(u, 740, ix + 56, iy, iw - 56, 28, blends, 2, &bmode)) {
+    if (ui_segmented(u, 740, ix + lbl_col, iy, iw - lbl_col, seg_bh, blends, 2, &bmode)) {
         app->cfg.bg_image_screen = (bmode == 1); studio_mark_dirty(app, true);
     }
-    iy += 38;
+    iy += seg_bh + 14;
 
     char vb[24];
-    ui_text(u, UI_FONT_XS, ix, iy, "Bokeh Blur", UCOL_TEXT_SUB, 255);
+    int s_lbl_w = lg_b ? 98 : 84;
+    ui_text_ellip(u, UI_FONT_XS, ix, iy, s_lbl_w - 6, "Bokeh Blur", UCOL_TEXT_SUB, 255);
     snprintf(vb, sizeof(vb), "%d px", app->cfg.bg_image_blur);
-    ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
+    int vbw = ui_text_w_ctx(u, UI_FONT_MONO, vb);
+    ui_text(u, UI_FONT_MONO, ix + iw - vbw, iy, vb, UCOL_TEXT, 255);
     float blurf = (float)app->cfg.bg_image_blur;
-    if (ui_slider(u, 745, ix + 84, iy - 3, iw - 128, &blurf, 0.0f, 12.0f)) {
+    if (ui_slider(u, 745, ix + s_lbl_w, iy - 2, iw - s_lbl_w - vbw - 12, &blurf, 0.0f, 12.0f)) {
         app->cfg.bg_image_blur = (int)lrintf(blurf); studio_mark_dirty(app, false);
     }
-    iy += 32;
+    iy += lg_b ? 38 : 32;
 
-    ui_text(u, UI_FONT_XS, ix, iy, "Darken", UCOL_TEXT_SUB, 255);
+    ui_text_ellip(u, UI_FONT_XS, ix, iy, s_lbl_w - 6, "Darken", UCOL_TEXT_SUB, 255);
     snprintf(vb, sizeof(vb), "%d%%", (int)lrintf(app->cfg.bg_image_dim * 100.0f));
-    ui_text(u, UI_FONT_MONO, ix + iw - 38, iy, vb, UCOL_TEXT, 255);
-    if (ui_slider(u, 746, ix + 84, iy - 3, iw - 128, &app->cfg.bg_image_dim, 0.0f, 0.85f)) studio_mark_dirty(app, false);
-    cy += 210;
+    vbw = ui_text_w_ctx(u, UI_FONT_MONO, vb);
+    ui_text(u, UI_FONT_MONO, ix + iw - vbw, iy, vb, UCOL_TEXT, 255);
+    if (ui_slider(u, 746, ix + s_lbl_w, iy - 2, iw - s_lbl_w - vbw - 12, &app->cfg.bg_image_dim, 0.0f, 0.85f)) studio_mark_dirty(app, false);
+    cy += pset_h + 12;
 
     if (app->cfg.bg_image_enabled) {
         if (ui_btn(u, 750, x, cy, w, 32, "Remove Custom Photo", UI_BTN_DANGER, false)) {
@@ -1634,30 +1710,43 @@ static int studio_draw_tab_backdrop(UiCtx *u, StudioApp *app, int x, int y, int 
 
 static int studio_draw_tab_settings(UiCtx *u, StudioApp *app, int x, int y, int w) {
     int cy = y;
+    int lg = u->font_large ? 1 : 0;
+    int seg_h = lg ? 40 : 36;
+    int btn_h = lg ? 38 : 34;
+    int lh_sm = ui_get_font(u, UI_FONT_SM)->line_h;
+    int lh_xs = ui_get_font(u, UI_FONT_XS)->line_h;
+    int lh_sb = ui_get_font(u, UI_FONT_SB)->line_h;
+    int lh_mn = ui_get_font(u, UI_FONT_MONO)->line_h;
+
     ui_text(u, UI_FONT_LG, x, cy, "Settings", UCOL_TEXT, 255);
-    cy += 32;
-    ui_text(u, UI_FONT_SM, x, cy, "Engine, UI fonts, desktop input, updates & data.", UCOL_TEXT_SUB, 255);
-    cy += 28;
+    cy += ui_get_font(u, UI_FONT_LG)->line_h + 6;
+    ui_text_ellip(u, UI_FONT_SM, x, cy, w, "Engine, UI fonts, desktop input, updates & data.", UCOL_TEXT_SUB, 255);
+    cy += lh_sm + 14;
 
     int ix = x + 14, iw = w - 28;
     int bw = (iw - 8) / 2;
 
-    /* 1. Wallpaper Engine Status & Lifecycle */
-    ui_round_rect(u, x, cy, w, 134, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
-    ui_circle(u, (float)(ix + 5), (float)(cy + 22), 4.2f, app->wp_running ? UCOL_LIVE : UCOL_TEXT_DIM, 255, 0, 0, 0);
-    ui_text(u, UI_FONT_SB, ix + 16, cy + 14, app->wp_running ? "Wallpaper Engine Running" : "Wallpaper Engine Stopped", UCOL_TEXT, 255);
+    /* 1. Wallpaper Engine Status & Lifecycle (flow-measured for Normal & Large text!) */
+    int c1_h = 14 + lh_sb + 6 + lh_xs + 6 + lh_mn + 14 + btn_h + 14;
+    ui_round_rect(u, x, cy, w, c1_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+    int iy = cy + 14;
+    ui_circle(u, (float)(ix + 5), (float)(iy + lh_sb / 2), 4.2f, app->wp_running ? UCOL_LIVE : UCOL_TEXT_DIM, 255, 0, 0, 0);
+    ui_text_ellip(u, UI_FONT_SB, ix + 16, iy, iw - 18, app->wp_running ? "Wallpaper Engine Running" : "Wallpaper Engine Stopped", UCOL_TEXT, 255);
+    iy += lh_sb + 6;
 
 #ifdef _WIN32
     const char *backend = "Direct3D 11 + DirectComposition (Win11)";
 #else
     const char *backend = "Native X11 MIT-SHM Desktop Engine";
 #endif
-    ui_text(u, UI_FONT_XS, ix, cy + 36, backend, UCOL_TEXT_SUB, 255);
+    ui_text_ellip(u, UI_FONT_XS, ix, iy, iw, backend, UCOL_TEXT_SUB, 255);
+    iy += lh_xs + 6;
     char meta[96];
     snprintf(meta, sizeof(meta), "Display: %d \xc3\x97 %d  \xc2\xb7  PID: %ld", app->screen_w, app->screen_h, app->wp_pid);
-    ui_text(u, UI_FONT_MONO, ix, cy + 56, meta, UCOL_TEXT_DIM, 255);
+    ui_text_ellip(u, UI_FONT_MONO, ix, iy, iw, meta, UCOL_TEXT_DIM, 255);
+    iy += lh_mn + 14;
 
-    if (ui_btn(u, 900, ix, cy + 84, bw, 34, app->wp_running ? "Turn Off" : "Turn On",
+    if (ui_btn(u, 900, ix, iy, bw, btn_h, app->wp_running ? "Turn Off" : "Turn On",
                app->wp_running ? UI_BTN_DANGER : UI_BTN_PRIMARY, false)) {
         if (app->wp_running) {
             studio_stop_wallpaper();
@@ -1671,49 +1760,50 @@ static int studio_draw_tab_settings(UiCtx *u, StudioApp *app, int x, int y, int 
             studio_toast(app, app->wp_running ? "Wallpaper started" : "Start failed", 1800.0);
         }
     }
-    if (ui_btn(u, 901, ix + bw + 8, cy + 84, bw, 34, "Restart Engine", UI_BTN_SECONDARY, false)) {
+    if (ui_btn(u, 901, ix + bw + 8, iy, bw, btn_h, "Restart Engine", UI_BTN_SECONDARY, false)) {
         studio_save_config(&app->cfg);
         app->wp_pid = studio_spawn_wallpaper();
         app->wp_running = (app->wp_pid > 0);
         app->user_disabled_wp = false;
         studio_toast(app, "Wallpaper engine restarted", 1800.0);
     }
-    cy += 148;
+    cy += c1_h + 16;
 
     /* 2. Interface, Built-in Fonts & Accessibility */
     ui_text(u, UI_FONT_SB, x, cy, "INTERFACE & FONTS", UCOL_TEXT_SUB, 255);
-    cy += 22;
-    ui_round_rect(u, x, cy, w, 294, 12.0f, UCOL_BG_SURF, 255, ui_col_line_strong(u), 255);
+    cy += lh_sb + 8;
+    int c2_h = 14 + (lh_sm + 6 + seg_h + 12) * 3 + 38 + 14 + 34 + 10;
+    ui_round_rect(u, x, cy, w, c2_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line_strong(u), 255);
 
     int uy = cy + 14;
-    ui_text(u, UI_FONT_SM, ix, uy, "Built-in UI Font", UCOL_TEXT, 255);
-    uy += 22;
+    ui_text_ellip(u, UI_FONT_SM, ix, uy, iw, "Built-in UI Font", UCOL_TEXT, 255);
+    uy += lh_sm + 6;
     const char *ufonts[3] = { "Sans", "Mono", "Serif" };
-    if (ui_segmented(u, 960, ix, uy, iw, 36, ufonts, 3, &app->cfg.ui_font)) {
+    if (ui_segmented(u, 960, ix, uy, iw, seg_h, ufonts, 3, &app->cfg.ui_font)) {
         studio_mark_dirty(app, true);
     }
-    uy += 46;
+    uy += seg_h + 12;
 
-    ui_text(u, UI_FONT_SM, ix, uy, "Text Size", UCOL_TEXT, 255);
-    uy += 22;
+    ui_text_ellip(u, UI_FONT_SM, ix, uy, iw, "Text Size", UCOL_TEXT, 255);
+    uy += lh_sm + 6;
     const char *utsz[2] = { "Normal", "Large" };
-    if (ui_segmented(u, 965, ix, uy, iw, 36, utsz, 2, &app->cfg.ui_text_size)) {
+    if (ui_segmented(u, 965, ix, uy, iw, seg_h, utsz, 2, &app->cfg.ui_text_size)) {
         studio_mark_dirty(app, true);
     }
-    uy += 46;
+    uy += seg_h + 12;
 
-    ui_text(u, UI_FONT_SM, ix, uy, "Buttons, Bars & Panel Size", UCOL_TEXT, 255);
-    uy += 22;
+    ui_text_ellip(u, UI_FONT_SM, ix, uy, iw, "Buttons, Bars & Panel Size", UCOL_TEXT, 255);
+    uy += lh_sm + 6;
     const char *uscale[3] = { "Compact", "Normal", "Large" };
-    if (ui_segmented(u, 970, ix, uy, iw, 36, uscale, 3, &app->cfg.ui_scale)) {
+    if (ui_segmented(u, 970, ix, uy, iw, seg_h, uscale, 3, &app->cfg.ui_scale)) {
         studio_mark_dirty(app, true);
     }
-    uy += 48;
+    uy += seg_h + 14;
 
-    ui_text(u, UI_FONT_SM, ix, uy + 4, "UI Accent", UCOL_TEXT, 255);
+    ui_text_ellip(u, UI_FONT_SM, ix, uy + (26 - lh_sm) / 2, iw - 178, "UI Accent", UCOL_TEXT, 255);
     for (int i = 0; i < 6; i++) {
-        float ax_c = (float)(ix + iw - 150 + i * 28);
-        float ay_c = (float)(uy + 12);
+        float ax_c = (float)(ix + iw - 152 + i * 28);
+        float ay_c = (float)(uy + 13);
         bool sel = (app->cfg.ui_accent == i);
         bool hov = hypotf((float)u->mx - ax_c, (float)u->my - ay_c) <= 12.5f;
         if (hov) {
@@ -1725,125 +1815,150 @@ static int studio_draw_tab_settings(UiCtx *u, StudioApp *app, int x, int y, int 
     uy += 36;
 
     ui_fill_rect(u, ix, uy, iw, 1, UCOL_LINE_SOFT, 255);
-    uy += 12;
-    ui_text(u, UI_FONT_SM, ix, uy + 3, "High Contrast Borders", UCOL_TEXT, 255);
+    uy += 13;
+    ui_text_ellip(u, UI_FONT_SM, ix, uy + (24 - lh_sm) / 2, iw - 56, "High Contrast Borders", UCOL_TEXT, 255);
     if (ui_toggle(u, 978, x + w - 58, uy, &app->cfg.ui_high_contrast)) studio_mark_dirty(app, true);
-    cy += 310;
+    cy += c2_h + 16;
 
     /* 3. Startup, Sync & Performance */
     ui_text(u, UI_FONT_SB, x, cy, "STARTUP & PERFORMANCE", UCOL_TEXT_SUB, 255);
-    cy += 22;
-    ui_round_rect(u, x, cy, w, 224, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+    cy += lh_sb + 8;
+    int row2_h = lh_sm + lh_xs + 22;
+    int fps_seg_h = lg ? 38 : 34;
+    int c3_h = 12 + row2_h * 3 + 10 + lh_xs + 8 + fps_seg_h + 14;
+    ui_round_rect(u, x, cy, w, c3_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+    iy = cy + 12;
 
-    ui_text(u, UI_FONT_SM, ix, cy + 12, "Launch on Login", UCOL_TEXT, 255);
-    ui_text(u, UI_FONT_XS, ix, cy + 31, "Start wallpaper automatically on boot", UCOL_TEXT_DIM, 255);
+    ui_text_ellip(u, UI_FONT_SM, ix, iy, iw - 56, "Launch on Login", UCOL_TEXT, 255);
+    ui_text_ellip(u, UI_FONT_XS, ix, iy + lh_sm + 2, iw - 56, "Start wallpaper automatically on boot", UCOL_TEXT_DIM, 255);
     bool as = app->autostart;
-    if (ui_toggle(u, 910, x + w - 58, cy + 16, &as)) {
+    if (ui_toggle(u, 910, x + w - 58, iy + (lh_sm + lh_xs - 20) / 2, &as)) {
         app->autostart = studio_set_autostart(as);
         studio_toast(app, app->autostart ? "Autostart enabled" : "Autostart disabled", 1800.0);
     }
+    iy += row2_h;
 
-    ui_fill_rect(u, ix, cy + 54, iw, 1, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_SM, ix, cy + 64, "Auto-Pause in Games", UCOL_TEXT, 255);
-    ui_text(u, UI_FONT_XS, ix, cy + 83, "0% CPU when fullscreen apps run", UCOL_TEXT_DIM, 255);
-    if (ui_toggle(u, 911, x + w - 58, cy + 68, &app->cfg.pause_when_fullscreen)) studio_mark_dirty(app, true);
+    ui_fill_rect(u, ix, iy - 6, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text_ellip(u, UI_FONT_SM, ix, iy, iw - 56, "Auto-Pause in Games", UCOL_TEXT, 255);
+    ui_text_ellip(u, UI_FONT_XS, ix, iy + lh_sm + 2, iw - 56, "0% CPU when fullscreen apps run", UCOL_TEXT_DIM, 255);
+    if (ui_toggle(u, 911, x + w - 58, iy + (lh_sm + lh_xs - 20) / 2, &app->cfg.pause_when_fullscreen)) studio_mark_dirty(app, true);
+    iy += row2_h;
 
-    ui_fill_rect(u, ix, cy + 106, iw, 1, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_SM, ix, cy + 116, "Auto-Apply Edits Live", UCOL_TEXT, 255);
-    ui_text(u, UI_FONT_XS, ix, cy + 135, "Sync changes instantly without clicking Apply", UCOL_TEXT_DIM, 255);
-    if (ui_toggle(u, 912, x + w - 58, cy + 120, &app->auto_apply)) {
+    ui_fill_rect(u, ix, iy - 6, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text_ellip(u, UI_FONT_SM, ix, iy, iw - 56, "Auto-Apply Edits Live", UCOL_TEXT, 255);
+    ui_text_ellip(u, UI_FONT_XS, ix, iy + lh_sm + 2, iw - 56, "Sync edits live without clicking Apply", UCOL_TEXT_DIM, 255);
+    if (ui_toggle(u, 912, x + w - 58, iy + (lh_sm + lh_xs - 20) / 2, &app->auto_apply)) {
         if (app->auto_apply && app->dirty_cfg) studio_commit_to_desktop(app);
     }
+    iy += row2_h;
 
-    ui_fill_rect(u, ix, cy + 158, iw, 1, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_XS, ix, cy + 166, "Target Wallpaper Frame Rate", UCOL_TEXT_SUB, 255);
+    ui_fill_rect(u, ix, iy - 6, iw, 1, UCOL_LINE_SOFT, 255);
+    iy += 4;
+    ui_text_ellip(u, UI_FONT_XS, ix, iy, iw, "Target Wallpaper Frame Rate", UCOL_TEXT_SUB, 255);
+    iy += lh_xs + 8;
     const char *fps_lbl[4] = { "20", "30", "45", "60 FPS" };
     const int fps_vals[4] = { 20, 30, 45, 60 };
     int fps_i = 3;
     if (app->cfg.fps <= 22) fps_i = 0;
     else if (app->cfg.fps <= 35) fps_i = 1;
     else if (app->cfg.fps <= 50) fps_i = 2;
-    if (ui_segmented(u, 915, ix, cy + 184, iw, 32, fps_lbl, 4, &fps_i)) {
+    if (ui_segmented(u, 915, ix, iy, iw, fps_seg_h, fps_lbl, 4, &fps_i)) {
         app->cfg.fps = fps_vals[fps_i];
         studio_mark_dirty(app, true);
     }
-    cy += 238;
+    cy += c3_h + 16;
 
-    /* 3. Desktop Input & Mouse Control */
+    /* 4. Desktop Input & Mouse Control */
     ui_text(u, UI_FONT_XS, x, cy, "DESKTOP INPUT & MOUSE", UCOL_TEXT_DIM, 255);
-    cy += 18;
-    ui_round_rect(u, x, cy, w, 224, 12.0f, UCOL_BG_SURF, 255, UCOL_LINE, 255);
+    cy += lh_xs + 6;
+    int trow_h = lg ? 44 : 38;
+    int click_seg_h = lg ? 34 : 28;
+    int c4_h = 12 + trow_h * 3 + 10 + (lh_xs + 6 + click_seg_h + 10) * 2 + 6;
+    ui_round_rect(u, x, cy, w, c4_h, 12.0f, UCOL_BG_SURF, 255, ui_col_line(u), 255);
+    iy = cy + 12;
 
-    ui_text(u, UI_FONT_SM, ix, cy + 14, "Global Mouse Tracking", UCOL_TEXT, 255);
-    if (ui_toggle(u, 940, x + w - 52, cy + 11, &app->cfg.track_mouse)) studio_mark_dirty(app, true);
+    ui_text_ellip(u, UI_FONT_SM, ix, iy + (24 - lh_sm) / 2, iw - 56, "Global Mouse Tracking", UCOL_TEXT, 255);
+    if (ui_toggle(u, 940, x + w - 58, iy, &app->cfg.track_mouse)) studio_mark_dirty(app, true);
+    iy += trow_h;
 
-    ui_fill_rect(u, ix, cy + 44, iw, 1, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_SM, ix, cy + 54, "Invert Horizontal (X)", UCOL_TEXT, 255);
-    if (ui_toggle(u, 941, x + w - 52, cy + 51, &app->cfg.invert_x)) studio_mark_dirty(app, true);
+    ui_fill_rect(u, ix, iy - 8, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text_ellip(u, UI_FONT_SM, ix, iy + (24 - lh_sm) / 2, iw - 56, "Invert Horizontal (X)", UCOL_TEXT, 255);
+    if (ui_toggle(u, 941, x + w - 58, iy, &app->cfg.invert_x)) studio_mark_dirty(app, true);
+    iy += trow_h;
 
-    ui_fill_rect(u, ix, cy + 84, iw, 1, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_SM, ix, cy + 94, "Invert Vertical (Y)", UCOL_TEXT, 255);
-    if (ui_toggle(u, 942, x + w - 52, cy + 91, &app->cfg.invert_y)) studio_mark_dirty(app, true);
+    ui_fill_rect(u, ix, iy - 8, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_text_ellip(u, UI_FONT_SM, ix, iy + (24 - lh_sm) / 2, iw - 56, "Invert Vertical (Y)", UCOL_TEXT, 255);
+    if (ui_toggle(u, 942, x + w - 58, iy, &app->cfg.invert_y)) studio_mark_dirty(app, true);
+    iy += trow_h;
 
-    ui_fill_rect(u, ix, cy + 124, iw, 1, UCOL_LINE_SOFT, 255);
+    ui_fill_rect(u, ix, iy - 8, iw, 1, UCOL_LINE_SOFT, 255);
+    iy += 2;
     const char *acts[5] = { "purr", "wink", "beat", "blink", "none" };
     const char *albl[5] = { "Purr", "Wink", "Beat", "Blink", "Off" };
     int lc = 0;
     for (int i = 0; i < 5; i++) if (strcmp(app->cfg.click_action, acts[i]) == 0) lc = i;
-    ui_text(u, UI_FONT_XS, ix, cy + 132, "Desktop Left-Click", UCOL_TEXT_SUB, 255);
-    if (ui_segmented(u, 945, ix, cy + 148, iw, 26, albl, 5, &lc)) {
+    ui_text_ellip(u, UI_FONT_XS, ix, iy, iw, "Desktop Left-Click", UCOL_TEXT_SUB, 255);
+    iy += lh_xs + 6;
+    if (ui_segmented(u, 945, ix, iy, iw, click_seg_h, albl, 5, &lc)) {
         snprintf(app->cfg.click_action, sizeof(app->cfg.click_action), "%s", acts[lc]);
         studio_mark_dirty(app, true);
     }
+    iy += click_seg_h + 10;
 
     int rc = 4;
     for (int i = 0; i < 5; i++) if (strcmp(app->cfg.right_click_action, acts[i]) == 0) rc = i;
-    ui_text(u, UI_FONT_XS, ix, cy + 178, "Desktop Right-Click", UCOL_TEXT_SUB, 255);
-    if (ui_segmented(u, 955, ix, cy + 194, iw, 24, albl, 5, &rc)) {
+    ui_text_ellip(u, UI_FONT_XS, ix, iy, iw, "Desktop Right-Click", UCOL_TEXT_SUB, 255);
+    iy += lh_xs + 6;
+    if (ui_segmented(u, 955, ix, iy, iw, click_seg_h, albl, 5, &rc)) {
         snprintf(app->cfg.right_click_action, sizeof(app->cfg.right_click_action), "%s", acts[rc]);
         studio_mark_dirty(app, true);
     }
-    cy += 238;
+    cy += c4_h + 16;
 
-    /* 4. Updates & Releases */
+    /* 5. Updates & Releases */
     ui_text(u, UI_FONT_XS, x, cy, "UPDATES & RELEASES", UCOL_TEXT_DIM, 255);
-    cy += 18;
+    cy += lh_xs + 6;
     bool has_upd = app->upd_res.ok && app->upd_res.update_available;
-    ui_round_rect(u, x, cy, w, 138, 12.0f, UCOL_BG_SURF, 255, has_upd ? UCOL_ACCENT_LINE : UCOL_LINE, 255);
+    int c5_h = 14 + lh_sb + 6 + lh_xs + 6 + lh_xs + 14 + btn_h + 14;
+    ui_round_rect(u, x, cy, w, c5_h, 12.0f, UCOL_BG_SURF, 255, has_upd ? ui_col_accent_line(u) : ui_col_line(u), 255);
+    iy = cy + 14;
 
     char cv[48];
-    snprintf(cv, sizeof(cv), "GazeDesk v%s", GAZEDESK_VERSION);
-    ui_text(u, UI_FONT_SB, ix, cy + 14, cv, UCOL_TEXT, 255);
+    snprintf(cv, sizeof(cv), "GlimDesk v%s", GLIMDESK_VERSION);
+    ui_text_ellip(u, UI_FONT_SB, ix, iy, iw, cv, UCOL_TEXT, 255);
+    iy += lh_sb + 6;
 
     const char *ust = "Up to date";
     uint32_t ust_col = UCOL_TEXT_SUB;
     char ubuf[96];
-    if (app->upd_installing == 1) { ust = "Downloading update..."; ust_col = UCOL_ACCENT; }
-    else if (app->upd_installing == 2) { ust = "Installing & restarting..."; ust_col = UCOL_ACCENT; }
+    if (app->upd_installing == 1) { ust = "Downloading update..."; ust_col = ui_col_accent(u); }
+    else if (app->upd_installing == 2) { ust = "Installing & restarting..."; ust_col = ui_col_accent(u); }
     else if (app->upd_installing == -1) { ust = app->upd_install_err[0] ? app->upd_install_err : "Update failed"; ust_col = UCOL_DANGER; }
     else if (app->upd_checking == 1) { ust = "Checking GitHub Releases..."; ust_col = UCOL_TEXT_SUB; }
-    else if (has_upd) { snprintf(ubuf, sizeof(ubuf), "v%s ready to install!", app->upd_res.latest_version); ust = ubuf; ust_col = UCOL_ACCENT; }
+    else if (has_upd) { snprintf(ubuf, sizeof(ubuf), "v%s ready to install!", app->upd_res.latest_version); ust = ubuf; ust_col = ui_col_accent(u); }
     else if (app->upd_checking == 2 && !app->upd_res.ok) { ust = app->upd_res.error[0] ? app->upd_res.error : "Offline / check failed"; ust_col = UCOL_TEXT_DIM; }
-    ui_text_ellip(u, UI_FONT_XS, ix, cy + 36, iw, ust, ust_col, 255);
-    ui_text_ellip(u, UI_FONT_XS, ix, cy + 56, iw, (has_upd && app->upd_res.notes[0]) ? app->upd_res.notes : "github.com/Tuxler2/GazeDesk", UCOL_TEXT_DIM, 255);
+    ui_text_ellip(u, UI_FONT_XS, ix, iy, iw, ust, ust_col, 255);
+    iy += lh_xs + 6;
+    ui_text_ellip(u, UI_FONT_XS, ix, iy, iw, (has_upd && app->upd_res.notes[0]) ? app->upd_res.notes : "github.com/Tuxler2/GlimDesk", UCOL_TEXT_DIM, 255);
+    iy += lh_xs + 14;
 
     if (has_upd) {
-        if (ui_btn(u, 920, ix, cy + 88, bw + 12, 34, "Update & Restart", UI_BTN_PRIMARY, false)) studio_begin_update_install(app);
-        if (ui_btn(u, 921, ix + bw + 20, cy + 88, bw - 12, 34, "Re-Check", UI_BTN_SECONDARY, false)) studio_start_update_check(app);
+        if (ui_btn(u, 920, ix, iy, bw + 12, btn_h, "Update & Restart", UI_BTN_PRIMARY, false)) studio_begin_update_install(app);
+        if (ui_btn(u, 921, ix + bw + 20, iy, bw - 12, btn_h, "Re-Check", UI_BTN_SECONDARY, false)) studio_start_update_check(app);
     } else {
-        if (ui_btn(u, 921, ix, cy + 88, iw, 34, app->upd_checking == 1 ? "Checking..." : "Check for Updates", UI_BTN_SECONDARY, false)) studio_start_update_check(app);
+        if (ui_btn(u, 921, ix, iy, iw, btn_h, app->upd_checking == 1 ? "Checking..." : "Check for Updates", UI_BTN_SECONDARY, false)) studio_start_update_check(app);
     }
-    cy += 152;
+    cy += c5_h + 16;
 
-    /* 5. Data, Backup, Logs & Shortcuts */
+    /* 6. Data, Backup, Logs & Shortcuts */
     ui_text(u, UI_FONT_XS, x, cy, "DATA, BACKUP & DIAGNOSTICS", UCOL_TEXT_DIM, 255);
-    cy += 18;
+    cy += lh_xs + 6;
     int bw2 = (w - 8) / 2;
-    if (ui_btn(u, 930, x, cy, bw2, 32, "Config Folder", UI_BTN_SECONDARY, false)) {
+    if (ui_btn(u, 930, x, cy, bw2, btn_h, "Config Folder", UI_BTN_SECONDARY, false)) {
         char dir[1024]; studio_get_config_dir(dir, sizeof(dir));
         studio_open_path_in_os(dir);
     }
-    if (ui_btn(u, 932, x + bw2 + 8, cy, bw2, 32, "Backup Config", UI_BTN_SECONDARY, false)) {
+    if (ui_btn(u, 932, x + bw2 + 8, cy, bw2, btn_h, "Backup Config", UI_BTN_SECONDARY, false)) {
         char dir[960], bp[1100], jbuf[4096];
         studio_get_config_dir(dir, sizeof(dir));
 #ifdef _WIN32
@@ -1854,24 +1969,25 @@ static int studio_draw_tab_settings(UiCtx *u, StudioApp *app, int x, int y, int 
         int jn = serialize_config_json(&app->cfg, jbuf, sizeof(jbuf));
         if (jn > 0 && ve_write_file_atomic(bp, jbuf, (size_t)jn)) studio_toast(app, "Saved config.backup.json", 2000.0);
     }
-    cy += 40;
-    if (ui_btn(u, 933, x, cy, bw2, 32, "Runtime / Logs", UI_BTN_SECONDARY, false)) {
+    cy += btn_h + 8;
+    if (ui_btn(u, 933, x, cy, bw2, btn_h, "Runtime / Logs", UI_BTN_SECONDARY, false)) {
         char rdir[1024]; studio_get_runtime_dir(rdir, sizeof(rdir));
         studio_open_path_in_os(rdir);
     }
-    if (ui_btn(u, 931, x + bw2 + 8, cy, bw2, 32, "Reset Defaults", UI_BTN_DANGER, false)) {
+    if (ui_btn(u, 931, x + bw2 + 8, cy, bw2, btn_h, "Reset Defaults", UI_BTN_DANGER, false)) {
         set_default_config(&app->cfg);
         app->scene_thumbs_ready = false;
         studio_invalidate_thumbs(app);
         studio_mark_dirty(app, true);
         studio_toast(app, "All settings reset to defaults", 2000.0);
     }
-    cy += 44;
+    cy += btn_h + 12;
 
-    ui_round_rect(u, x, cy, w, 60, 10.0f, UCOL_BG_CHROME, 255, UCOL_LINE_SOFT, 255);
-    ui_text(u, UI_FONT_XS, x + 12, cy + 10, "Shortcuts:  M = Move & Size   1-4 = Tabs   Esc = Close", UCOL_TEXT_SUB, 255);
-    ui_text(u, UI_FONT_XS, x + 12, cy + 32, "GazeDesk v" GAZEDESK_VERSION " \xc2\xb7 Native C11 \xc2\xb7 GPLv3 Open Source", UCOL_TEXT_DIM, 255);
-    cy += 74;
+    int foot_h = 12 + lh_xs + 8 + lh_xs + 12;
+    ui_round_rect(u, x, cy, w, foot_h, 10.0f, UCOL_BG_CHROME, 255, UCOL_LINE_SOFT, 255);
+    ui_text_ellip(u, UI_FONT_XS, x + 12, cy + 12, w - 24, "M = Move & Size  \xc2\xb7  1-4 = Tabs  \xc2\xb7  Esc = Close", UCOL_TEXT_SUB, 255);
+    ui_text_ellip(u, UI_FONT_XS, x + 12, cy + 12 + lh_xs + 8, w - 24, "GlimDesk v" GLIMDESK_VERSION " \xc2\xb7 Native C11 \xc2\xb7 GPLv3 Open Source", UCOL_TEXT_DIM, 255);
+    cy += foot_h + 14;
     return cy - y + 12;
 }
 
@@ -1917,7 +2033,9 @@ static void studio_render_frame(UiCtx *u, StudioApp *app, double t) {
     } else {
         int bar_h = 60;
         int panel_w = (u->ui_size == 0) ? 384 : ((u->ui_size == 2) ? 468 : 428);
-        if (u->w < 1180) panel_w = 372;
+        if (u->font_large) panel_w += 38;
+        if (u->w < 1180) panel_w = u->font_large ? 410 : 372;
+        if (panel_w > u->w - 520) panel_w = u->w - 520;
         int stage_w = u->w - panel_w;
         int body_h = u->h - bar_h;
 
@@ -1996,44 +2114,52 @@ static int run_studio_screenshot_qa(const char *out_prefix) {
     for (int i = 0; i < NUM_CAT_STYLES; i++) studio_bake_one_thumb(app, i);
     studio_bake_scene_thumbs(app);
 
-    const char *names[6] = { "particles_creatures", "particles_mecha", "particles_cosmic", "anim_feline", "anim_mecha_core", "backdrop_particles" };
+    const char *names[6] = { "settings_large_top", "settings_large_bot", "backdrop_large", "anim_large", "headroom_bunny_up", "showcase_cosmic" };
     for (int k = 0; k < 6; k++) {
         app->forge.open = false;
         app->move_mode = false;
         app->scroll_y[0] = 0.0f;
         app->scroll_y[1] = 0.0f;
         app->scroll_y[2] = 0.0f;
+        app->scroll_y[3] = 0.0f;
         app->cfg.bg_image_enabled = false;
         app->cfg.ambient_particles = 0;
-        app->cfg.particle_density = 1.0f;
+        app->cfg.particle_density = 0.95f;
+        app->cfg.particle_speed = 0.75f;
+        app->cfg.ui_text_size = (k < 4) ? 1 : 0; /* Test Large text across Settings/Backdrop/Behavior! */
+        app->cfg.idle_anim = 0;
         if (k == 0) {
-            app->tab = 0; app->char_filter = 1; app->cfg.cat_style = 0; app->cfg.variant = 10;
-            app->cfg.bg_preset = 1;
+            app->tab = 3; app->cfg.cat_style = 0; app->cfg.variant = 10;
+            app->cfg.bg_preset = 1; app->scroll_y[3] = 0.0f;
             apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
         } else if (k == 1) {
-            app->tab = 0; app->char_filter = 2; app->cfg.cat_style = 17; app->cfg.variant = 2;
-            app->cfg.bg_preset = 3;
+            app->tab = 3; app->cfg.cat_style = 0; app->cfg.variant = 10;
+            app->cfg.bg_preset = 1; app->scroll_y[3] = 740.0f;
             apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
         } else if (k == 2) {
-            app->tab = 0; app->char_filter = 3; app->cfg.cat_style = 32; app->cfg.variant = 5;
-            app->cfg.bg_preset = 2;
-            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
-        } else if (k == 3) {
-            app->tab = 1; app->behavior_sub = 1; app->cfg.cat_style = 0; app->cfg.variant = 10;
-            app->cfg.bg_preset = 1; app->scroll_y[1] = 170.0f;
-            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
-        } else if (k == 4) {
-            app->tab = 1; app->behavior_sub = 1; app->cfg.cat_style = 17; app->cfg.variant = 2;
-            app->cfg.bg_preset = 1; app->scroll_y[1] = 110.0f;
-            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
-        } else if (k == 5) {
             app->tab = 2; app->cfg.cat_style = 36; app->cfg.variant = 6;
             app->cfg.ambient_particles = 4; app->cfg.bg_preset = 5;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+        } else if (k == 3) {
+            app->tab = 1; app->behavior_sub = 1; app->cfg.cat_style = 17; app->cfg.variant = 2;
+            app->cfg.bg_preset = 1; app->scroll_y[1] = 90.0f;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+        } else if (k == 4) {
+            /* Extreme upward bounce test on Moon Bunny (tallest ears!) to verify zero ceiling clip */
+            app->tab = 0; app->char_filter = 1; app->cfg.cat_style = 9; app->cfg.variant = 7;
+            app->cfg.bg_preset = 1; app->cfg.idle_anim = 1;
+            apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
+            app->live_eng.bob_y = -0.055f;
+            app->live_eng.pitch = -0.22f;
+        } else if (k == 5) {
+            app->tab = 0; app->char_filter = 3; app->cfg.cat_style = 32; app->cfg.variant = 5;
+            app->cfg.bg_preset = 2;
             apply_config_to_engine(&app->live_eng, &app->cfg, 5000.0);
         }
         for (int f = 0; f < 6; f++) {
             ui_begin(&u, fb, w, h);
             u.now_ms = 5000.0 + f * 16.0;
+            if (k == 4) { app->live_eng.bob_y = -0.055f; app->live_eng.pitch = -0.22f; }
             studio_render_frame(&u, app, u.now_ms);
         }
         char path[1024];
@@ -2248,7 +2374,7 @@ static int run_studio_gui_native(void) {
     wc.hIcon = LoadIconW(hInst, MAKEINTRESOURCEW(1));
     wc.hIconSm = LoadIconW(hInst, MAKEINTRESOURCEW(1));
     wc.hCursor = LoadCursorA(NULL, IDC_ARROW);
-    wc.lpszClassName = L"GazeDeskNativeStudio";
+    wc.lpszClassName = L"GlimDeskNativeStudio";
     RegisterClassExW(&wc);
 
     int init_w = 1360, init_h = 820;
@@ -2262,7 +2388,7 @@ static int run_studio_gui_native(void) {
     int wy = (sh - win_h) / 2; if (wy < 10) wy = 10;
 
     host.hwnd = CreateWindowExW(
-        WS_EX_ACCEPTFILES, wc.lpszClassName, L"GazeDesk",
+        WS_EX_ACCEPTFILES, wc.lpszClassName, L"GlimDesk",
         WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
         wx, wy, win_w, win_h, NULL, NULL, hInst, NULL);
     if (!host.hwnd) { studio_free(app); free(app); return 1; }
@@ -2402,7 +2528,7 @@ static void x11_studio_present(LinuxStudioX11 *x) {
 
 static int run_studio_gui_native(void) {
     Display *dpy = XOpenDisplay(NULL);
-    if (!dpy) { fprintf(stderr, "GazeDesk: cannot open X11 display\n"); return 1; }
+    if (!dpy) { fprintf(stderr, "GlimDesk: cannot open X11 display\n"); return 1; }
     StudioApp *app = (StudioApp *)calloc(1, sizeof(StudioApp));
     if (!app) { XCloseDisplay(dpy); return 1; }
     studio_init(app);
@@ -2430,8 +2556,8 @@ static int run_studio_gui_native(void) {
                           DefaultDepth(dpy, x.screen), InputOutput, DefaultVisual(dpy, x.screen),
                           CWBackPixmap | CWBitGravity | CWEventMask, &swa);
 
-    XStoreName(dpy, x.win, "GazeDesk");
-    XClassHint ch = { (char *)"GazeDesk", (char *)"GazeDesk" };
+    XStoreName(dpy, x.win, "GlimDesk");
+    XClassHint ch = { (char *)"GlimDesk", (char *)"GlimDesk" };
     XSetClassHint(dpy, x.win, &ch);
 
     XSizeHints *shints = XAllocSizeHints();
@@ -2563,4 +2689,4 @@ static int run_studio_gui_native(void) {
 }
 #endif
 
-#endif /* GAZEDESK_STUDIO_H */
+#endif /* GLIMDESK_STUDIO_H */

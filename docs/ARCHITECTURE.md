@@ -1,13 +1,13 @@
-# GazeDesk Architecture & Technical Reference
+# GlimDesk Architecture & Technical Reference
 
-This document explains GazeDesk's internals for contributors, forkers, and developers extending the native C11 engine.
+This document explains GlimDesk's internals for contributors, forkers, and developers extending the native C11 engine.
 For binary and JSON file schemas (`config.json`, `.vgch`, `VEBG`), see [docs/FORMATS.md](FORMATS.md).
 
 ---
 
 ## 1. High-Level Architecture
 
-GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Windows, `GazeDesk-x86_64.AppImage` / `gazedesk-engine` on Linux) containing both the live desktop wallpaper daemon and the native Studio UI — with zero browser engine, zero HTML, and zero external runtime libraries.
+GlimDesk compiles into a **single standalone C11 binary** (`GlimDesk.exe` on Windows, `GlimDesk-x86_64.AppImage` / `glimdesk-engine` on Linux) containing both the live desktop wallpaper daemon and the native Studio UI — with zero browser engine, zero HTML, and zero external runtime libraries.
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────────┐
@@ -17,7 +17,7 @@ GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Win
 │  │  Wallpaper Daemon (--wallpaper)│   │  Native Studio GUI (default)    │  │
 │  │                                │   │                                 │  │
 │  │ • Procedural SDF/ASCII Engine  │   │ • Immediate-Mode 2D UI Toolkit  │  │
-│  │ • Precomputed Glyph Tile Atlas │◄──┤   (gazedesk_ui.h)               │  │
+│  │ • Precomputed Glyph Tile Atlas │◄──┤   (glimdesk_ui.h)               │  │
 │  │ • Win11 D3D11 + DirectComp     │IPC│ • 1:1 Live Stage Preview        │  │
 │  │ • Linux X11 MIT-SHM Desktop    │   │ • 3-Mode Character Forge        │  │
 │  │ • Fullscreen Auto-Pause        │   │ • Native File Picker + DnD      │  │
@@ -28,7 +28,7 @@ GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Win
 │                                     │                                      │
 │                     ┌───────────────▼───────────────┐                      │
 │                     │  System Audio DSP Thread      │                      │
-│                     │  (native/gazedesk_audio.h)    │                      │
+│                     │  (native/glimdesk_audio.h)    │                      │
 │                     │ • Win: WASAPI Loopback        │                      │
 │                     │ • Linux: pactl + parec/pw-rec │                      │
 │                     │ • 3-Band Crossover + BPM Lock │                      │
@@ -40,19 +40,19 @@ GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Win
 
 | File | Responsibility |
 | --- | --- |
-| `gazedesk_engine.c` | Core SDF & `.vgch` ASCII renderer, Felines (5), tile atlas, animation state machine (`idle_anim`, `vibe_style`, `personality`), backdrop compositor, Windows D3D11/DComp + Linux X11 wallpaper loops, CLI entry point. |
-| `gazedesk_collections.h` | Dedicated procedural SDF + ASCII renderers for **Creatures** (+10 beasts), **Mecha** (15 unique robots/machines), and **Cosmic** (15 celestial/arcane entities), sharing the Engine gaze, music DSP, and palette pipeline. |
-| `gazedesk_studio.h` | Native Studio application (`Gallery`, `Behavior`, `Backdrop`, `Settings`), 1:1 desktop-aspect interactive stage, Move & Size overlay, Win32 DIB / Linux X11 double-buffered window hosts, and `--qa-shots` headless verification harness. |
-| `gazedesk_ui.h` | Self-contained 32-bit ARGB software rasterizer: alpha-blended rounded panels, pills, toggles, sliders, anti-aliased bitmap font rendering, clip stack, and cursor states. |
-| `gazedesk_forge.h` | 3-mode Character Forge modal: procedural SDF **Build** (`Shape`/`Head`/`Face`/`Colors`), non-cat-assuming **From Image** converter with Living Motion FX, and mirror-symmetry **Paint** canvas with live ASCII preview. |
-| `gazedesk_filepicker.h` | Cross-platform image picker: native `GetOpenFileNameW` on Windows; built-in native C thumbnail directory browser on Linux. |
-| `gazedesk_platform.h` | Config/character directory management, atomic config writes, race-free daemon reload/stop signaling, OS autostart registration, and WinHTTP/`curl` GitHub Releases self-updater. |
-| `gazedesk_audio.h` | Lock-free background audio analyzer (WASAPI loopback on Windows, PulseAudio/PipeWire monitor on Linux) outputting Bass/Mid/Treble energy, beat impulse, locked BPM, mood, and Now Playing metadata. |
-| `generate_assets.py` | Build-time script generating `gazedesk_assets.h`, `gazedesk_font.h`, `gazedesk_embedded.h` (default config + window icon), and `assets/gazedesk.ico`. |
+| `glimdesk_engine.c` | Core SDF & `.vgch` ASCII renderer, Felines (5), tile atlas, animation state machine (`idle_anim`, `vibe_style`, `personality`), backdrop compositor, Windows D3D11/DComp + Linux X11 wallpaper loops, CLI entry point. |
+| `glimdesk_collections.h` | Dedicated procedural SDF + ASCII renderers for **Creatures** (+10 beasts), **Mecha** (15 unique robots/machines), and **Cosmic** (15 celestial/arcane entities), sharing the Engine gaze, music DSP, and palette pipeline. |
+| `glimdesk_studio.h` | Native Studio application (`Gallery`, `Behavior`, `Backdrop`, `Settings`), 1:1 desktop-aspect interactive stage, Move & Size overlay, Win32 DIB / Linux X11 double-buffered window hosts, and `--qa-shots` headless verification harness. |
+| `glimdesk_ui.h` | Self-contained 32-bit ARGB software rasterizer: alpha-blended rounded panels, pills, toggles, sliders, anti-aliased bitmap font rendering, clip stack, and cursor states. |
+| `glimdesk_forge.h` | 3-mode Character Forge modal: procedural SDF **Build** (`Shape`/`Head`/`Face`/`Colors`), non-cat-assuming **From Image** converter with Living Motion FX, and mirror-symmetry **Paint** canvas with live ASCII preview. |
+| `glimdesk_filepicker.h` | Cross-platform image picker: native `GetOpenFileNameW` on Windows; built-in native C thumbnail directory browser on Linux. |
+| `glimdesk_platform.h` | Config/character directory management, atomic config writes, race-free daemon reload/stop signaling, OS autostart registration, and WinHTTP/`curl` GitHub Releases self-updater. |
+| `glimdesk_audio.h` | Lock-free background audio analyzer (WASAPI loopback on Windows, PulseAudio/PipeWire monitor on Linux) outputting Bass/Mid/Treble energy, beat impulse, locked BPM, mood, and Now Playing metadata. |
+| `generate_assets.py` | Build-time script generating `glimdesk_assets.h`, `glimdesk_font.h`, `glimdesk_embedded.h` (default config + window icon), and `assets/glimdesk.ico`. |
 
 ---
 
-## 2. Rendering Pipeline (`native/gazedesk_engine.c`)
+## 2. Rendering Pipeline (`native/glimdesk_engine.c`)
 
 1. **Glyph Tile Atlas (`rebuild_tiles`)**:
    - Precomputes a packed RGB tile table indexed by `(region, glyph_idx, hue_idx, lum_idx)` whenever the palette or color adjustments change.
@@ -76,7 +76,7 @@ GazeDesk compiles into a **single standalone C11 binary** (`GazeDesk.exe` on Win
 
 Windows 11 24H2/25H2 restructured the desktop window tree so `SHELLDLL_DefView` and `WorkerW` are both direct children of `Progman` (which carries `WS_EX_NOREDIRECTIONBITMAP`). Legacy GDI `BitBlt` or `DXGI_SWAP_EFFECT_DISCARD` child windows fail to display behind desktop icons on 24H2+.
 
-GazeDesk uses **Direct3D 11 + DirectComposition (`IDCompositionDevice`)**:
+GlimDesk uses **Direct3D 11 + DirectComposition (`IDCompositionDevice`)**:
 1. Sends `0x052C` (`wParam=0xD, lParam=0x1`) to `Progman` via `SendMessageTimeoutW`.
 2. Creates a click-through child window with `WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`.
 3. Parents the window to the child `WorkerW` (or behind `SHELLDLL_DefView` under `Progman`) so desktop icons remain visible, interactive, and unaffected by focus changes.
@@ -97,12 +97,12 @@ Studio on Windows uses a native Win32 window with dark titlebar (`DWMWA_USE_IMME
 Whenever a setting, character, or backdrop changes in Studio:
 1. Studio atomically writes `config.json` (`.tmp` + rename).
 2. Studio signals the running daemon directly — no restart required:
-   - **Windows**: Per-PID named Win32 events (`Local\GazeDeskReload_<pid>` and `Local\GazeDeskStop_<pid>`) eliminate race conditions where a stale global stop event could kill a freshly spawned daemon.
+   - **Windows**: Per-PID named Win32 events (`Local\GlimDeskReload_<pid>` and `Local\GlimDeskStop_<pid>`) eliminate race conditions where a stale global stop event could kill a freshly spawned daemon.
    - **Linux**: Sends `SIGUSR1` to the daemon PID (from `daemon.json`), triggering immediate reload on the next frame; `SIGTERM` stops cleanly.
 
 ---
 
-## 5. System Audio Intelligence (`native/gazedesk_audio.h`)
+## 5. System Audio Intelligence (`native/glimdesk_audio.h`)
 
 - **Windows**: Dedicated thread using `IMMDeviceEnumerator` + `IAudioClient` (`AUDCLNT_STREAMFLAGS_LOOPBACK`) supporting IEEE float, 16-bit PCM, and 32-bit PCM. Monitors default device ID changes during silence for automatic headphone/speaker hot-switching. Reads active media titles from running player windows.
 - **Linux**: Resolves the active default sink monitor via `pactl get-default-sink` (`<sink>.monitor`) with fallback to scanning `RUNNING` monitor sources and `pw-record` on pure PipeWire systems. Reads track metadata via `playerctl` / `pactl list sink-inputs`.
@@ -118,7 +118,7 @@ Whenever a setting, character, or backdrop changes in Studio:
 If you are debugging Windows desktop hierarchy or D3D11/DirectComposition attachment on a new Windows build, compile and run `tools/win_diag.c`:
 
 ```bash
-zig cc -target x86_64-windows-gnu -O2 tools/win_diag.c -o dist/GazeDeskDiag.exe \
+zig cc -target x86_64-windows-gnu -O2 tools/win_diag.c -o dist/GlimDeskDiag.exe \
   -ld3d11 -ldxgi -luser32 -lgdi32 -ldwmapi
 ```
 

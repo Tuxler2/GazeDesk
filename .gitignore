@@ -6,9 +6,9 @@ __pycache__/
 # Build & release artifacts (published via GitHub Releases)
 build/
 dist/
-native/gazedesk-engine
-native/gazedesk-engine-asan
-native/gazedesk-engine.exe
+native/glimdesk-engine
+native/glimdesk-engine-asan
+native/glimdesk-engine.exe
 
 # Temp / OS files
 *.pdb

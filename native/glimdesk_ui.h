@@ -1,12 +1,12 @@
 /*
- * GazeDesk Native 2D UI & Widget Kit (Pure C11, Zero Dependencies)
+ * GlimDesk Native 2D UI & Widget Kit (Pure C11, Zero Dependencies)
  * Anti-aliased SDF rounded rectangles, circles, hairline borders, vector icons,
  * Inter + JetBrains Mono glyph rasterizer, clip stack, and immediate-mode widgets.
  * Renders directly to a 32-bit BGRA framebuffer (Win32 DIB / Linux X11 MIT-SHM).
  */
 
-#ifndef GAZEDESK_UI_H
-#define GAZEDESK_UI_H
+#ifndef GLIMDESK_UI_H
+#define GLIMDESK_UI_H
 
 #include <math.h>
 #include <stdbool.h>
@@ -14,7 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "gazedesk_font.h"
+#include "glimdesk_font.h"
 
 /* Design System Tokens (Nocturnal Obsidian + Phosphor-Lime) */
 #define UCOL_BG_WELL     0x05060Au
@@ -489,10 +489,6 @@ static int ui_text_w_ctx(const UiCtx *u, int font_id, const char *s) {
     return w;
 }
 
-static int ui_text_w(int font_id, const char *s) {
-    return ui_text_w_ctx(NULL, font_id, s);
-}
-
 static void ui_text(UiCtx *u, int font_id, int x, int y, const char *s, uint32_t rgb, uint8_t alpha) {
     if (!s || !s[0] || alpha == 0 || font_id < 0 || font_id >= UI_FONT_COUNT) return;
     const UiFont *f = ui_get_font(u, font_id);
@@ -528,16 +524,6 @@ static void ui_text(UiCtx *u, int font_id, int x, int y, const char *s, uint32_t
     }
 }
 
-/* Draw text centered inside rect (x,y,w,h) */
-static void ui_text_center(UiCtx *u, int font_id, int x, int y, int w, int h, const char *s, uint32_t rgb, uint8_t alpha) {
-    if (!s || !s[0]) return;
-    const UiFont *f = ui_get_font(u, font_id);
-    int tw = ui_text_w_ctx(u, font_id, s);
-    int tx = x + (w - tw) / 2;
-    int ty = y + (h - f->line_h) / 2;
-    ui_text(u, font_id, tx, ty, s, rgb, alpha);
-}
-
 /* Draw single-line text clipped cleanly with "..." if wider than max_w */
 static void ui_text_ellip(UiCtx *u, int font_id, int x, int y, int max_w, const char *s, uint32_t rgb, uint8_t alpha) {
     if (!s || !s[0] || max_w <= 8) return;
@@ -563,6 +549,21 @@ static void ui_text_ellip(UiCtx *u, int font_id, int x, int y, int max_w, const 
     }
     memcpy(buf + len, "...", 4);
     ui_text(u, font_id, x, y, buf, rgb, alpha);
+}
+
+/* Draw text centered inside rect (x,y,w,h), strictly contained & auto-ellipsized so Large text NEVER escapes its frame! */
+static void ui_text_center(UiCtx *u, int font_id, int x, int y, int w, int h, const char *s, uint32_t rgb, uint8_t alpha) {
+    if (!s || !s[0] || w <= 4 || h <= 2) return;
+    const UiFont *f = ui_get_font(u, font_id);
+    int tw = ui_text_w_ctx(u, font_id, s);
+    int ty = y + (h - f->line_h) / 2;
+    ui_clip_push(u, x + 2, y, w - 4, h);
+    if (tw <= w - 8) {
+        ui_text(u, font_id, x + (w - tw) / 2, ty, s, rgb, alpha);
+    } else {
+        ui_text_ellip(u, font_id, x + 4, ty, w - 8, s, rgb, alpha);
+    }
+    ui_clip_pop(u);
 }
 
 /* ==================== CRISP VECTOR ICONS (ZERO EMOJI) ==================== */
@@ -770,4 +771,4 @@ static bool ui_segmented(UiCtx *u, int base_id, int x, int y, int w, int h,
     return changed;
 }
 
-#endif /* GAZEDESK_UI_H */
+#endif /* GLIMDESK_UI_H */

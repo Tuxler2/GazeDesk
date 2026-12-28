@@ -1,31 +1,31 @@
 <div align="center">
 
-<img src="assets/gazedesk.png" alt="GazeDesk" width="96" />
+<img src="assets/glimdesk.png" alt="GlimDesk" width="96" />
 
-# GazeDesk
+# GlimDesk
 
 **A 100% native C11 music-reactive ASCII companion and live desktop wallpaper studio for Windows 11 and Linux.**
 
-[![Release](https://img.shields.io/github/v/release/Tuxler2/GazeDesk?style=flat-square&color=86efac&labelColor=11131a)](https://github.com/Tuxler2/GazeDesk/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Tuxler2/GazeDesk/total?style=flat-square&color=38bdf8&labelColor=11131a)](https://github.com/Tuxler2/GazeDesk/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/Tuxler2/GazeDesk/ci.yml?style=flat-square&label=build&labelColor=11131a)](https://github.com/Tuxler2/GazeDesk/actions)
+[![Release](https://img.shields.io/github/v/release/Tuxler2/GlimDesk?style=flat-square&color=86efac&labelColor=11131a)](https://github.com/Tuxler2/GlimDesk/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Tuxler2/GlimDesk/total?style=flat-square&color=38bdf8&labelColor=11131a)](https://github.com/Tuxler2/GlimDesk/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/Tuxler2/GlimDesk/ci.yml?style=flat-square&label=build&labelColor=11131a)](https://github.com/Tuxler2/GlimDesk/actions)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Linux-a855f7?style=flat-square&labelColor=11131a)](#download--install)
 [![Language](https://img.shields.io/badge/C11-zero%20dependencies-64748b?style=flat-square&labelColor=11131a)](docs/ARCHITECTURE.md)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-3b82f6?style=flat-square&labelColor=11131a)](LICENSE)
 
-[Download](https://github.com/Tuxler2/GazeDesk/releases/latest) · [Collections](#45-built-in-companions-3-collections) · [Features](#features) · [Build from Source](#building-from-source) · [Architecture](docs/ARCHITECTURE.md) · [File Formats](docs/FORMATS.md) · [Changelog](CHANGELOG.md)
+[Download](https://github.com/Tuxler2/GlimDesk/releases/latest) · [Collections](#45-built-in-companions-3-collections) · [Features](#features) · [Build from Source](#building-from-source) · [Architecture](docs/ARCHITECTURE.md) · [File Formats](docs/FORMATS.md) · [Changelog](CHANGELOG.md)
 
 <br />
 
-<img src="assets/preview-gallery.png" alt="GazeDesk Native C11 Studio" width="100%" />
+<img src="assets/preview-gallery.png" alt="GlimDesk Native C11 Studio" width="100%" />
 
 </div>
 
 ---
 
-## Why GazeDesk?
+## Why GlimDesk?
 
-Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat hundreds of megabytes of RAM. **GazeDesk compiles both the desktop wallpaper engine and the full Studio GUI into a single ~740 KB native C11 executable** — zero browser windows, zero external runtime dependencies.
+Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat hundreds of megabytes of RAM. **GlimDesk compiles both the desktop wallpaper engine and the full Studio GUI into a single ~740 KB native C11 executable** — zero browser windows, zero external runtime dependencies.
 
 - **45 Built-in Companions Across 3 Collections**: **15 Creatures** (Cats, Kitsune, Owl, Dragon, Wolf, Bunny, Bat, Panda, Moth, Tree Frog, Coral Axolotl), **15 Unique Mecha** (CRT Bot, DJ Synth, Nova AI Core, Gundam V-Fin, Cyber Fox, Cylon Stealth Drone, Byte Cube, Winged Valkyrie, Full-Visor Dome, Arcade Cabinet, Tri-Optic Stealth, Boombox Stereo, Spider Turret, Brass Deep-Sea Mech, Holo-Crystal Matrix), and **15 Cosmic Entities** (Astral Ghost, Oni Mask, Ringed Saturn, Crescent Moon, Solar Eclipse, Ophanim Seraph, Ember Flame, Storm Cloud, Crystal Spire, Void Black Hole, Masquerade Mask, Harvest Lantern, Arcane Wizard Hat, Crowned Slime, Spectral Skull) — plus unlimited custom characters.
 - **Customizable Built-in UI & Fonts**: Switch live between 3 embedded UI font families (*Sans*, *Mono*, *Serif*), *Normal* / *Large* text sizes, *Compact* / *Normal* / *Large* control & bar sizing, 6 UI accent colors, and *High Contrast Borders* right inside *Settings*.
@@ -42,7 +42,7 @@ Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat 
 ## 45 Built-in Companions (3 Collections)
 
 <div align="center">
-  <img src="assets/preview-collections.png" alt="GazeDesk 45 Built-in Companions — 15 Creatures, 15 Mecha, 15 Cosmic" width="90%" />
+  <img src="assets/preview-collections.png" alt="GlimDesk 45 Built-in Companions — 15 Creatures, 15 Mecha, 15 Cosmic" width="90%" />
   <br />
   <sub><b>Rows 1–3:</b> Creatures (15) &nbsp;·&nbsp; <b>Rows 4–6:</b> Mecha (15) &nbsp;·&nbsp; <b>Rows 7–9:</b> Cosmic (15) — every character adapts to all 11 color palettes and custom RGB themes.</sub>
 </div>
@@ -96,19 +96,19 @@ Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat 
 
 | Platform | Download | Run |
 | --- | --- | --- |
-| **Windows 10 / 11 (x64)** | [`GazeDesk.exe`](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk.exe) | Double-click `GazeDesk.exe` — Studio opens and syncs live to your desktop |
-| **Linux (x86_64)** | [`GazeDesk-x86_64.AppImage`](https://github.com/Tuxler2/GazeDesk/releases/latest/download/GazeDesk-x86_64.AppImage) | `chmod +x GazeDesk-x86_64.AppImage && ./GazeDesk-x86_64.AppImage` |
+| **Windows 10 / 11 (x64)** | [`GlimDesk.exe`](https://github.com/Tuxler2/GlimDesk/releases/latest/download/GlimDesk.exe) | Double-click `GlimDesk.exe` — Studio opens and syncs live to your desktop |
+| **Linux (x86_64)** | [`GlimDesk-x86_64.AppImage`](https://github.com/Tuxler2/GlimDesk/releases/latest/download/GlimDesk-x86_64.AppImage) | `chmod +x GlimDesk-x86_64.AppImage && ./GlimDesk-x86_64.AppImage` |
 
 > **Tip:** Enable **Start on Login** inside *Settings* to launch the wallpaper automatically at startup.
 > Windows 11 24H2 & 25H2 are natively supported via Direct3D 11 + DirectComposition behind `SHELLDLL_DefView` so desktop icons stay visible and clickable.
 
 ### Quick Install Scripts
 
-- **Windows (PowerShell)**: Installs standalone `GazeDesk.exe` to `%LOCALAPPDATA%\GazeDesk`, creates Start Menu / Desktop shortcuts, and registers optional autostart:
+- **Windows (PowerShell)**: Installs standalone `GlimDesk.exe` to `%LOCALAPPDATA%\GlimDesk`, creates Start Menu / Desktop shortcuts, and registers optional autostart:
   ```powershell
   powershell -ExecutionPolicy Bypass -File scripts/install-windows.ps1
   ```
-- **Linux**: Builds from source, installs to `~/.local/bin/gazedesk`, and adds an application launcher entry:
+- **Linux**: Builds from source, installs to `~/.local/bin/glimdesk`, and adds an application launcher entry:
   ```bash
   bash scripts/install-linux.sh
   ```
@@ -120,13 +120,13 @@ Most live wallpaper tools bundle Electron, Chromium, or heavy runtimes that eat 
 ### CLI Commands
 
 ```text
-GazeDesk                      Launch GazeDesk Studio (default)
-GazeDesk --wallpaper          Run the live desktop wallpaper engine directly
-GazeDesk --stop               Stop the running wallpaper daemon
-GazeDesk --status             Print JSON status (running, PID, platform, version)
-GazeDesk --benchmark          Run a headless 1080p render speed benchmark
-GazeDesk --dump-frame out.ppm Render a single frame to PPM for inspection
-GazeDesk --config <path>      Run wallpaper engine with a custom config file
+GlimDesk                      Launch GlimDesk Studio (default)
+GlimDesk --wallpaper          Run the live desktop wallpaper engine directly
+GlimDesk --stop               Stop the running wallpaper daemon
+GlimDesk --status             Print JSON status (running, PID, platform, version)
+GlimDesk --benchmark          Run a headless 1080p render speed benchmark
+GlimDesk --dump-frame out.ppm Render a single frame to PPM for inspection
+GlimDesk --config <path>      Run wallpaper engine with a custom config file
 ```
 
 ### Studio Shortcuts
@@ -143,7 +143,7 @@ GazeDesk --config <path>      Run wallpaper engine with a custom config file
 
 ## Building from Source
 
-GazeDesk requires **zero external runtime libraries** beyond standard OS desktop APIs (X11 + MIT-SHM on Linux; Win32 + Direct3D 11 + DirectComposition + WASAPI on Windows).
+GlimDesk requires **zero external runtime libraries** beyond standard OS desktop APIs (X11 + MIT-SHM on Linux; Win32 + Direct3D 11 + DirectComposition + WASAPI on Windows).
 
 ### 1. Install Build Dependencies (by Linux Distribution)
 
@@ -193,14 +193,14 @@ sudo emerge --ask sys-devel/gcc dev-build/make x11-libs/libX11 x11-libs/libXext 
 ### 2. Clone, Compile & Run
 
 ```bash
-git clone https://github.com/Tuxler2/GazeDesk.git
-cd GazeDesk
+git clone https://github.com/Tuxler2/GlimDesk.git
+cd GlimDesk
 
-make                # Build native Linux binary (native/gazedesk-engine)
-make run            # Launch GazeDesk Studio
+make                # Build native Linux binary (native/glimdesk-engine)
+make run            # Launch GlimDesk Studio
 make benchmark      # Run 1080p native render benchmark
 make asan           # Build with AddressSanitizer + UBSan for development
-make install        # Install native binary to ~/.local/bin/gazedesk + desktop launcher
+make install        # Install native binary to ~/.local/bin/glimdesk + desktop launcher
 ```
 
 ### 3. Cross-Compile Windows `.exe` & Linux `.AppImage`
@@ -208,8 +208,8 @@ make install        # Install native binary to ~/.local/bin/gazedesk + desktop l
 With [`zig`](https://ziglang.org/) (`0.13+`) installed on Linux, build all release artifacts in one command:
 
 ```bash
-make windows        # Cross-compile dist/GazeDesk.exe via zig cc
-make releases       # Regenerate assets + build Linux binary, dist/GazeDesk.exe & dist/GazeDesk-x86_64.AppImage
+make windows        # Cross-compile dist/GlimDesk.exe via zig cc
+make releases       # Regenerate assets + build Linux binary, dist/GlimDesk.exe & dist/GlimDesk-x86_64.AppImage
 ```
 
 ---
@@ -217,23 +217,23 @@ make releases       # Regenerate assets + build Linux binary, dist/GazeDesk.exe 
 ## Repository Structure
 
 ```text
-GazeDesk/
+GlimDesk/
 ├── Makefile                    # Standard build targets (all, assets, run, benchmark, asan, windows, releases)
 ├── .gitattributes              # Marks generated/vendored headers for accurate GitHub language stats
 ├── config.default.json         # Canonical default configuration schema
 ├── native/
-│   ├── gazedesk_engine.c       # Core C11 SDF/ASCII renderer, X11 & Win11 D3D11/DComp wallpaper engine, CLI
-│   ├── gazedesk_collections.h  # Procedural ASCII renderers for Creatures (10), Mecha (15) & Cosmic (15)
-│   ├── gazedesk_studio.h       # Native Studio window (Win32 DIB + X11 double-buffered MIT-SHM), tabs & stage
-│   ├── gazedesk_ui.h           # Zero-dependency immediate-mode 2D UI toolkit (AA rounded cards, sliders, fonts)
-│   ├── gazedesk_forge.h        # 3-mode Character Forge (Live ASCII Build stage, Living Image Creator, Paint)
-│   ├── gazedesk_filepicker.h   # Native in-app image browser with thumbnails (Linux) & Win32 file dialog bridge
-│   ├── gazedesk_platform.h     # Config/character I/O, per-PID daemon signaling, autostart, GitHub self-updater
-│   ├── gazedesk_audio.h        # WASAPI & PulseAudio/PipeWire 3-band audio DSP, BPM tracker & Now Playing
-│   ├── gazedesk_assets.h       # Generated ASCII glyph & palette tables
-│   ├── gazedesk_font.h         # Generated anti-aliased UI bitmap font tables
-│   ├── gazedesk_embedded.h     # Generated embedded default config & window icon byte arrays
-│   ├── gazedesk_win.rc         # Windows executable icon & version metadata resource
+│   ├── glimdesk_engine.c       # Core C11 SDF/ASCII renderer, X11 & Win11 D3D11/DComp wallpaper engine, CLI
+│   ├── glimdesk_collections.h  # Procedural ASCII renderers for Creatures (10), Mecha (15) & Cosmic (15)
+│   ├── glimdesk_studio.h       # Native Studio window (Win32 DIB + X11 double-buffered MIT-SHM), tabs & stage
+│   ├── glimdesk_ui.h           # Zero-dependency immediate-mode 2D UI toolkit (AA rounded cards, sliders, fonts)
+│   ├── glimdesk_forge.h        # 3-mode Character Forge (Live ASCII Build stage, Living Image Creator, Paint)
+│   ├── glimdesk_filepicker.h   # Native in-app image browser with thumbnails (Linux) & Win32 file dialog bridge
+│   ├── glimdesk_platform.h     # Config/character I/O, per-PID daemon signaling, autostart, GitHub self-updater
+│   ├── glimdesk_audio.h        # WASAPI & PulseAudio/PipeWire 3-band audio DSP, BPM tracker & Now Playing
+│   ├── glimdesk_assets.h       # Generated ASCII glyph & palette tables
+│   ├── glimdesk_font.h         # Generated anti-aliased UI bitmap font tables
+│   ├── glimdesk_embedded.h     # Generated embedded default config & window icon byte arrays
+│   ├── glimdesk_win.rc         # Windows executable icon & version metadata resource
 │   ├── generate_assets.py      # Self-contained asset header generator (Pillow / Cairo)
 │   └── stb_image.h             # Single-header PNG/JPG/BMP decoder (public domain)
 ├── docs/
@@ -256,7 +256,7 @@ GazeDesk/
 
 ## Contributing & Modding
 
-GazeDesk is designed to be readable, hackable, and easy to fork:
+GlimDesk is designed to be readable, hackable, and easy to fork:
 
 - Read **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** to understand the rendering loop, Win11 DirectComposition wallpaper hook, and audio DSP.
 - Read **[docs/FORMATS.md](docs/FORMATS.md)** to build external `.vgch` character generators, theme tools, or `VEBG` backdrop converters.
@@ -266,5 +266,5 @@ GazeDesk is designed to be readable, hackable, and easy to fork:
 
 ## License
 
-GazeDesk is free software licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**.
+GlimDesk is free software licensed under the **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)**.
 You are free to use, study, modify, fork, and redistribute it under the terms of the GPLv3.

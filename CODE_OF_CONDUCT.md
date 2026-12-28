@@ -2,7 +2,7 @@
 
 ## Our Pledge
 
-We pledge to make participation in the GazeDesk project a welcoming, respectful, and harassment-free experience for everyone, regardless of experience level, background, identity, or preferred operating system.
+We pledge to make participation in the GlimDesk project a welcoming, respectful, and harassment-free experience for everyone, regardless of experience level, background, identity, or preferred operating system.
 
 ## Expected Behavior
 

@@ -1,13 +1,13 @@
 /*
- * GazeDesk Platform Services (Pure C11, Windows + Linux)
+ * GlimDesk Platform Services (Pure C11, Windows + Linux)
  * UTF-8 filesystem, config persistence, race-free per-PID wallpaper daemon IPC,
  * autostart, native OS file dialogs, stb_image backdrop importer, and GitHub self-updater.
  */
 
-#ifndef GAZEDESK_PLATFORM_H
-#define GAZEDESK_PLATFORM_H
+#ifndef GLIMDESK_PLATFORM_H
+#define GLIMDESK_PLATFORM_H
 
-#include "gazedesk_embedded.h"
+#include "glimdesk_embedded.h"
 
 #ifdef _WIN32
 static wchar_t *ve_utf8_to_wide(const char *s) {
@@ -120,19 +120,19 @@ static void studio_get_config_dir(char *out, size_t cap) {
         n = GetEnvironmentVariableW(L"USERPROFILE", wbase, MAX_PATH);
         char base[1024] = ".";
         if (n > 0 && n < MAX_PATH) ve_wide_to_utf8(wbase, base, sizeof(base));
-        snprintf(out, cap, "%s\\AppData\\Roaming\\gazedesk", base);
+        snprintf(out, cap, "%s\\AppData\\Roaming\\glimdesk", base);
     } else {
         char base[1024];
         ve_wide_to_utf8(wbase, base, sizeof(base));
-        snprintf(out, cap, "%s\\gazedesk", base);
+        snprintf(out, cap, "%s\\glimdesk", base);
     }
 #else
     const char *xdg = getenv("XDG_CONFIG_HOME");
     if (xdg && xdg[0]) {
-        snprintf(out, cap, "%s/gazedesk", xdg);
+        snprintf(out, cap, "%s/glimdesk", xdg);
     } else {
         const char *home = getenv("HOME");
-        snprintf(out, cap, "%s/.config/gazedesk", (home && home[0]) ? home : "/tmp");
+        snprintf(out, cap, "%s/.config/glimdesk", (home && home[0]) ? home : "/tmp");
     }
 #endif
     ve_mkdir_p(out);
@@ -145,18 +145,18 @@ static void studio_get_runtime_dir(char *out, size_t cap) {
     if (n == 0 || n >= MAX_PATH) n = GetEnvironmentVariableW(L"TEMP", wbase, MAX_PATH);
     char base[1024] = ".";
     if (n > 0 && n < MAX_PATH) ve_wide_to_utf8(wbase, base, sizeof(base));
-    snprintf(out, cap, "%s\\gazedesk", base);
+    snprintf(out, cap, "%s\\glimdesk", base);
 #else
     const char *xdg = getenv("XDG_RUNTIME_DIR");
     if (xdg && xdg[0]) {
-        snprintf(out, cap, "%s/gazedesk", xdg);
+        snprintf(out, cap, "%s/glimdesk", xdg);
     } else {
         const char *state = getenv("XDG_STATE_HOME");
         if (state && state[0]) {
-            snprintf(out, cap, "%s/gazedesk", state);
+            snprintf(out, cap, "%s/glimdesk", state);
         } else {
             const char *home = getenv("HOME");
-            snprintf(out, cap, "%s/.local/state/gazedesk", (home && home[0]) ? home : "/tmp");
+            snprintf(out, cap, "%s/.local/state/glimdesk", (home && home[0]) ? home : "/tmp");
         }
     }
 #endif
@@ -240,7 +240,7 @@ static void studio_get_self_exe(char *out, size_t cap) {
     }
     ssize_t n = readlink("/proc/self/exe", out, cap - 1);
     if (n > 0) out[n] = '\0';
-    else snprintf(out, cap, "gazedesk");
+    else snprintf(out, cap, "glimdesk");
 #endif
 }
 
@@ -541,9 +541,9 @@ static bool studio_stop_wallpaper(void) {
     }
 #ifdef _WIN32
     wchar_t ev_name[64];
-    swprintf(ev_name, 64, L"Local\\GazeDeskStop_%lu", (unsigned long)pid);
+    swprintf(ev_name, 64, L"Local\\GlimDeskStop_%lu", (unsigned long)pid);
     HANDLE hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, ev_name);
-    if (!hStop) hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GazeDeskStopEvent");
+    if (!hStop) hStop = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GlimDeskStopEvent");
     if (hStop) { SetEvent(hStop); CloseHandle(hStop); }
     HANDLE hProc = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE, FALSE, (DWORD)pid);
     if (hProc) {
@@ -568,9 +568,9 @@ static bool studio_reload_wallpaper_pid(long pid) {
     if (pid <= 0 || !studio_pid_alive(pid)) return false;
 #ifdef _WIN32
     wchar_t ev_name[64];
-    swprintf(ev_name, 64, L"Local\\GazeDeskReload_%lu", (unsigned long)pid);
+    swprintf(ev_name, 64, L"Local\\GlimDeskReload_%lu", (unsigned long)pid);
     HANDLE hRel = OpenEventW(EVENT_MODIFY_STATE, FALSE, ev_name);
-    if (!hRel) hRel = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GazeDeskReloadEvent");
+    if (!hRel) hRel = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"Local\\GlimDeskReloadEvent");
     if (hRel) { SetEvent(hRel); CloseHandle(hRel); }
     return true;
 #else
@@ -651,16 +651,16 @@ static bool studio_get_autostart(void) {
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_READ, &hk) != ERROR_SUCCESS)
         return false;
     DWORD type = 0, cb = 0;
-    LONG rc = RegQueryValueExW(hk, L"GazeDesk", NULL, &type, NULL, &cb);
+    LONG rc = RegQueryValueExW(hk, L"GlimDesk", NULL, &type, NULL, &cb);
     RegCloseKey(hk);
     return rc == ERROR_SUCCESS && cb > 0;
 #else
     char path[1024];
     const char *xdg = getenv("XDG_CONFIG_HOME");
-    if (xdg && xdg[0]) snprintf(path, sizeof(path), "%s/autostart/gazedesk.desktop", xdg);
+    if (xdg && xdg[0]) snprintf(path, sizeof(path), "%s/autostart/glimdesk.desktop", xdg);
     else {
         const char *home = getenv("HOME");
-        snprintf(path, sizeof(path), "%s/.config/autostart/gazedesk.desktop", (home && home[0]) ? home : "/tmp");
+        snprintf(path, sizeof(path), "%s/.config/autostart/glimdesk.desktop", (home && home[0]) ? home : "/tmp");
     }
     return ve_file_exists(path);
 #endif
@@ -671,13 +671,13 @@ static bool studio_set_autostart(bool enabled) {
     HKEY hk = NULL;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &hk) != ERROR_SUCCESS)
         return studio_get_autostart();
-    if (!enabled) { RegDeleteValueW(hk, L"GazeDesk"); RegCloseKey(hk); return false; }
+    if (!enabled) { RegDeleteValueW(hk, L"GlimDesk"); RegCloseKey(hk); return false; }
     char exe[1024], cmd[1200];
     studio_get_self_exe(exe, sizeof(exe));
     snprintf(cmd, sizeof(cmd), "\"%s\" --wallpaper", exe);
     wchar_t *wcmd = ve_utf8_to_wide(cmd);
     if (wcmd) {
-        RegSetValueExW(hk, L"GazeDesk", 0, REG_SZ, (const BYTE *)wcmd, (DWORD)((wcslen(wcmd) + 1) * sizeof(wchar_t)));
+        RegSetValueExW(hk, L"GlimDesk", 0, REG_SZ, (const BYTE *)wcmd, (DWORD)((wcslen(wcmd) + 1) * sizeof(wchar_t)));
         free(wcmd);
     }
     RegCloseKey(hk);
@@ -690,16 +690,16 @@ static bool studio_set_autostart(bool enabled) {
         const char *home = getenv("HOME");
         snprintf(dir, sizeof(dir), "%s/.config/autostart", (home && home[0]) ? home : "/tmp");
     }
-    snprintf(path, sizeof(path), "%s/gazedesk.desktop", dir);
+    snprintf(path, sizeof(path), "%s/glimdesk.desktop", dir);
     if (!enabled) { ve_unlink(path); return false; }
     ve_mkdir_p(dir);
     char exe[1024];
     studio_get_self_exe(exe, sizeof(exe));
     char content[2048];
     int n = snprintf(content, sizeof(content),
-        "[Desktop Entry]\nType=Application\nName=GazeDesk\n"
+        "[Desktop Entry]\nType=Application\nName=GlimDesk\n"
         "Comment=Interactive cursor-tracking desktop wallpaper\n"
-        "Exec=\"%s\" --wallpaper\nIcon=gazedesk\nX-GNOME-Autostart-enabled=true\n", exe);
+        "Exec=\"%s\" --wallpaper\nIcon=glimdesk\nX-GNOME-Autostart-enabled=true\n", exe);
     if (n > 0) ve_write_file_atomic(path, content, (size_t)n);
     return true;
 #endif
@@ -872,11 +872,11 @@ static void studio_format_status_json(char *out, size_t cap) {
     if (running) {
         snprintf(out, cap,
             "{\"running\":true,\"pid\":%ld,\"engine\":\"native\",\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\",\"screen_w\":%d,\"screen_h\":%d}",
-            pid, plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO, sw, sh);
+            pid, plat, autostart ? "true" : "false", GLIMDESK_VERSION, GLIMDESK_GITHUB_REPO, sw, sh);
     } else {
         snprintf(out, cap,
             "{\"running\":false,\"pid\":null,\"engine\":null,\"platform\":\"%s\",\"autostart\":%s,\"version\":\"%s\",\"repo\":\"%s\",\"screen_w\":%d,\"screen_h\":%d}",
-            plat, autostart ? "true" : "false", GAZEDESK_VERSION, GAZEDESK_GITHUB_REPO, sw, sh);
+            plat, autostart ? "true" : "false", GLIMDESK_VERSION, GLIMDESK_GITHUB_REPO, sw, sh);
     }
 }
 
@@ -897,7 +897,7 @@ static int ve_compare_semver(const char *a, const char *b) {
 static bool ve_url_is_trusted_release(const char *url) {
     if (!url) return false;
     char prefix1[160];
-    snprintf(prefix1, sizeof(prefix1), "https://github.com/%s/", GAZEDESK_GITHUB_REPO);
+    snprintf(prefix1, sizeof(prefix1), "https://github.com/%s/", GLIMDESK_GITHUB_REPO);
     if (strncmp(url, prefix1, strlen(prefix1)) == 0) return true;
     if (strncmp(url, "https://objects.githubusercontent.com/", 38) == 0) return true;
     if (strncmp(url, "https://release-assets.githubusercontent.com/", 45) == 0) return true;
@@ -954,7 +954,7 @@ static bool studio_https_fetch(const char *url, char **out_mem, size_t *out_len,
     }
     free(wurl);
 
-    HINTERNET hSess = WinHttpOpen(L"GazeDesk-Updater/3.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HINTERNET hSess = WinHttpOpen(L"GlimDesk-Updater/3.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!hSess) { snprintf(err_buf, err_cap, "WinHttpOpen failed (%lu)", GetLastError()); return false; }
     WinHttpSetTimeouts(hSess, 10000, 10000, 15000, 60000);
@@ -1019,7 +1019,7 @@ static bool studio_https_fetch(const char *url, char **out_mem, size_t *out_len,
             if (dn >= 0) { dup2(dn, 0); dup2(dn, 1); dup2(dn, 2); if (dn > 2) close(dn); }
             char *argv[] = {
                 (char *)"curl", (char *)"-fsSL", (char *)"--connect-timeout", (char *)"10",
-                (char *)"--max-time", (char *)"90", (char *)"-A", (char *)"GazeDesk-Updater/3.0",
+                (char *)"--max-time", (char *)"90", (char *)"-A", (char *)"GlimDesk-Updater/3.0",
                 (char *)"-o", (char *)dst_file, (char *)url, NULL
             };
             execvp("curl", argv);
@@ -1042,7 +1042,7 @@ static bool studio_https_fetch(const char *url, char **out_mem, size_t *out_len,
             if (dn >= 0) { dup2(dn, 0); dup2(dn, 2); if (dn > 2) close(dn); }
             char *argv[] = {
                 (char *)"curl", (char *)"-fsSL", (char *)"--connect-timeout", (char *)"10",
-                (char *)"--max-time", (char *)"20", (char *)"-A", (char *)"GazeDesk-Updater/3.0",
+                (char *)"--max-time", (char *)"20", (char *)"-A", (char *)"GlimDesk-Updater/3.0",
                 (char *)"-H", (char *)"Accept: application/vnd.github+json", (char *)url, NULL
             };
             execvp("curl", argv);
@@ -1092,7 +1092,7 @@ typedef struct {
 static void studio_check_github_update(UpdateCheckResult *res) {
     memset(res, 0, sizeof(*res));
     char api_url[256];
-    snprintf(api_url, sizeof(api_url), "https://api.github.com/repos/%s/releases/latest", GAZEDESK_GITHUB_REPO);
+    snprintf(api_url, sizeof(api_url), "https://api.github.com/repos/%s/releases/latest", GLIMDESK_GITHUB_REPO);
     char *json = NULL;
     size_t jlen = 0;
     if (!studio_https_fetch(api_url, &json, &jlen, NULL, res->error, sizeof(res->error))) return;
@@ -1100,14 +1100,14 @@ static void studio_check_github_update(UpdateCheckResult *res) {
     char tag[64] = {0};
     json_str(json, "tag_name", tag, sizeof(tag));
     const char *ver = (tag[0] == 'v' || tag[0] == 'V') ? tag + 1 : tag;
-    snprintf(res->latest_version, sizeof(res->latest_version), "%s", ver[0] ? ver : GAZEDESK_VERSION);
+    snprintf(res->latest_version, sizeof(res->latest_version), "%s", ver[0] ? ver : GLIMDESK_VERSION);
     json_str(json, "html_url", res->release_url, sizeof(res->release_url));
     json_str_unescape(json, "body", res->notes, sizeof(res->notes));
 
 #ifdef _WIN32
-    const char *want_suffix = "GazeDesk.exe";
+    const char *want_suffix = "GlimDesk.exe";
 #else
-    const char *want_suffix = "GazeDesk-x86_64.AppImage";
+    const char *want_suffix = "GlimDesk-x86_64.AppImage";
 #endif
     const char *scan = json;
     while ((scan = strstr(scan, "\"browser_download_url\"")) != NULL) {
@@ -1127,7 +1127,7 @@ static void studio_check_github_update(UpdateCheckResult *res) {
     }
     free(json);
     res->ok = true;
-    res->update_available = (ve_compare_semver(res->latest_version, GAZEDESK_VERSION) > 0) && (res->download_url[0] != '\0');
+    res->update_available = (ve_compare_semver(res->latest_version, GLIMDESK_VERSION) > 0) && (res->download_url[0] != '\0');
 }
 
 static bool studio_verify_staged_binary(const char *path, char *err_buf, size_t err_cap) {
@@ -1266,4 +1266,4 @@ static void *studio_install_update_thread(void *arg) {
 }
 #endif
 
-#endif /* GAZEDESK_PLATFORM_H */
+#endif /* GLIMDESK_PLATFORM_H */

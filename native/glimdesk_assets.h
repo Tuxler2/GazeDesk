@@ -1,5 +1,5 @@
-#ifndef GAZEDESK_ASSETS_H
-#define GAZEDESK_ASSETS_H
+#ifndef GLIMDESK_ASSETS_H
+#define GLIMDESK_ASSETS_H
 #include <stdint.h>
 
 #define VE_NUM_CHARS 19
@@ -31,4 +31,4 @@ static const uint8_t VE_CHAR_MASKS[VE_NUM_CHARS][VE_GW * VE_GH] = {
 
 static const uint8_t VE_SKIN[VE_SKIN_LEN] = { 0 };
 
-#endif /* GAZEDESK_ASSETS_H */
+#endif /* GLIMDESK_ASSETS_H */

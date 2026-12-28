@@ -7,14 +7,14 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_CFG = ROOT / "config.default.json"
-PNG_ICON = ROOT / "assets" / "gazedesk.png"
-ICO_ICON = ROOT / "assets" / "gazedesk.ico"
+PNG_ICON = ROOT / "assets" / "glimdesk.png"
+ICO_ICON = ROOT / "assets" / "glimdesk.ico"
 
 NATIVE_DIR = Path(__file__).resolve().parent
-OUT_ASSETS_H = NATIVE_DIR / "gazedesk_assets.h"
-OUT_EMBED_H = NATIVE_DIR / "gazedesk_embedded.h"
-OUT_FONT_H = NATIVE_DIR / "gazedesk_font.h"
-OUT_WIN_RC = NATIVE_DIR / "gazedesk_win.rc"
+OUT_ASSETS_H = NATIVE_DIR / "glimdesk_assets.h"
+OUT_EMBED_H = NATIVE_DIR / "glimdesk_embedded.h"
+OUT_FONT_H = NATIVE_DIR / "glimdesk_font.h"
+OUT_WIN_RC = NATIVE_DIR / "glimdesk_win.rc"
 
 CHARS = " .,:;-+=ilxvZaA#@MW"
 GW, GH = 6, 7
@@ -92,8 +92,8 @@ def _format_c_array(name: str, data: bytes) -> list[str]:
 def generate_engine_assets() -> None:
     masks = render_ascii_glyph_masks()
     lines = [
-        "#ifndef GAZEDESK_ASSETS_H",
-        "#define GAZEDESK_ASSETS_H",
+        "#ifndef GLIMDESK_ASSETS_H",
+        "#define GLIMDESK_ASSETS_H",
         "#include <stdint.h>",
         "",
         f"#define VE_NUM_CHARS {len(CHARS)}",
@@ -110,7 +110,7 @@ def generate_engine_assets() -> None:
     lines.append("")
     lines.append("static const uint8_t VE_SKIN[VE_SKIN_LEN] = { 0 };")
     lines.append("")
-    lines.append("#endif /* GAZEDESK_ASSETS_H */")
+    lines.append("#endif /* GLIMDESK_ASSETS_H */")
     OUT_ASSETS_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {OUT_ASSETS_H} ({OUT_ASSETS_H.stat().st_size} bytes)")
 
@@ -127,8 +127,8 @@ def generate_embedded_assets() -> None:
             icon_argb.append((a << 24) | (r << 16) | (g << 8) | b)
 
     lines = [
-        "#ifndef GAZEDESK_EMBEDDED_H",
-        "#define GAZEDESK_EMBEDDED_H",
+        "#ifndef GLIMDESK_EMBEDDED_H",
+        "#define GLIMDESK_EMBEDDED_H",
         "#include <stddef.h>",
         "#include <stdint.h>",
         "",
@@ -143,7 +143,7 @@ def generate_embedded_assets() -> None:
         lines.append("    0")
     lines.append("};")
     lines.append("")
-    lines.append("#endif /* GAZEDESK_EMBEDDED_H */")
+    lines.append("#endif /* GLIMDESK_EMBEDDED_H */")
     OUT_EMBED_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {OUT_EMBED_H} ({OUT_EMBED_H.stat().st_size} bytes)")
 
@@ -229,8 +229,8 @@ def generate_ui_fonts() -> None:
         meta_blocks.append("  {\n" + "\n".join(scale_blocks) + "\n  },")
 
     lines = [
-        "#ifndef GAZEDESK_FONT_H",
-        "#define GAZEDESK_FONT_H",
+        "#ifndef GLIMDESK_FONT_H",
+        "#define GLIMDESK_FONT_H",
         "#include <stdint.h>",
         "",
         "enum { UI_FONT_XS = 0, UI_FONT_SM = 1, UI_FONT_SB = 2, UI_FONT_MD = 3, UI_FONT_LG = 4, UI_FONT_MONO = 5, UI_FONT_COUNT = 6 };",
@@ -254,7 +254,7 @@ def generate_ui_fonts() -> None:
     lines.append("};")
     lines.append("#define UI_FONTS UI_FONTS_ALL[0][0]")
     lines.append("")
-    lines.append("#endif /* GAZEDESK_FONT_H */")
+    lines.append("#endif /* GLIMDESK_FONT_H */")
     OUT_FONT_H.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"Generated {OUT_FONT_H} ({OUT_FONT_H.stat().st_size} bytes, atlas={len(atlas_bytes)} bytes)")
 
@@ -265,7 +265,7 @@ def generate_windows_icon_and_rc() -> None:
         im.save(ICO_ICON, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
         print(f"Generated {ICO_ICON} ({ICO_ICON.stat().st_size} bytes)")
 
-    rc = """1 ICON "../assets/gazedesk.ico"
+    rc = """1 ICON "../assets/glimdesk.ico"
 
 1 VERSIONINFO
 FILEVERSION @VC@
@@ -277,12 +277,12 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "GazeDesk"
-      VALUE "FileDescription", "GazeDesk Native Interactive Desktop Wallpaper"
+      VALUE "CompanyName", "GlimDesk"
+      VALUE "FileDescription", "GlimDesk Native Interactive Desktop Wallpaper"
       VALUE "FileVersion", "@V@.0"
-      VALUE "InternalName", "GazeDesk"
-      VALUE "OriginalFilename", "GazeDesk.exe"
-      VALUE "ProductName", "GazeDesk"
+      VALUE "InternalName", "GlimDesk"
+      VALUE "OriginalFilename", "GlimDesk.exe"
+      VALUE "ProductName", "GlimDesk"
       VALUE "ProductVersion", "@V@"
     END
   END
@@ -292,7 +292,7 @@ BEGIN
   END
 END
 """
-    _v = re.search(r'#define GAZEDESK_VERSION "([0-9.]+)"', (NATIVE_DIR / "gazedesk_engine.c").read_text()).group(1)
+    _v = re.search(r'#define GLIMDESK_VERSION "([0-9.]+)"', (NATIVE_DIR / "glimdesk_engine.c").read_text()).group(1)
     _vp = (_v.split(".") + ["0", "0", "0"])[:3]
     rc = rc.replace("@VC@", ",".join(_vp) + ",0").replace("@V@", ".".join(_vp))
     OUT_WIN_RC.write_text(rc, encoding="utf-8")
